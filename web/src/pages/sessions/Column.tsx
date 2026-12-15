@@ -52,7 +52,7 @@ import {
   useActiveEngine,
 } from '@/lib/queries'
 import { api, errorMessage, isApiError, seg } from '@/lib/api'
-import type { Effort, SentMention, Session } from '@/lib/types'
+import type { Effort, SentMention, Session, SessionEvent } from '@/lib/types'
 import {
   Button,
   confirm,
@@ -1429,11 +1429,23 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
         await loadLog(x.id)
         const st = getLog(x.id)
         if (st.status !== 'ready') return null
-        const got = (e: OutboxEntry) =>
-          e.tagged
-            ? st.items.some((it) => it.kind === 'user' && it.ev.client_ids?.includes(e.id)) || !!x.queue_items?.some((q) => q.client_ids?.includes(e.id)) || !!x.sent_items?.some((q) => q.client_ids?.includes(e.id))
-            : st.items.some((it) => it.kind === 'user' && it.ev.text.trim() === e.text.trim())
-        if (!left.some(got)) continue
+        const has = (users: Extract<SessionEvent, { type: 'user' }>[], e: OutboxEntry) =>
+          users.some((u) => (e.tagged ? u.client_ids?.includes(e.id) : u.text.trim() === e.text.trim()))
+        const users = st.items.flatMap((it) => (it.kind === 'user' ? [it.ev] : []))
+        const got = (e: OutboxEntry) => has(users, e) || (!!e.tagged && (!!x.queue_items?.some((q) => q.client_ids?.includes(e.id)) || !!x.sent_items?.some((q) => q.client_ids?.includes(e.id))))
+        let found = left.some(got)
+        if (!found && st.moreBefore) {
+          // a long first turn: its message is before the loaded tail, at the start of the log
+          let head: SessionEvent[]
+          try {
+            head = (await api.get<{ events: SessionEvent[] }>(`/api/sessions/${seg(x.id)}/events`, { from: 0 })).events
+          } catch {
+            return null
+          }
+          const first = head.filter((ev): ev is Extract<SessionEvent, { type: 'user' }> => ev.type === 'user')
+          found = left.some((e) => has(first, e))
+        }
+        if (!found) continue
         made.current = x.id
         outboxMove(`new:${col.path}`, x.id)
         becomeSession(col.key, x.id)
