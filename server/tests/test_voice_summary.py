@@ -23,6 +23,7 @@ def test_summary_is_written_by_haiku_then_cached(client, monkeypatch):
     assert r.json() == {"summary": "Login bug fixed with a test. The deploy remains.", "short": False, "cached": False}
     prompt, kw = calls[0]
     assert kw["model"] == "haiku" and "language of the answer" in kw["system"]
+    assert not kw.get("tools")                        # no tool: a hostile answer can only bend the summary
     assert "login bug" in prompt
     again = client.post("/api/voice/summary", json={"text": LONG}).json()
     assert again["cached"] is True and again["summary"] == r.json()["summary"]

@@ -110,7 +110,7 @@ export async function startListening(text: string, language: Language, summary =
   ctrl = c
   const el = unlockedAudio()                          // in the click: the parts are played on it later
   audio = el
-  const key = text
+  const key = summary ? `summary:${text}` : text   // the ▶ and the menu item of one answer do not share a state
   useListening.setState({ key, phase: 'loading' })
   toast.card(CARD, () => <ListeningCard />, () => ctrl === c && stopListening())
   const queue: SpeakLine[] = []
@@ -190,7 +190,7 @@ export function ListenSummaryButton({ text, className }: { text: string; classNa
   const t = useT()
   const lang = useLang()
   const { data: v } = useVoice()
-  const phase = useListening((s) => (s.key === text ? s.phase : null))
+  const phase = useListening((s) => (s.key === `summary:${text}` ? s.phase : null))
   if (!v || v.settings.listen === false || !text.trim()) return null
   const noVoice = !phase && isJapanese(text)             // no Japanese voice (see ListenItem): no call to write a summary either
   const label = phase ? t('listen.stop') : noVoice ? t('listen.noVoiceWhy') : t('listen.summary')
