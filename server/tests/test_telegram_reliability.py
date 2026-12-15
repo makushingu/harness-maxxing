@@ -206,6 +206,24 @@ async def test_stop_while_a_voice_note_is_heard_starts_no_turn(api, tg, svc, mon
     assert not gateway.gateway()._inflight                           # nothing to tell at the next start either
 
 
+async def test_stop_during_a_compaction_still_answers_the_held_message(api, tg, svc):
+    """A message held behind an idle-compaction summary survives /stop (only the summary is cancelled): its answer
+    still comes back in Telegram."""
+    await _link(api, tg)
+    sid, tid = await _open(api, svc)
+    tg.message("the question", thread=tid)
+    await wait_for(lambda: len(svc.sent) == 1, what="sent")
+    item = svc.current.pop(sid)                                        # a summary runs first, the message waits
+    svc.queues[sid] = [{**item, "held": True}]
+    tg.message("/stop", thread=tid)
+    await wait_for(lambda: sid in svc.stopped, what="/stop")
+    await asyncio.sleep(0.3)
+    svc.current[sid] = svc.queues[sid].pop(0)                          # the held message runs
+    svc.sessions[sid]["state"] = "running"
+    svc.finish(sid, "THE ANSWER")
+    await wait_for(lambda: any("THE ANSWER" in t for t in _texts(tg, tid)), what="answer")
+
+
 # ---- 5 / 6. system alerts go to "Alerts" -----------------------------------------------------------
 async def test_system_alerts_go_to_the_alerts_thread(api, tg, svc):
     await _link(api, tg)

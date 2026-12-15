@@ -360,7 +360,9 @@ class FakeService(types.ModuleType):
     def stop(self, sid: str) -> None:
         self.stopped.append(sid)
         self.sessions[sid]["state"] = "idle"
-        self.queues.pop(sid, None)
+        held = [x for x in self.queues.pop(sid, []) if x.get("held")]   # held behind a summary: stays queued
+        if held:
+            self.queues[sid] = held
         self.current.pop(sid, None)
 
     def last_assistant_text(self, sid: str) -> str:

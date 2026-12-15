@@ -2542,7 +2542,16 @@ class Gateway:
                 else:
                     self._stopped[sid] = time.monotonic()
                     await _svc(svc.stop, sid)
-                    self._untrack(sid)                  # the queue is gone too: no more 'typing'
+                    live: set = set()                   # a message held behind a summary stays queued: still answered
+                    if hasattr(svc, "live_refs"):
+                        with contextlib.suppress(Exception):
+                            live = await _svc(svc.live_refs, sid)
+                    p = self._pending.get(sid)
+                    if p is not None and live:
+                        for r in [r for r in p["refs"] if r not in live]:
+                            self._untrack(sid, r)
+                    else:
+                        self._untrack(sid)              # the queue is gone too: no more 'typing'
                     await self._reply(msg, _w("stopped") + self._about(s), html=True, bind={"sid": sid})
             elif cmd == "close":
                 await self._cmd_close(msg, path, sid)
