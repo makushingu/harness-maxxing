@@ -511,11 +511,19 @@ def restore(repo: Path, source: str, paths: list[str] | None = None) -> dict:
 def _restore(repo: Path, source: str, paths: list[str] | None) -> dict:
     undo = snapshot(repo, f"{REF_ROOT}/undo/{int(time.time() * 1000)}")
     safe = _safe_paths(repo, paths) if paths else None
+    shown = safe if safe and any("\ufffd" in p for p in safe) else None
+    if shown:                                       # a name shown with U+FFFD matches no file as a pathspec: every
+        safe = None                                 # change is listed, then kept by the names the view showed
     changed = numstat(repo, source, undo, safe)
     names = _disk_names(repo, source, undo, safe) if any("\ufffd" in f["path"] + (f.get("old") or "")
                                                           for f in changed) else None
     if names is None or len(names) != len(changed):
         names = [(f["path"], f.get("old")) for f in changed]
+    if shown:
+        def asked(n: str | None) -> bool:
+            return n is not None and any(n == p or n.startswith(p.rstrip("/") + "/") for p in shown)
+        kept = [(f, n) for f, n in zip(changed, names) if asked(f["path"]) or asked(f.get("old"))]
+        changed, names = [f for f, _ in kept], [n for _, n in kept]
     for f, (path, old) in zip(changed, names):      # checked before anything is deleted
         if f["status"] != "A":
             _no_ignored_inside(repo, (old or f["old"]) if f["status"] == "R" and f.get("old") else path)

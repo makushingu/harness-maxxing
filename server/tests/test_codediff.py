@@ -680,3 +680,18 @@ def test_restore_never_deletes_ignored_files_of_a_folder_that_replaced_a_file(re
         codediff.restore(repo, pre)
     assert e.value.code == "ignored_files"
     assert (repo / "keep.txt" / "secret.env").read_text() == "s\n" and (repo / "a.txt").read_text() == "changed\n"
+
+def test_restore_one_file_whose_name_is_not_utf8(repo):
+    # The view shows the name with U+FFFD and sends it back: as a literal pathspec it matched nothing.
+    name = os.fsdecode(b"caf\xe9.txt")
+    (repo / name).write_text("v1\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "odd name")
+    pre = codediff.snapshot(repo)
+    (repo / name).write_text("v2\n")
+    (repo / "a.txt").write_text("changed\n")
+    res = codediff.restore(repo, pre, ["caf�.txt"])
+    assert (repo / name).read_text() == "v1\n" and res["restored"] == ["caf�.txt"]
+    assert (repo / "a.txt").read_text() == "changed\n"
+    codediff.restore(repo, res["undo"], res["restored"])
+    assert (repo / name).read_text() == "v2\n"
