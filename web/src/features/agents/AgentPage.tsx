@@ -351,6 +351,8 @@ function Flow({ agent: a, onReply, onSuggest, ref }: { agent: AgentDetail; onRep
   const [older, setOlder] = React.useState<AgentMessage[]>([])
   const [olderDone, setOlderDone] = React.useState(false)
   const [loadingOlder, setLoadingOlder] = React.useState(false)
+  // the last page of older messages failed (not the end of the history): a button tries again, scrolling does not
+  const [olderError, setOlderError] = React.useState(false)
   const msgs = React.useMemo(() => {
     if (!older.length) return latest
     const ids = new Set(latest.map((m) => m.id))
@@ -427,6 +429,7 @@ function Flow({ agent: a, onReply, onSuggest, ref }: { agent: AgentDetail; onRep
     const first = msgs[0]
     if (!more || loadingOlder || !first) return
     setLoadingOlder(true)
+    setOlderError(false)
     const shown = msgs // the live page may move on during the request: what it pushed out is kept below
     fetchAgentThreadBefore(a.path, first.at, THREAD_PAGE)
       .then((r) => {
@@ -439,7 +442,7 @@ function Flow({ agent: a, onReply, onSuggest, ref }: { agent: AgentDetail; onRep
           return [...r.messages, ...o, ...gone].filter((m) => !seen.has(m.id) && !!seen.add(m.id))
         })
       })
-      .catch(() => setOlderDone(true))
+      .catch(() => setOlderError(true))
       .finally(() => setLoadingOlder(false))
   }, [a.path, msgs, more, loadingOlder])
 
@@ -525,7 +528,7 @@ function Flow({ agent: a, onReply, onSuggest, ref }: { agent: AgentDetail; onRep
       onScroll={(e) => {
         const el = e.currentTarget
         stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
-        if (el.scrollTop < 200) (hidden > 0 ? grow() : loadOlder())
+        if (el.scrollTop < 200) (hidden > 0 ? grow() : !olderError && loadOlder())
       }}
       className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
       aria-live="polite"
@@ -546,7 +549,7 @@ function Flow({ agent: a, onReply, onSuggest, ref }: { agent: AgentDetail; onRep
                   {loadingOlder ? (
                     <Skeleton className="h-6 w-40 rounded-full" />
                   ) : (
-                    <Button variant="ghost" size="sm" onClick={hidden > 0 ? grow : loadOlder}>{t('agents.flow.older')}</Button>
+                    <Button variant="ghost" size="sm" onClick={hidden > 0 ? grow : loadOlder}>{t(hidden <= 0 && olderError ? 'common.retry' : 'agents.flow.older')}</Button>
                   )}
                 </div>
               )}
