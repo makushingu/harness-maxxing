@@ -36,8 +36,9 @@ def _ts(line: bytes) -> float | None:
         return None
 
 
-def read_calls(path: Path) -> tuple[list[dict], dict[str, int]]:
-    """One transcript -> (API calls in order, characters of tool results per tool name)."""
+def read_calls(path: Path, since: float = 0) -> tuple[list[dict], dict[str, int]]:
+    """One transcript -> (API calls in order, characters of tool results per tool name; `since`: only the tool
+    results of that time and later, an undated one counted)."""
     calls: list[dict] = []
     tools: dict[str, int] = defaultdict(int)
     names: dict[str, str] = {}
@@ -52,7 +53,7 @@ def read_calls(path: Path) -> tuple[list[dict], dict[str, int]]:
             if b'"role":"user"' in line:
                 if b'"tool_result"' in line:
                     try:
-                        row = json.loads(line)
+                        row = json.loads(line) if not since or (_ts(line) or since) >= since else None
                     except ValueError:
                         row = None
                     msg = row.get("message") if isinstance(row, dict) else None    # a line of another shape: skipped
@@ -123,7 +124,7 @@ def report(root: Path, days: float | None = None) -> dict:
                 continue
         except OSError:
             continue
-        calls, t = read_calls(f)
+        calls, t = read_calls(f, since)
         if since:
             calls = [c for c in calls if (c["at"] or since) >= since]
         if calls:

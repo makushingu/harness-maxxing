@@ -56,3 +56,13 @@ def test_odd_tool_result_lines_are_skipped_not_fatal(tmp_path):
     ]) + "\n")
     calls, tools = tokenreport.read_calls(p)
     assert len(calls) == 1 and tools == {"?": 3}
+
+
+def test_days_also_limits_the_tool_results(tmp_path):
+    """`--days` filtered the calls, but the tool results of the whole file were counted."""
+    old = dict(_user(result=("t1", "x" * 7000)), timestamp="2020-01-01T10:00:00Z")
+    new = dict(_user(result=("t2", "y" * 300)), timestamp="2999-01-01T10:00:00Z")
+    _write(tmp_path / "proj" / "s1.jsonl", [_assistant("msg_1", 0, 1000, at="2020-01-01T09:59:00Z", tool=("t1", "Bash")),
+                                            old, _assistant("msg_2", 0, 1000, at="2999-01-01T09:59:00Z",
+                                                            tool=("t2", "Bash")), new])
+    assert tokenreport.report(tmp_path, days=1)["tool_results"] == {"Bash": 300}
