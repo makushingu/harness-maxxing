@@ -770,6 +770,26 @@ def test_a_split_session_created_while_the_board_is_damaged_is_not_said_never_st
     assert (sp["state"], sp["session"]) == ("running", "sLive"), sp
 
 
+def test_a_split_whose_session_id_hits_a_full_disk_is_not_a_500(mx, monkeypatch):
+    from maxxing.sessions import service
+    board = _one_task(topic_path="projects/p/topics/t")
+    monkeypatch.setattr(taskflow, "_split_sids", {})
+    real_save, n = board.save, {"c": 0}
+
+    def save(data):
+        n["c"] += 1
+        if n["c"] > 1:                                       # the reservation is written, then the disk is full
+            raise OSError(28, "No space left on device")
+        return real_save(data)
+    monkeypatch.setattr(board, "save", save)
+    monkeypatch.setattr(service, "create_session", lambda *a, **k: {"id": "sLive"})
+    assert taskflow.split_start("t1")["id"] == "sLive"     # the session started: answered, its id written later
+    assert taskflow._split_sids.get("t1") == "sLive"
+    monkeypatch.setattr(board, "save", real_save)
+    taskflow.split_settle()
+    assert board.load()["tasks"][0]["split"]["session"] == "sLive"
+
+
 def test_a_merge_while_the_board_is_damaged_is_written_once_it_is_back(mx, monkeypatch):
     board = _one_task(status="doing", session="s1")
     monkeypatch.setattr(taskflow, "_merged_later", {})

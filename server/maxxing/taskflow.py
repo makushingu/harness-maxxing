@@ -567,6 +567,10 @@ def split_start(tid: str) -> dict:
         except board.CorruptFile:               # not read: split_settle writes the session once it is repaired
             ours[:] = [True]
             return False
+        except OSError:                         # disk full, read-only: the session runs, split_settle writes it
+            log.exception("split of task %s not written", tid)
+            ours[:] = [True]
+            return False
     try:
         reserved = _edit(reserve, strict=True)
     except board.CorruptFile as e:
