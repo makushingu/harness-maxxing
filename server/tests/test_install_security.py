@@ -88,6 +88,23 @@ def test_install_restore_holds_then_releases(mx_state, monkeypatch):
     assert backup.release_held().get("nothing")      # only once
 
 
+def test_a_release_that_failed_stays_held_and_says_so(mx_state, monkeypatch):
+    """A local MCP server could not be added back: the release reports it and can be run again."""
+    from maxxing import mcp
+    monkeypatch.setattr(mcp, "restore", lambda items: len(items))
+    files = {f"{backup.META_DIR}/mcp.json": json.dumps([{"name": "local", "where": None,
+                                                          "config": {"command": "node"}}]).encode()}
+    config.workspace().mkdir(parents=True, exist_ok=True)
+    assert backup._apply(files, hold=True)["held"]["mcp"] == ["local"]
+    monkeypatch.setattr(mcp, "restore", lambda items: (_ for _ in ()).throw(OSError("disk full")))
+    out = backup.release_held()
+    assert out["ok"] is False and "disk full" in out["error"]
+    added = []
+    monkeypatch.setattr(mcp, "restore", lambda items: added.extend(items) or len(items))
+    assert backup.release_held()["mcp"] == 1 and [i["name"] for i in added] == ["local"]
+    assert backup.release_held().get("nothing")
+
+
 def test_backup_cli_held_and_release(mx_state, capsys):
     assert cli.main(["backup", "held"]) == 0 and "Nothing held" in capsys.readouterr().out
     assert cli.main(["backup", "release"]) == 0 and "Nothing held" in capsys.readouterr().out

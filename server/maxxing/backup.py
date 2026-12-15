@@ -1480,6 +1480,7 @@ def release_held() -> dict:
                 out["crons"].append(cid)
         except Exception as e:                                     # noqa: BLE001
             log.warning("release: job %s not enabled: %s", cid, e)
+            out["ok"], out["error"] = False, f"cron job {cid} not enabled: {e}"
     ids = set(m.get("extensions") or [])
     if ids:
         with config._lock:                                           # noqa: SLF001
@@ -1528,6 +1529,8 @@ def release_held() -> dict:
             out["mcp"] = mcp.restore(local)
         except Exception as e:                                     # noqa: BLE001
             log.warning("release: MCP servers not added: %s", e)
-    config.write_json(path, {**m, "released": True, "released_at": time.time()})
+            out["ok"], out["error"] = False, f"MCP servers not added: {e}"
+    if out["ok"]:                                                  # else held still: `backup release` tries again
+        config.write_json(path, {**m, "released": True, "released_at": time.time()})
     bus.invalidate("crons", "extensions", "mcp", "workspace")
     return out

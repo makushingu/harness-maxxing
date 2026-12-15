@@ -77,6 +77,9 @@ def _handler(a) -> int:
             return 0
         print(f"Turned on: {len(r['crons'])} job(s), {len(r['extensions'])} extension(s), "
               f"hooks in {len(r['hooks'])} file(s), {r['mcp']} local MCP server(s).")
+        if not r.get("ok", True):
+            print(f"Not everything was turned on ({r.get('error')}): still held, run it again.", file=sys.stderr)
+            return 1
         return 0
     # restore
     hold = True if a.hold else None
