@@ -28,7 +28,7 @@ import { TouchSessionsButton } from '@/components/shell/TouchNav'
 import { Logo } from '@/components/shell/Logo'
 import { useQueryClient } from '@tanstack/react-query'
 import { costTip, useCostIsBilled, useResultLine } from './resultLine'
-import { useT, withGroups } from '@/i18n'
+import { loadGroups, useT, withGroups } from '@/i18n'
 import {
   useClaudeStatus,
   useClearQueue,
@@ -1371,6 +1371,12 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
 
   // The first message (or voice note) creates the session, which then takes the column.
   const start = async (body: { message?: string; client_id?: string; attachments?: string[]; voice?: string }, pending: Parameters<ReturnType<typeof usePending.getState>['add']>[1]) => {
+    if (copy.pending || copy.failed) await loadGroups(['code'])
+    if (copy.pending) {
+      toast.info(t('copy.detecting')) // the separate copy asked for is not known yet: never a session without it
+      return false
+    }
+    if (copy.failed) toast.info(t('copy.detectFailed'))
     try {
       const s = await create.mutateAsync({ path: col.path, title: title.trim() || undefined, model: model || undefined, effort: (eng.caps?.effort.length !== 0 && effort) || undefined, plan_mode: (planOk && planMode) || undefined, worktree: copy.value, ...body })
       made.current = s.id

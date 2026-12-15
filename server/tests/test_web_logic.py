@@ -2239,3 +2239,10 @@ def test_a_verification_that_is_no_longer_fresh_holds_the_push():
     # A commit made while the check ran: the check passed on the old commit and the push went out unchecked.
     body = _fn(_src("features", "code", "Verify.tsx"), "const ensure = ", "}, [root, put])")
     assert "return v.run?.state === 'passed' && v.run.fresh" in body
+
+
+def test_a_separate_copy_is_never_dropped_while_the_repositories_are_read():
+    # Sent before the repositories were read, the session started without the separate copy asked for.
+    assert "const pending = on && want && !!path && q.isLoading" in _src("features", "code", "NewCopy.tsx")
+    start = _fn(_src("pages", "sessions", "Column.tsx"), "const start = async", "const onSend = ")
+    assert start.index("if (copy.pending) {") < start.index("create.mutateAsync(")

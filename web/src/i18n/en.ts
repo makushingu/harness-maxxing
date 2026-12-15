@@ -5156,6 +5156,8 @@ export const en = {
   'code.selectHint': "Click a line number (Shift for several) to ask Claude about those lines.",
   'code.showAll': "Show all ({count} lines)",
   'copy.newLabel': "Separate copy",
+  'copy.detecting': "Reading the repositories for the separate copy - send again in a moment",
+  'copy.detectFailed': "Could not read the repositories: this session works in the topic folder, without a separate copy",
   'copy.newHint': "Its own folder and branch of the repository: other sessions never step on it. At the end: a pull request, a merge or nothing.",
   'copy.repo': "Repository",
   'copy.from': "Start from",

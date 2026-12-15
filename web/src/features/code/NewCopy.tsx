@@ -46,7 +46,10 @@ export function useNewCopy(path: string, wanted = false) {
           remember: prepare !== null || env !== null,
         }
       : undefined
-  return { available: on && repos.length > 0, want, toggle, repos, cur, repo, setRepo, base, setBase, prepare, setPrepare, env, setEnv, value }
+  // ticked but the repositories not read yet (or not readable): a session sent now would silently get no copy
+  const pending = on && want && !!path && q.isLoading
+  const failed = on && want && !!path && q.isError
+  return { available: on && repos.length > 0, pending, failed, want, toggle, repos, cur, repo, setRepo, base, setBase, prepare, setPrepare, env, setEnv, value }
 }
 
 export function NewCopy({ c, title, id }: { c: ReturnType<typeof useNewCopy>; title: string; id: string }) {

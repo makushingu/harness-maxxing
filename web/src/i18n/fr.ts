@@ -5126,6 +5126,8 @@ export const fr: Record<keyof typeof en, string> = {
   'code.selectHint': "Cliquez sur un numéro de ligne (Maj pour plusieurs) pour demander à Claude.",
   'code.showAll': "Tout afficher ({count} lignes)",
   'copy.newLabel': "Copie à part",
+  'copy.detecting': "Lecture des dépôts pour la copie à part : renvoyez dans un instant",
+  'copy.detectFailed': "Lecture des dépôts impossible : cette session travaille dans le dossier du sujet, sans copie à part",
   'copy.newHint': "Un dossier et une branche à elle : les autres sessions ne la gênent jamais. À la fin : une pull request, une fusion ou rien.",
   'copy.repo': "Dépôt",
   'copy.from': "Partir de",
