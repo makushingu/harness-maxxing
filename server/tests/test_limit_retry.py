@@ -139,6 +139,21 @@ def test_agent_limit_retry_waits_for_a_held_budget_and_skips_otherwise(client, t
     assert agents.thread(A)[-1]["kind"] == "skip" and agents.thread(A)[-1]["reason"] == "budget"
 
 
+def test_agent_limit_retry_is_dropped_for_a_session_moved_out_of_the_agent(client, topic, monkeypatch):
+    from maxxing.sessions import store
+    _agent(client)
+    meta = store.new_meta("projects/acme/topics/blog", "moved")      # was the agent's, moved to its topic
+    store.create(meta)
+    agents._plan_limit_retry(A, meta["id"], False, LIMIT, "", {})
+    st = agents._read_state(A)
+    st["limit_retry"][0]["at"] = time.time() - 1
+    agents._write_state(A, st)
+    sent = []
+    monkeypatch.setattr("maxxing.sessions.service.send_message", lambda *a, **k: sent.append(a))
+    monkeypatch.setattr(agents, "gate", lambda path, owner=False: None)
+    assert agents.retry_limits() == 0 and not sent and "limit_retry" not in agents._read_state(A)
+
+
 def test_agent_limit_retry_is_left_to_the_cron_and_follows_the_setting(client, topic):
     _agent(client)
     agents._plan_limit_retry(A, "s_x", False, LIMIT, "", {"MAXXING_CRON_ID": "c_aaaaaa"})

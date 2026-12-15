@@ -3311,7 +3311,7 @@ def retry_limits(now: float | None = None) -> int:
     agent's budget, the next one starts at a later pass, once it is given back."""
     global _limit_seeded
     from . import crons
-    from .sessions import service
+    from .sessions import service, store
     if not _limit_seeded:
         _limit_seeded = True
         _seed("limit_retry", _limit_waiting)
@@ -3332,7 +3332,8 @@ def retry_limits(now: float | None = None) -> int:
                         break                           # sorted: the others are later
                     sid = str(e.get("session") or "")
                     reason = "gone" if not at or not crons.limit_retry_on() or now_ - at > crons.CATCH_UP_WINDOW_S \
-                        or not exists(path) or not service.session_exists(sid) else gate(path)
+                        or not exists(path) or not service.session_exists(sid) \
+                        or (store.read(sid) or {"path": path}).get("path") != path else gate(path)   # moved away
                     if reason == "busy":
                         break                           # a run holds the budget: tried again at the next pass
                     if reason:
