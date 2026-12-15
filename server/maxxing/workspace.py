@@ -204,8 +204,12 @@ def _write_claude_md(folder: Path, kind: str, name: str, description: str | None
         lines = []
     desc = read_description(folder) if description is None else description
     _forget(f)
-    if not lines or not any(ln.startswith("# ") for ln in lines):
+    if not lines:
         _put_text(f, _render_claude_md(kind, name, desc))
+        return
+    if not any(ln.startswith("# ") for ln in lines):     # no heading (edited by hand): one on top, the rest kept
+        head = [_heading(kind, name), ""] + ([desc.strip(), ""] if desc.strip() else [])
+        _put_text(f, "\n".join(head + lines) + "\n")
         return
     start = next(i for i, ln in enumerate(lines) if ln.startswith("# "))
     end = next((i for i in range(start + 1, len(lines))

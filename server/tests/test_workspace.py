@@ -374,3 +374,12 @@ def test_a_topic_mode_that_cannot_be_understood_never_falls_back_to_the_global_o
     assert workspace.topic_permission_mode(path) == ""
     (workspace.topic_dir(path) / workspace.META_FILE).unlink()
     assert workspace.topic_permission_mode(path) == ""
+
+
+def test_a_new_description_keeps_a_claude_md_without_heading(tmp_path):
+    """An agent role that starts with `## Rules` (no `# ` line): the heading and description go on top, the role stays."""
+    (tmp_path / "CLAUDE.md").write_text("## Rules\n\n- never reply on Sundays\n\n@memory.md\n")
+    workspace._write_claude_md(tmp_path, "agent", "writer", "Writes the blog")
+    text = (tmp_path / "CLAUDE.md").read_text()
+    assert "- never reply on Sundays" in text and "@memory.md" in text
+    assert workspace.read_description(tmp_path) == "Writes the blog"
