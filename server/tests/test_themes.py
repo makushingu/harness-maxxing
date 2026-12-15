@@ -564,6 +564,15 @@ def test_removing_a_linked_theme_folder_says_no_and_keeps_its_target(mx, tmp_pat
     assert (elsewhere / "theme.json").is_file() and (mx["ws"] / "themes" / "cd").is_symlink()
 
 
+def test_verify_refuses_a_linked_theme_folder_and_writes_nothing_through_it(mx, tmp_path):
+    elsewhere = _theme(tmp_path / "elsewhere", "ab", {"name": "A", "css": "& aside { opacity: .9 }"})
+    (mx["ws"] / "themes").mkdir(parents=True, exist_ok=True)
+    (mx["ws"] / "themes" / "ab").symlink_to(elsewhere)
+    with pytest.raises(themes.ThemeError):
+        themes.verify("ab")
+    assert not (elsewhere / themes.CSS_STAMP).exists()
+
+
 def test_a_forced_reinstall_never_leaves_a_moment_without_the_theme(mx, monkeypatch, tmp_path):
     v1 = _theme(tmp_path / "v1", "swap", {"name": "Swap v1"})
     v2 = _theme(tmp_path / "v2", "swap", {"name": "Swap v2"})

@@ -878,7 +878,7 @@ def install(src: Path, force: bool = False) -> tuple[dict, list[str]]:
 def verify(tid: str) -> dict:
     """Records that the theme's css was checked against the interface as it is now (turns it back on)."""
     d = root() / tid
-    if not ID_RE.fullmatch(tid) or not d.is_dir():
+    if not ID_RE.fullmatch(tid) or not d.is_dir() or d.is_symlink():  # a link is not ours: never write through it
         raise ThemeError(f"no installed theme {tid}")
     t, warn, err = load(d)
     if err or not t:
