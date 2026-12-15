@@ -149,8 +149,9 @@ export const Markdown = React.memo(function Markdown({ children, className, onLi
   const comps = React.useMemo<Components>(
     () => ({
       a({ href = '', children: c, node: _n, ...rest }) {
-        if (!SAFE_URL.test(href)) return <span>{c}</span>
+        // a bare relative path (`guide.md`) is not in SAFE_URL but a file the page can open: onLink decides (no scheme)
         const handler = onLink?.(href)
+        if (!SAFE_URL.test(href) && !(handler && !/^[a-z][a-z\d+.-]*:/i.test(href))) return <span>{c}</span>
         // a link to a file of the conversation: its title is the real path (the text may say anything); refused by
         // onLink (outside what the answer may open: an agent's scope) it is plain text, out of the file menus too
         const file = href.startsWith(FILE_HREF) ? (fileHrefPath(href) ?? '') : undefined
