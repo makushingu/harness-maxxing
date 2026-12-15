@@ -379,9 +379,10 @@ def _enqueue(sid: str, item: dict, *, reset_cron: bool = False) -> bool:
     """Append to the queue and start a runner if none is alive. Returns True when queued behind
     a running turn (or behind a hand-off summary that is coming)."""
     with store.edit(sid) as m:
+        if not limitretry.cancel(m, item):    # the owner wrote before the usage limit reset: no automatic restart
+            return True                       # (the retry itself, cancelled while it was being sent: not queued)
         m.setdefault("queue", []).append(item)
         m["updated"] = time.time()
-        limitretry.cancel(m, item)        # the owner wrote before the usage limit reset: no automatic restart
         if reset_cron:                    # a cron session you talk to becomes a normal one
             m["cron"], m["archived"] = False, False
             m.pop("jarvis_archived", None)    # archived by Jarvis once its work was done: followed up

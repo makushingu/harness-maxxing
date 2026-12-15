@@ -58,6 +58,27 @@ def test_a_message_from_the_owner_cancels_the_retry(client, topic):
     assert limitretry.due() == 0 and not _plan(sid)
 
 
+def test_a_message_from_the_owner_while_the_retry_is_sent_cancels_it(client, topic, monkeypatch):
+    """The owner writes between due() taking the retry and queuing it: only the owner's turn runs."""
+    from maxxing.sessions import service
+    sid = _stopped(client, topic)
+    wait_idle(client, sid)
+    _due_now(sid)
+    real = service.send_message
+
+    def owner_first(s, text, **kw):
+        if kw.get("source") == "limit":
+            real(s, "never mind NOTOOL", source="web")
+        return real(s, text, **kw)
+    monkeypatch.setattr(service, "send_message", owner_first)
+    limitretry.due()
+    wait_for(lambda: (store.read(sid) or {}).get("turns", 0) >= 2)
+    wait_idle(client, sid)
+    time.sleep(0.5)
+    m = store.read(sid)
+    assert m["turns"] == 2 and m["last_turn"]["source"] == "web" and not m.get("queue") and not _plan(sid)
+
+
 def _session(sid: str, refs: list[str], **extra) -> dict:
     at = store.read(sid)["last_turn"]["at"]
     return {"id": sid, "path": "projects/acme/topics/blog", "source": "web", "state": "error", "error": LIMIT,

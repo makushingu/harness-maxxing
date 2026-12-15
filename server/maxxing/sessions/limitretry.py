@@ -130,10 +130,14 @@ def plan(session: dict, result: dict | None, now: float | None = None) -> float 
     return at
 
 
-def cancel(meta: dict, item: dict) -> None:
-    """Inside service._enqueue's meta edit: a message other than the retry itself cancels the planned retry."""
-    if meta.get("limit_retry") and not any(isinstance(r, str) and r.startswith(REF) for r in item.get("refs") or []):
+def cancel(meta: dict, item: dict) -> bool:
+    """Inside service._enqueue's meta edit: a message other than the retry itself cancels the planned retry.
+    -> False: `item` is the retry and the owner wrote since due() took it (its plan is gone): it is not queued."""
+    if not any(isinstance(r, str) and r.startswith(REF) for r in item.get("refs") or []):
         meta.pop("limit_retry", None)
+        return True
+    e = meta.pop("limit_retry", None)
+    return isinstance(e, dict) and bool(e.get("sending"))
 
 
 def _seed() -> None:
@@ -175,14 +179,18 @@ def due(now: float | None = None) -> int:
                     continue
                 busy = m.get("state") == "running" or bool(m.get("queue"))
                 why = None
-                if not at or now_ - at > crons.CATCH_UP_WINDOW_S or m.get("archived") or busy:
+                # sending: taken by an earlier pass whose send failed: never sent twice (paid)
+                if not at or now_ - at > crons.CATCH_UP_WINDOW_S or m.get("archived") or busy or e.get("sending"):
                     why = "gone"
                 elif not on():
                     why = "Automatic restart of sessions after the usage limit is off (Settings -> Usage): this turn " \
                           "does not start again by itself."
                 elif stop := budget.hard_block():
                     why = f"The daily budget is reached: this turn does not start again by itself. {stop}"
-                m.pop("limit_retry", None)      # taken first: a failure below never sends it twice (paid)
+                if why:
+                    m.pop("limit_retry", None)
+                else:                           # kept until queued: a message of the owner meanwhile still cancels it
+                    m["limit_retry"] = {**e, "sending": True}
             _waiting.discard(sid)
             if why:
                 if why != "gone":
