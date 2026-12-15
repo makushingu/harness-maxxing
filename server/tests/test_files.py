@@ -409,3 +409,36 @@ def test_a_script_file_is_served_as_text(client, tree):
         r = client.get("/api/files/raw", params={"path": str(tree / name)})
         assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
         assert r.headers["x-content-type-options"] == "nosniff" and r.text == "alert(1)"
+
+
+def test_two_moves_to_the_same_name_at_once_never_overwrite(mx, monkeypatch):
+    """Two POST /move to one destination together: one moves, the other gets the 409, no file is lost."""
+    import threading
+    import time
+
+    from fastapi import HTTPException
+
+    from maxxing.api import files
+    a, b, dst = mx["files"] / "a.txt", mx["files"] / "b.txt", mx["files"] / "c.txt"
+    a.write_text("A")
+    b.write_text("B")
+    real = shutil.move
+
+    def slow(s, d):
+        time.sleep(0.3)
+        return real(s, d)
+    monkeypatch.setattr(files.shutil, "move", slow)
+    out: list = []
+
+    def go(src):
+        try:
+            out.append(files._move(src, dst))
+        except HTTPException as e:
+            out.append(e.status_code)
+    ts = [threading.Thread(target=go, args=(p,)) for p in (a, b)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert sorted(map(str, out)) == ["409", "{'ok': True}"]
+    assert sorted(p.name for p in mx["files"].iterdir() if p.suffix == ".txt") in (["a.txt", "c.txt"], ["b.txt", "c.txt"])

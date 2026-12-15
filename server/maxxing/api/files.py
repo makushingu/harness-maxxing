@@ -1070,7 +1070,15 @@ def _guard_workspace(p: Path) -> None:
             raise _err(e.status, e.code, e.message) from None
 
 
+_move_lock = threading.Lock()          # the "destination is free" check and the move, one move at a time
+
+
 def _move(src: Path, dst: Path) -> dict:
+    with _move_lock:                    # two moves to the same name at once: the second gets the 409
+        return _move_locked(src, dst)
+
+
+def _move_locked(src: Path, dst: Path) -> dict:
     if not src.exists() and not src.is_symlink():
         raise _err(404, "not_found", "Source not found")
     if src == _root():
