@@ -3279,7 +3279,7 @@ def _plan_limit_retry(path: str, sid: str, ok: bool, text: str, error: str, env:
         same = prev is not None
         why = None if ok else crons.classify_failure(text, error)
         if why != "limit" or env.get("MAXXING_CRON_ID"):
-            if same and prev.get("fired"):            # the retry ended (done, or failed another way): over
+            if same:                                  # the retry ended, or the owner carried on by hand first: over
                 _put_limit_entries(st, others)
                 _write_state(path, st)
             return

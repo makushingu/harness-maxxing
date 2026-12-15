@@ -154,6 +154,15 @@ def test_agent_limit_retry_is_dropped_for_a_session_moved_out_of_the_agent(clien
     assert agents.retry_limits() == 0 and not sent and "limit_retry" not in agents._read_state(A)
 
 
+def test_agent_limit_retry_is_dropped_when_the_owner_carried_on_first(client, topic):
+    """A turn of the stopped session that ends without the limit (the owner went on by hand): no retry left."""
+    _agent(client)
+    agents._plan_limit_retry(A, "s_x", False, LIMIT, "", {})
+    assert agents._read_state(A)["limit_retry"]
+    agents._plan_limit_retry(A, "s_x", True, "done", "", {})
+    assert "limit_retry" not in agents._read_state(A)
+
+
 def test_agent_limit_retry_is_left_to_the_cron_and_follows_the_setting(client, topic):
     _agent(client)
     agents._plan_limit_retry(A, "s_x", False, LIMIT, "", {"MAXXING_CRON_ID": "c_aaaaaa"})
