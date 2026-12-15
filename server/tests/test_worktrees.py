@@ -199,6 +199,16 @@ def test_a_session_on_a_copy_cannot_move_topic(client, code):
     assert r.status_code == 409
 
 
+def test_a_topic_with_a_live_copy_cannot_be_renamed(client, code):
+    """The copy's path is not remapped by a rename: the session would fall back to the topic folder."""
+    topic, clone = code
+    s = _new(client, topic, clone, message="hi NOTOOL")
+    wait_idle(client, s["id"])
+    r = client.patch("/api/workspace/projects/acme/topics/blog", json={"name": "blog2"})
+    assert r.status_code == 409 and r.json()["error"] == "has_copy", r.text
+    assert client.get(f"/api/sessions/{s['id']}").json()["path"] == topic
+
+
 def test_preparation_and_env_files(client, code):
     topic, clone = code
     (clone / ".env").write_text("A=1\n")

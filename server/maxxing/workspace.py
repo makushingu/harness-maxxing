@@ -781,6 +781,10 @@ def _check_rename(old: str, new: str) -> list[dict] | None:
     if new == old:
         return None
     sessions = _ensure_idle(old)
+    from . import worktrees
+    if any(worktrees.live(s) for s in sessions):     # its path is not remapped: the session would run in the topic
+        raise WorkspaceError(409, "has_copy", "A session works on a separate copy here: finish or discard the copy "
+                                              "before renaming")
     if os.path.lexists(root() / new):
         raise WorkspaceError(409, "exists", f"{new} already exists")
     return sessions
