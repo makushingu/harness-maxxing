@@ -138,7 +138,7 @@ export function useAttachments(path: string, url?: string, opts: { draftKey?: st
   const t = useT()
   const { draftKey } = opts
   // files still uploading from a previous visit come back with their progress (see pages/sessions/uploads.ts)
-  const [atts, setAtts] = React.useState<Att[]>(() => (draftKey ? [...loadAtts(draftKey).map(fromDraftAtt), ...uploadsOf(draftKey).map((u) => ({ lid: u.lid, name: u.name, size: u.size, path: null, progress: u.progress, error: null, preview: null }))] : []))
+  const [atts, setAtts] = React.useState<Att[]>(() => (draftKey ? [...loadAtts(draftKey).map(fromDraftAtt), ...uploadsOf(draftKey).map((u) => ({ lid: u.lid, name: u.name, size: u.size, path: null, progress: u.progress, error: u.error ?? null, preview: null }))] : []))
   React.useEffect(() => {
     if (draftKey) saveAtts(draftKey, toDraftAtts(atts))
   }, [atts, draftKey])

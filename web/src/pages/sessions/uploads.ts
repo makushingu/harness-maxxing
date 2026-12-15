@@ -2,9 +2,10 @@
  * its file lands in the draft it was added to (the composer shows it again when it comes back). */
 import { uploadAttachment } from '@/lib/queries'
 import { busyEnd, busyStart } from '@/lib/busy'
+import { errorMessage } from '@/lib/api'
 import { loadAtts, saveAtts } from './store'
 
-type Upload = { lid: string; key: string; name: string; size: number; progress: number }
+type Upload = { lid: string; key: string; name: string; size: number; progress: number; /** it failed while no box of its draft was open: shown there (it blocks the send) until removed */ error?: string }
 type Event =
   | { kind: 'progress'; up: Upload }
   | { kind: 'done'; up: Upload; path: string; name: string }
@@ -39,12 +40,18 @@ export function startUpload(key: string, topicPath: string, f: File, lid: string
     })
     .catch((error) => {
       ups.delete(lid)
-      if ((error as Error)?.name !== 'AbortError') emit({ kind: 'error', up, error })
+      if ((error as Error)?.name === 'AbortError') return
+      // no composer open on that draft: kept for it, a message armed to leave once its files are up waits
+      if (!emit({ kind: 'error', up, error }) && up.key) ups.set(lid, { ...up, error: errorMessage(error) })
     })
     .finally(busyEnd)
 }
 
-export const cancelUpload = (lid: string) => ups.get(lid)?.ctrl.abort()
+export const cancelUpload = (lid: string) => {
+  const up = ups.get(lid)
+  if (up?.error) ups.delete(lid)
+  else up?.ctrl.abort()
+}
 export const uploadsOf = (key: string): Upload[] => [...ups.values()].filter((u) => u.key === key)
 /** The draft got a new key (new column → real session): its uploads follow. */
 export const moveUploads = (from: string, to: string) => ups.forEach((u) => u.key === from && (u.key = to))

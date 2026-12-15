@@ -2150,3 +2150,21 @@ def test_the_characters_read_of_local_models_usage_are_compact_like_the_other_nu
     call = re.search(r"t\('local\.usage\.chars', \{([^}]*)\}\)", src)
     assert call, "the characters read"
     assert "compact(c.chars, lang)" in call.group(1) and "c.chars === 1 ? 1" in call.group(1)
+
+
+def test_an_upload_that_fails_with_no_box_open_is_kept_for_its_draft(tmp_path):
+    """Its composer gone, a failed upload vanished: the message armed to leave once its files were up went without it."""
+    src = (WEB / "pages" / "sessions" / "uploads.ts").read_text(encoding="utf-8")
+    swap = {"import { uploadAttachment } from '@/lib/queries'": "const uploadAttachment = (...a) => globalThis.up(...a)",
+            "import { busyEnd, busyStart } from '@/lib/busy'": "const busyEnd = () => {}, busyStart = () => {}",
+            "import { loadAtts, saveAtts } from './store'": "const loadAtts = () => [], saveAtts = () => {}"}
+    if "import { errorMessage } from '@/lib/api'" in src:
+        swap["import { errorMessage } from '@/lib/api'"] = "const errorMessage = (e) => e.message"
+    out = _run_ts_stubbed(tmp_path, WEB / "pages" / "sessions" / "uploads.ts", """
+      globalThis.up = () => Promise.reject(new Error('disk full'))
+      m.startUpload('draft-1', 'topic', { name: 'a.png', size: 3 }, 'L1')
+      await new Promise((r) => setTimeout(r, 10))
+      const kept = m.uploadsOf('draft-1').map((u) => [u.lid, u.error])
+      m.cancelUpload('L1')                              // removed from the box: gone
+      return [kept, m.uploadsOf('draft-1').length]""", swap=swap)
+    assert out == [[["L1", "disk full"]], 0]
