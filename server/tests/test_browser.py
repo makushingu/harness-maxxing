@@ -3102,3 +3102,62 @@ def test_since_follows_a_queued_turn_whose_folder_moved_to_another_profile(mx, m
     s = p.summary()
     assert s["turns"][sid] == a.pid and s["since"][sid] == t2.started
     assert sid not in b.turns
+
+
+@pytest.mark.parametrize("name,why,again", [("click", "the browser tools stopped", False),
+                                            ("click", "sent", True), ("take_snapshot", "the browser tools stopped", True)])
+def test_a_tools_child_dying_during_an_action_does_not_do_it_twice(mx, monkeypatch, name, why, again):
+    """The tools child died while a click ran: the click may have been done; it is reported as uncertain, never sent
+    again to a new child. A request that never reached the child, or a tool that changes nothing, is sent again."""
+    from types import SimpleNamespace
+
+    from maxxing import browser
+    from maxxing.browser import cdm, pool as pool_mod, replays
+
+    sent: list[str] = []
+
+    class _Child:
+        def __init__(self, first):
+            self.first, self.alive = first, True
+
+        async def call(self, method, params):
+            if self.first:
+                self.alive = False
+                if why == "sent":
+                    raise cdm.NotSent("the browser tools stopped (broken pipe)")
+                sent.append(params["name"])
+                raise RuntimeError(why)
+            sent.append(params["name"])
+            return {"content": [{"type": "text", "text": "done"}]}
+
+    p = pool_mod.Pool()
+    b = SimpleNamespace(trail={}, tabs=None, watcher=None, last_use=0, pid="main")
+    children = iter([_Child(True), _Child(False)])
+
+    async def turn(b_, sid, owner, sites):
+        t = b.turns.get(sid) if hasattr(b, "turns") else None
+        t = t or pool_mod.Turn(sid, owner)
+        b.turns = {sid: t}
+        if t.child is None or not t.child.alive:
+            t.child = next(children)
+        return t
+
+    async def ensure(pid):
+        return b
+
+    async def nothing(*a, **k):
+        return None
+    monkeypatch.setattr(cdm, "shipped_tools", lambda: [])
+    monkeypatch.setattr(pool_mod, "read_turn", lambda sid: {"owner": f"topic:{T}", "profile": "main"})
+    monkeypatch.setattr(browser, "active_for", lambda *a, **k: True)
+    monkeypatch.setattr(browser, "profile", lambda *a, **k: {"id": "main"})
+    monkeypatch.setattr(replays, "log_action", lambda *a, **k: None)
+    monkeypatch.setattr(p, "exit_ready", nothing)
+    monkeypatch.setattr(p, "ensure", ensure)
+    monkeypatch.setattr(p, "_turn", turn)
+    monkeypatch.setattr(p, "_level", nothing)
+    res = asyncio.run(p.call("sess01", name, {"uid": "1"}))
+    if again:
+        assert not res.get("isError") and sent == [name] * (1 if why == "sent" else 2)
+    else:
+        assert res["isError"] and "may have been done" in res["content"][0]["text"] and sent == [name]

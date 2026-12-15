@@ -65,6 +65,10 @@ def clean_args(args: dict) -> dict:
     return {k: v for k, v in (args or {}).items() if k not in SERVER_FILE_ARGS}
 
 
+class NotSent(RuntimeError):
+    """The request never reached the tools child (it was already gone): sending it again does nothing twice."""
+
+
 class Child:
     def __init__(self, proc: asyncio.subprocess.Process) -> None:
         self.proc = proc
@@ -128,7 +132,7 @@ class Child:
             self.proc.stdin.write((json.dumps(msg) + "\n").encode())
             await self.proc.stdin.drain()
         except OSError as e:                         # the child died (a crash, OOM): the pool starts a new one
-            raise RuntimeError(f"the browser tools stopped ({e})") from None
+            raise NotSent(f"the browser tools stopped ({e})") from None
 
     async def notify(self, method: str, params: dict | None = None) -> None:
         await self._write({"jsonrpc": "2.0", "method": method, **({"params": params} if params else {})})

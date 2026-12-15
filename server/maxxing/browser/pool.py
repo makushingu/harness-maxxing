@@ -53,6 +53,8 @@ TRAIL_MAX = 30                         # pages a person went to in a tab of a tu
 PICTURE_MAX = 400_000                  # bytes of the picture given back to Claude with a hand-back
 MEM_WARN, MEM_CRITICAL = 0.85, 0.92    # share of the server's memory (or of a browser's cap)
 UPLOAD_MAX = 50 * 1024 * 1024          # one file given to a page (by Claude or by the person)
+RETRY_SAFE = {"take_snapshot", "take_screenshot", "list_pages", "select_page", "wait_for", "get_console_message",
+              "list_console_messages", "get_css_styles"}   # sent again on a new tools child if the old one died
 
 
 def _session_running(sid: str) -> bool:
@@ -502,10 +504,13 @@ class Pool:
                 await self._level(b)
                 try:
                     res = await t.child.call("tools/call", {"name": name, "arguments": args})  # type: ignore[union-attr]
-                except RuntimeError:
+                except RuntimeError as e:
                     if t.child and t.child.alive:
                         raise
                     await t.stop()
+                    if not isinstance(e, cdm.NotSent) and name not in RETRY_SAFE:
+                        return _error(f"The browser tools stopped during {name}: it may have been done. "
+                                      "Look at the page (take_snapshot) before doing it again.")
                     t = await self._turn(b, sid, owner, sites)
                     res = await t.child.call("tools/call", {"name": name, "arguments": args})  # type: ignore[union-attr]
             ok = not res.get("isError")
