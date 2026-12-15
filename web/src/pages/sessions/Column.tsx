@@ -636,10 +636,8 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
     try {
       const up = await uploadAttachment(path, file)
       const r = await send.mutateAsync({ id: sid, text: '', voice: up.path })
-      if (r.queued !== running) {
-        remove(sid, lid)
-        add(sid, { text: '', attachments: [], queued: r.queued, voice: true })
-      }
+      // in place: the live stream may have settled it already, it must not come back
+      if (r.queued !== running) usePending.getState().setQueued(sid, lid, r.queued)
       return true
     } catch (e) {
       remove(sid, lid)
@@ -1363,10 +1361,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
     const lid = add(sid, { text, attachments, queued: true, ...voice })
     try {
       const r = await send.mutateAsync({ id: sid, text, attachments, ...extra })
-      if (!r.queued) {
-        remove(sid, lid)
-        add(sid, { text, attachments, queued: false, ...voice })
-      }
+      if (!r.queued) usePending.getState().setQueued(sid, lid, false) // in place: it may be settled already
       return true
     } catch {
       remove(sid, lid)
