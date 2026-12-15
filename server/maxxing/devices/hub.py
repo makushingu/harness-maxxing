@@ -98,7 +98,7 @@ class Hub:
         self.human: dict[str, tuple[int, float]] = {}          # device -> (viewer id, since): the person has it
         self.claude_at: dict[str, float] = {}                 # device -> Claude's last action
         self.used_by: dict[str, dict] = {}                    # device -> {session, owner, at}: who used it last
-        self.shots: dict[str, tuple[int, int]] = {}           # device -> (w, h) of the last picture Claude got
+        self.shots: dict[tuple[str, str], tuple[int, int]] = {}  # (device, session) -> (w, h) of its last picture
         self.viewers: dict[str, dict[int, Callable[[Any], None]]] = {}
         self._frames: dict[str, asyncio.Task] = {}
         self._rid = 0                                         # request ids: one counter for every connection, never reused
@@ -335,7 +335,8 @@ class Hub:
         """Removed or refused: the app forgets this server and stops (its token is already revoked)."""
         c = self.conns.get(device_id)
         self.used_by.pop(device_id, None)
-        self.shots.pop(device_id, None)
+        for k in [k for k in self.shots if k[0] == device_id]:
+            self.shots.pop(k, None)
         if c is None:
             return
         with contextlib.suppress(Exception):

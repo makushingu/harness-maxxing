@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import contextvars
 import os
 import secrets
 import time
@@ -53,7 +54,14 @@ FILE_RETRIES = 6
 # PowerShell writes to a pipe in the OEM code page (cp850...): "décembre" came back as "d\ufffdcembre"
 PS_UTF8 = "[Console]::OutputEncoding=[Text.Encoding]::UTF8;$OutputEncoding=[Text.Encoding]::UTF8;"
 FILE_MAX = 4 * 1024 ** 3
-_blind: dict[str, tuple[int, bool]] = {}          # device id -> (actions since its latest picture, all keyboard)
+_blind: dict[tuple[str, str], tuple[int, bool]] = {}  # (device, session) -> (actions since its latest picture, all keyboard)
+# The session of the tool call running (set by `call`): what a picture taught (its size, its screen, the actions done
+# blind since) belongs to that session, so a screenshot of another session never moves where this one clicks.
+_session: contextvars.ContextVar[str] = contextvars.ContextVar("device_session", default="")
+
+
+def _k(did: str) -> tuple[str, str]:
+    return did, _session.get()
 
 _D = {"device": {"type": "string", "description": "The device id (or its name) from `devices`."}}
 _XY = {"x": {"type": "number"}, "y": {"type": "number"}}
@@ -164,7 +172,7 @@ def _num(args: dict, k: str, default: float | None = None) -> float:
 
 def _space(did: str, dev: dict) -> tuple[int, int]:
     """The coordinate space of a device: its latest picture's size, else its screen scaled to SHOT_MAX_W."""
-    s = hub().shots.get(did)
+    s = hub().shots.get(_k(did))
     if s:
         return s
     scr = dev.get("screen") or (hub().conn(did).hello.get("screen") if hub().conn(did) else None) or {}
@@ -241,8 +249,8 @@ def _follows(did: str) -> bool:
     return c is not None and "follow" in (c.hello.get("caps") or [])
 
 
-# the screen of Claude's latest picture of each device (cap follow): its inputs go there
-_screen_of: dict[str, int] = {}
+# the screen of Claude's latest picture of each device and session (cap follow): its inputs go there
+_screen_of: dict[tuple[str, str], int] = {}
 
 
 async def _shot(did: str, max_w: int = SHOT_MAX_W, crop: dict | None = None,
@@ -267,7 +275,7 @@ async def _shot(did: str, max_w: int = SHOT_MAX_W, crop: dict | None = None,
         _screen_seen(did, r.get("sw_screen"), r.get("sh_screen"))
         d = r.get("display")
         if isinstance(d, int) and not isinstance(d, bool) and 0 <= d < 64:
-            _screen_of[did] = d
+            _screen_of[_k(did)] = d
     return data, w, h
 
 
@@ -287,11 +295,11 @@ def _screen_seen(did: str, sw, sh) -> None:
 
 
 async def _picture(did: str, dev: dict, caption: str, display: int | None = None) -> list[dict]:
-    old = hub().shots.get(did)
-    was = _screen_of.get(did)
+    old = hub().shots.get(_k(did))
+    was = _screen_of.get(_k(did))
     data, w, h = await _shot(did, display=display)
-    hub().shots[did] = (w, h)
-    _blind.pop(did, None)                                 # a new picture: positions are known again
+    hub().shots[_k(did)] = (w, h)
+    _blind.pop(_k(did), None)                                 # a new picture: positions are known again
     c = hub().conn(did)
     note = ""
     if c is not None and c.resized:
@@ -301,7 +309,7 @@ async def _picture(did: str, dev: dict, caption: str, display: int | None = None
             f": the earlier {old[0]}x{old[1]} coordinates are void." if old and old != (w, h) else ".")
     c = hub().conn(did)
     screens = (c.hello.get("screens") if c else None) or []
-    now = _screen_of.get(did)
+    now = _screen_of.get(_k(did))
     if len(screens) > 1 and now is not None:
         sc = next((x for x in screens if x.get("i") == now), None)
         if sc is not None:
@@ -360,6 +368,7 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
     if dev is None:
         return _err(f"No device {ref[:60]!r} for this session: call `devices` to see the ones you may use.")
     did = dev["id"]
+    _session.set(sid)
     ok, error = False, ""
     try:
         if name not in NO_SCREEN:
@@ -418,7 +427,7 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
             raise Refused(f"{dev['name']} is in use by another session (its last action {ago} s ago): your clicks and "
                           f"keys would mix with its own. Wait about {int(CLAUDE_BUSY_S)} s, take a screenshot, then try "
                           "again, or tell the person.")
-        if name in BLIND_TOOLS and did in _blind and not (name in KEYBOARD and _blind[did][1]):
+        if name in BLIND_TOOLS and _k(did) in _blind and not (name in KEYBOARD and _blind[_k(did)][1]):
             raise Refused("Your previous action was done without a screenshot (look: false): the screen may have "
                           "changed since your latest picture. Look first (screenshot or wait), then do this again.")
         await hub().claude_acted(did, sid, owner, acting=acts)
@@ -491,8 +500,8 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
             raise Refused("w and h: at least 4 pixels")
         w, hh = min(w, sw - x), min(hh, sh - y)
         crop: dict = {"crop": {"x": x, "y": y, "w": round(w), "h": round(hh)}, "sw": sw, "sh": sh}
-        if _follows(did) and did in _screen_of:
-            crop["display"] = _screen_of[did]           # the screen of the screenshot it zooms into
+        if _follows(did) and _k(did) in _screen_of:
+            crop["display"] = _screen_of[_k(did)]           # the screen of the screenshot it zooms into
         data, zw, zh = await _shot(did, SHOT_MAX_W, crop)
         return {"content": [{"type": "image", "data": data, "mimeType": "image/jpeg"},
                             _text(f"Zoom on ({x}, {y}) {round(w)}x{round(hh)} of {dev['name']}: {zw}x{zh} picture "
@@ -502,7 +511,7 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
             raise Refused(f"{dev['name']} has no element tree (computers: not available yet): use screenshot.")
         r = await _req(did, {"t": "tree", "sw": sw, "sh": sh})
         nodes = r.get("nodes") if isinstance(r.get("nodes"), list) else []
-        _blind.pop(did, None)                             # fresh element ids
+        _blind.pop(_k(did), None)                         # fresh element ids
         return {"content": [_text(f"{len(nodes)} elements of {dev['name']} (frames x,y,w,h in pixels of the latest "
                                   f"screenshot, {sw}x{sh}); " + _said("\n" + _tree_text(nodes) + "\n"))]}
     if name == "apps":
@@ -538,8 +547,8 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
         return await _after(did, dev, "Done. ", name, args)
     # pointer and keyboard
     inp: dict = {"t": "input", "sw": sw, "sh": sh}
-    if _follows(did) and did in _screen_of:
-        inp["display"] = _screen_of[did]               # the screen of Claude's picture, even if the focus moved
+    if _follows(did) and _k(did) in _screen_of:
+        inp["display"] = _screen_of[_k(did)]               # the screen of Claude's picture, even if the focus moved
     if name == "click":
         x, y = _point(args, sw, sh)
         button = str(args.get("button") or "left")
@@ -707,7 +716,8 @@ async def _switch(did: str, dev: dict, n: int) -> dict:
     end = time.monotonic() + SWITCH_WAIT_S                # the app says hello again on the new screen
     while time.monotonic() < end and (h.conn(did).hello if h.conn(did) else {}).get("display") != want:
         await asyncio.sleep(0.05)
-    h.shots.pop(did, None)                                # the old picture's pixels are no longer coordinates
+    for k in [k for k in h.shots if k[0] == did]:      # the old pictures' pixels are no longer coordinates
+        h.shots.pop(k, None)
     name = next(x["name"] for x in screens if x["i"] == want)
     return {"content": await _picture(did, dev, f"Now on screen {want} ({name}). ")}
 
@@ -715,9 +725,9 @@ async def _switch(did: str, dev: dict, n: int) -> dict:
 async def _after(did: str, dev: dict, said: str, name: str = "", args: dict | None = None) -> dict:
     await asyncio.sleep(SETTLE_S)
     if (args or {}).get("look") is False:
-        n, keys = _blind.get(did, (0, True))
+        n, keys = _blind.get(_k(did), (0, True))
         if n < MAX_BLIND:
-            _blind[did] = (n + 1, keys and name in KEYBOARD)
+            _blind[_k(did)] = (n + 1, keys and name in KEYBOARD)
             return {"content": [_text(said + "No screenshot (look: false). Look (screenshot or wait) before any "
                                       "action at a position.")]}
         said += f"(A screenshot anyway: at most {MAX_BLIND} actions in a row without one.) "

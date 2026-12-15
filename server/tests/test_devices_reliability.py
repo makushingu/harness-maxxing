@@ -399,3 +399,34 @@ def test_a_copy_from_a_device_never_shares_its_partial_file(monkeypatch, tmp_pat
     asyncio.run(tools._terminal("d", {"name": "PC", "os": "linux"}, "get_file", {"src": "~/r", "dest": "report.txt"}, ""))
     assert (tmp_path / "report.txt").read_bytes() == b"mine"
     assert other.read_bytes() == b"the other copy"
+
+
+class _ShotHub:
+    """A device whose pictures come in the size given by `size` and on the screen `display`."""
+
+    def __init__(self):
+        self.shots, self.size, self.display = {}, (1280, 720), 0
+
+    async def request(self, did, msg, timeout=None, claude=False):
+        return {"jpeg": "AAAA", "w": self.size[0], "h": self.size[1], "display": self.display}
+
+    def conn(self, did):
+        return None
+
+
+def test_a_screenshot_of_another_session_never_moves_where_this_one_clicks(monkeypatch):
+    """Session B looks at another screen (and another size) while A works: A's clicks keep A's picture."""
+    fake = _ShotHub()
+    monkeypatch.setattr(tools, "hub", lambda: fake)
+    dev = {"id": "d", "name": "PC"}
+
+    async def run():
+        async def look(sid):
+            tools._session.set(sid)
+            await tools._picture("d", dev, "")
+        await asyncio.create_task(look("A"))
+        fake.size, fake.display = (640, 400), 1
+        await asyncio.create_task(look("B"))
+        tools._session.set("A")
+        return tools._space("d", dev), tools._screen_of.get(tools._k("d"))
+    assert asyncio.run(run()) == ((1280, 720), 0)
