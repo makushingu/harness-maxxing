@@ -3266,3 +3266,42 @@ def test_two_first_calls_of_a_turn_start_one_tools_child(mx, monkeypatch):
         return await asyncio.gather(p._turn(b, "sess01", f"topic:{T}", None), p._turn(b, "sess01", f"topic:{T}", None))
     one, two = asyncio.run(run())
     assert one is two and len(started) == 1
+
+
+@pytest.mark.parametrize("status,speed", [(b"200 OK", True), (b"403 Forbidden", False), (b"503 Busy", False)])
+def test_the_speed_test_counts_only_a_page_that_came(monkeypatch, status, speed):
+    """The speed of an exit: only from the 200 answer of the CDN; an error page (blocked by the proxy, a busy CDN)
+    gives no speed, never its own size as one."""
+    import socket
+    from types import SimpleNamespace
+
+    from maxxing.browser import exits
+    ip = b'{"status": "success", "query": "203.0.113.7", "country": "France"}'
+    answers = {80: b"HTTP/1.1 200 OK\r\n\r\n" + ip, 443: b"HTTP/1.1 " + status + b"\r\n\r\n" + b"x" * 200_000}
+
+    class _S:
+        def __init__(self, data):
+            self.data = data
+
+        def sendall(self, b):
+            pass
+
+        def settimeout(self, t):
+            pass
+
+        def recv(self, n):
+            chunk, self.data = self.data[:n], self.data[n:]
+            return chunk
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [(None, None, None, None, ("127.0.0.1", a[1]))])
+    monkeypatch.setattr(exits, "_sock", lambda up, ip, port: _S(answers[port]))
+    monkeypatch.setattr(exits.ssl, "create_default_context", lambda: SimpleNamespace(wrap_socket=lambda raw, **k: raw))
+    out = exits._test_sync(None, speed=True)
+    assert out["ok"] and out["ip"] == "203.0.113.7"
+    assert ("mbps" in out) is speed

@@ -892,7 +892,10 @@ def _test_sync(up: Upstream | None, speed: bool = True) -> dict:
         t1 = time.monotonic()
         with _sock(up, ip, 443) as raw, ssl.create_default_context().wrap_socket(raw, server_hostname=host) as s:
             s.sendall(f"GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode())
-            n = len(_read_all(s, 3_000_000, partial=True))   # a slow exit: the speed over what came in time
+            got = _read_all(s, 3_000_000, partial=True)       # a slow exit: the speed over what came in time
+        if got.split(b"\r\n", 1)[0].split(b" ")[1:2] != [b"200"]:
+            return out                                # an error page (blocked, a busy CDN): no speed
+        n = len(got)
         secs = max(time.monotonic() - t1, 0.001)
         out["mbps"] = round(n * 8 / secs / 1e6, 1)
     except (OSError, ConnectionError, ssl.SSLError):
