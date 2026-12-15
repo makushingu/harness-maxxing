@@ -1101,6 +1101,20 @@ def _move_locked(src: Path, dst: Path) -> dict:
         raise _err(400, "bad_path", "Cannot move a folder into itself")
     if not dst.parent.is_dir():
         raise _err(404, "not_found", "Destination folder not found")
+    kind = _level_kind(src) if workspace.SLUG_RE.match(src.name) else None
+    if kind:                                      # a project or a topic: renamed by the workspace (sessions, agents...)
+        ws = workspace.root().resolve()
+        a, b = src.relative_to(ws).parts, dst.parent.resolve().relative_to(ws).parts if _inside(dst, ws) else ()
+        if b != a[:-1]:
+            raise _err(400, "bad_path", f"A {kind} can only be renamed here, not moved to another folder")
+        try:
+            if kind == "project":
+                workspace.update_project(a[1], name=dst.name)
+            else:
+                workspace.update_topic(a[1], a[3], name=dst.name)
+        except workspace.WorkspaceError as e:
+            raise _err(e.status, e.code, e.message) from None
+        return {"ok": True}
     shutil.move(str(src), str(dst))
     return {"ok": True}
 
@@ -1132,7 +1146,18 @@ def _delete(p: Path) -> dict:
     if not p.exists() and not p.is_symlink():
         raise _err(404, "not_found", "Not found")
     _guard_workspace(p)
-    workspace.move_to_trash(p, kind=_level_kind(p))
+    kind = _level_kind(p)
+    if kind and workspace.SLUG_RE.match(p.name):  # its sessions, agents, hooks and jobs go with it, as from the sidebar
+        parts = p.relative_to(workspace.root().resolve()).parts
+        try:
+            if kind == "project":
+                workspace.delete_project(parts[1])
+            else:
+                workspace.delete_topic(parts[1], parts[3])
+        except workspace.WorkspaceError as e:
+            raise _err(e.status, e.code, e.message) from None
+        return {"ok": True}
+    workspace.move_to_trash(p, kind=kind)
     return {"ok": True}
 
 

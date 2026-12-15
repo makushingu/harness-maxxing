@@ -69,3 +69,20 @@ def test_a_nul_byte_in_the_new_last_name_is_a_client_error(client, mx):
     assert r.status_code == 400 and r.json()["error"] == "bad_path", r.text
     r = client.post("/api/files/delete", json={"path": bad})
     assert r.status_code == 400 and r.json()["error"] == "bad_path", r.text
+
+
+def test_a_topic_moved_or_deleted_from_files_takes_its_sessions_along(client, topic, mx):
+    """Renaming a topic folder in Files remaps its sessions (the next turn finds its folder); deleting it sends its
+    sessions to the trash with it, as the sidebar does. A topic cannot be moved to another folder."""
+    from maxxing.sessions import service, store
+    config.update_config(files_root=str(mx["tmp"]))
+    sid = service.create_session(topic, title="kept")["id"]
+    folder = mx["ws"] / topic
+    r = client.post("/api/files/move", json={"from": str(folder), "to": str(mx["tmp"] / "elsewhere")})
+    assert r.status_code == 400, r.text
+    r = client.post("/api/files/move", json={"from": str(folder), "to": str(folder.parent / "news")})
+    assert r.status_code == 200, r.text
+    assert store.read(sid)["path"] == "projects/acme/topics/news"
+    r = client.post("/api/files/delete", json={"path": str(folder.parent / "news")})
+    assert r.status_code == 200, r.text
+    assert store.read(sid) is None
