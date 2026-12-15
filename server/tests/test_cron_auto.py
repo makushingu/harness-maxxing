@@ -275,6 +275,21 @@ def test_a_retry_is_cancelled_when_the_job_is_switched_off_or_ran_again(org, mon
     assert crons.run_job(j["id"], "retry", 2)["skipped"] == "retry cancelled"        # a newer run exists
 
 
+def test_a_retry_is_cancelled_when_the_job_is_given_another_run(org):
+    """A new date, schedule or command: the retry planned for the old one never runs it early."""
+    j = crons.create_job({"name": "Flaky", "command": "exit 1", "retries": 3, "notify": "never"})
+    crons.run_job(j["id"])
+    assert crons._read_retries()
+    crons.update_job(j["id"], {"command": "exit 0"})
+    assert crons._read_retries() == {}
+    crons.run_job(j["id"], "manual")
+    crons.update_job(j["id"], {"command": "exit 1"})
+    crons.run_job(j["id"])
+    assert crons._read_retries()
+    crons.update_job(j["id"], {"name": "Flaky job"})                                  # a new name only: kept
+    assert crons._read_retries()
+
+
 def test_a_timed_out_shell_job_is_not_retried(org):
     j = crons.create_job({"name": "slow", "command": "sleep 30", "retries": 3, "notify": "never"})
     raw = crons._load_raw()

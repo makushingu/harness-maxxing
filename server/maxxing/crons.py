@@ -863,8 +863,10 @@ def update_job(cid: str, fields: dict, if_updated: float | None = None) -> dict 
                 if again or not j["once_at"]:
                     new.pop("done_at", None)
                     new.pop("missed", None)
-                if j["enabled"] != bool(cur.get("enabled", True)):
-                    _drop_retry(cid)                   # switched off or back on: a waiting retry is cancelled
+                if j["enabled"] != bool(cur.get("enabled", True)) or any(
+                        j.get(k) != cur.get(k, DEFAULTS.get(k)) for k in ("once_at", "schedule", "command", "prompt",
+                                                                       "topic_path")):
+                    _drop_retry(cid)                   # switched off or on, or another run: its waiting retry goes
                 _commit(jobs, jobs[:i] + [new] + jobs[i + 1:])
                 break
         else:
