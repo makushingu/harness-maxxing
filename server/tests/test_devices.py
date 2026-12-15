@@ -170,6 +170,16 @@ def test_off_by_default(client, mx):
     assert devices.visible(T) == []
 
 
+def test_the_install_command_stops_the_old_link_only_after_the_download(dv):
+    """A download that fails leaves the running Harness Link and its start at login as they were."""
+    code = dv.post("/api/devices/invites", json={"os": "linux"}).json()["code"]
+    sh = dv.get(f"/api/devices/install/{code}.sh").text
+    assert sh.index("curl -sSL") < sh.index("pkill -x harness-link") < sh.index("launchctl remove") < sh.index('mv -f "$f.tmp"')
+    assert subprocess.run(["sh", "-n"], input=sh, text=True).returncode == 0
+    ps = dv.get(f"/api/devices/install/{code}.ps1").text
+    assert ps.index("Invoke-WebRequest") < ps.index("Stop-Process") < ps.index("Remove-ItemProperty") < ps.index("Move-Item")
+
+
 def test_invite_install_download_pair_and_confirm(dv):
     inv = dv.post("/api/devices/invites", json={"os": "linux"}).json()
     code = inv["code"]

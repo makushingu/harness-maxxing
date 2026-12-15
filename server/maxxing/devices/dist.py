@@ -284,23 +284,26 @@ def install_script(kind: str, code: str, server_url: str) -> str:
                 "$dir = Join-Path $env:LOCALAPPDATA 'HarnessLink'\n"
                 "New-Item -ItemType Directory -Force -Path $dir | Out-Null\n"
                 "$exe = Join-Path $dir 'harness-link.exe'\n"
-                "# older versions started at login (Harness Link, then the first Harness PC): stop them, remove the "
-                "entry\n"
-                "$old = Get-Process -Name harness-link, HarnessLink, HarnessPC -ErrorAction SilentlyContinue\n"
-                "if ($old) { $old | Stop-Process -Force; Start-Sleep -Milliseconds 500; Step 'Older version stopped' }\n"
-                "foreach ($n in 'HarnessLink', 'HarnessPC') { Remove-ItemProperty -Path "
-                "'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name $n -ErrorAction SilentlyContinue }\n"
                 "try {\n"
                 f"  Invoke-WebRequest -UseBasicParsing -Uri \"{base}/windows-${{arch}}?code={c}\" -OutFile \"$exe.tmp\"\n"
-                "  Move-Item -Force \"$exe.tmp\" $exe\n"
                 "} catch {\n"
                 "  Remove-Item -Force \"$exe.tmp\" -ErrorAction SilentlyContinue\n"
                 "  $s = $_.Exception.Response.StatusCode.value__\n"
                 "  if ($s -eq 410 -or $s -eq 400) { Fail 'This command expired or was already used. Add the computer "
                 "again in Harness Maxxing (Settings > Devices).'; return }\n"
+                "  Fail ('Download failed: ' + $_.Exception.Message); return\n"
+                "}\n"
+                "# older versions started at login (Harness Link, then the first Harness PC): stop them, remove the "
+                "entry (only once the new one is here: a failed download leaves them as they were)\n"
+                "$old = Get-Process -Name harness-link, HarnessLink, HarnessPC -ErrorAction SilentlyContinue\n"
+                "if ($old) { $old | Stop-Process -Force; Start-Sleep -Milliseconds 500; Step 'Older version stopped' }\n"
+                "foreach ($n in 'HarnessLink', 'HarnessPC') { Remove-ItemProperty -Path "
+                "'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name $n -ErrorAction SilentlyContinue }\n"
+                "try { Move-Item -Force \"$exe.tmp\" $exe } catch {\n"
+                "  Remove-Item -Force \"$exe.tmp\" -ErrorAction SilentlyContinue\n"
                 "  if (Get-Process -Name harness-link -ErrorAction SilentlyContinue) { Fail 'Harness Link is running "
                 "in another window: close it, then paste the command again.'; return }\n"
-                "  Fail ('Download failed: ' + $_.Exception.Message); return\n"
+                "  Fail ('Cannot install: ' + $_.Exception.Message); return\n"
                 "}\n"
                 "$mb = '{0:N1} MB' -f ((Get-Item $exe).Length / 1MB)\n"
                 "Step \"Downloaded ($mb)\"\n"
@@ -335,7 +338,15 @@ def install_script(kind: str, code: str, server_url: str) -> str:
             'else cpu=$(uname -m); fi\n'
             'step "$osn · $cpu"\n'
             'dir="$HOME/.local/bin"; mkdir -p "$dir"; f="$dir/harness-link"\n'
+            f'st=$(curl -sSL -w "%{{http_code}}" "{base}/$os-$arch?code={c}" -o "$f.tmp") || '
+            'fail "Cannot reach Harness Maxxing: check the connection and paste the command again."\n'
+            'if [ "$st" != 200 ]; then rm -f "$f.tmp"\n'
+            '  case "$st" in 400|410) fail "This command expired or was already used. Add the computer again in '
+            'Harness Maxxing (Settings > Devices)." ;; esac\n'
+            '  fail "Download failed (HTTP $st)."\n'
+            'fi\n'
             '# older versions started at login (Harness Link, then the first "Harness PC"): stop them, remove the entry\n'
+            '# (only once the new one is here: a failed download leaves them as they were)\n'
             'old=; pkill -x harness-link 2>/dev/null && old=1; pkill -x harness-pc 2>/dev/null && old=1\n'
             '[ -n "$old" ] && { sleep 0.5; step "Older version stopped"; }\n'
             'if [ "$os" = darwin ]; then\n'
@@ -346,13 +357,6 @@ def install_script(kind: str, code: str, server_url: str) -> str:
             '"$HOME/Library/LaunchAgents/com.harnessmaxxing.pc.plist" '
             '"${XDG_CONFIG_HOME:-$HOME/.config}/autostart/harness-link.desktop" '
             '"${XDG_CONFIG_HOME:-$HOME/.config}/autostart/harness-pc.desktop"\n'
-            f'st=$(curl -sSL -w "%{{http_code}}" "{base}/$os-$arch?code={c}" -o "$f.tmp") || '
-            'fail "Cannot reach Harness Maxxing: check the connection and paste the command again."\n'
-            'if [ "$st" != 200 ]; then rm -f "$f.tmp"\n'
-            '  case "$st" in 400|410) fail "This command expired or was already used. Add the computer again in '
-            'Harness Maxxing (Settings > Devices)." ;; esac\n'
-            '  fail "Download failed (HTTP $st)."\n'
-            'fi\n'
             'chmod 755 "$f.tmp" && mv -f "$f.tmp" "$f"\n'
             '[ "$os" = darwin ] && xattr -d com.apple.quarantine "$f" 2>/dev/null || true\n'
             'mb=$(awk "BEGIN { printf \\"%.1f\\", $(wc -c < "$f") / 1048576 }")\n'
