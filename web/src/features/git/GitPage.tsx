@@ -501,6 +501,7 @@ export default function GitPage() {
     try {
       qc.setQueryData(gitKeys.repos, await refreshGitRepos())
       await qc.invalidateQueries({ queryKey: ['git', 'graph'] })
+      await qc.invalidateQueries({ queryKey: ['git', 'pulls'] })
     } finally {
       setRefreshing(false)
     }

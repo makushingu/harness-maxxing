@@ -2285,3 +2285,8 @@ def test_a_refused_push_still_shows_the_commit_that_was_made():
 def test_closed_pull_requests_stay_reachable_on_a_narrow_screen():
     body = _fn(_src("features", "git", "GitPage.tsx"), "function PullList(", "\nfunction ")
     assert "return null" not in body.split("return (")[0] and "{quiet ? null : pulls.isLoading" in body
+
+
+def test_refresh_on_the_git_page_reloads_the_pull_requests():
+    body = _fn(_src("features", "git", "GitPage.tsx"), "const doRefresh = async", "} finally {")
+    assert "queryKey: ['git', 'pulls']" in body
