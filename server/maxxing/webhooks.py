@@ -1096,9 +1096,13 @@ def execute(hid: str, cid: str, units: bool = True) -> dict | None:
         h = get(hid)
     except WebhookError:
         return None
-    rec = _update_record(hid, cid, status="running", started=_now())
-    if rec is None:
-        return None
+    with _locked():                            # queued -> running once: recover() and a new call may submit it twice
+        recs = _records(hid)
+        rec = next((r for r in recs if r["id"] == cid), None)
+        if rec is None or rec.get("status") != "queued":
+            return None
+        rec.update(status="running", started=_now())
+        _write_records(hid, recs)
     start = _now()
     a = h["action"]
     try:

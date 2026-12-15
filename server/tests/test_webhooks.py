@@ -306,6 +306,16 @@ def test_recover_resumes_queued_and_fails_interrupted(mx):
     assert _rec(h["id"], b)["error"].startswith("interrupted")
 
 
+def test_a_call_submitted_twice_runs_once(mx):
+    """recover() and the request that recorded the call may both submit it: only one takes it."""
+    out = mx["tmp"] / "once"
+    h = webhooks.create(_shell("o", f"echo x >> {out}"))
+    cid = webhooks._prepare_test(h["id"])
+    assert webhooks.execute(h["id"], cid, units=False)["status"] == "ok"
+    assert webhooks.execute(h["id"], cid, units=False) is None
+    assert out.read_text() == "x\n"
+
+
 def test_validation():
     with pytest.raises(webhooks.WebhookError):
         webhooks._clean({"name": "x", "trigger": {"kind": "in", "source": "stripe", "methods": ["GET"]},
