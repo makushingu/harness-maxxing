@@ -740,6 +740,48 @@ def test_remote_mcp_headers_that_are_not_a_mapping_are_ignored_by_codex(tmp_path
     assert tomllib.loads(text)["mcp_servers"]["x"] == {"url": "https://a/mcp"} and secrets == {}
 
 
+def test_a_fifo_or_a_link_planted_in_codex_sessions_is_never_read(cx_rollout, monkeypatch):
+    import threading
+    from maxxing.engines import codex
+    cx_rollout.write_text(_cx_tokens(1_000))
+    later = cx_rollout.parent.parent.parent.parent / "9999/12/31"   # sessions/ is writable by a walled turn
+    later.mkdir(parents=True)
+    fifo = later / f"rollout-9999-12-31T00-00-00-{CX_THREAD}.jsonl"
+    os.mkfifo(fifo)
+    r = codex.Rollout(CX_THREAD)
+    t = threading.Thread(target=r.poll, daemon=True)
+    t.start()
+    t.join(5)
+    hung = t.is_alive()
+    if hung:                                          # unblock it: a writer opens then closes
+        os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+        t.join(5)
+    assert not hung, "poll blocked on a FIFO"
+    assert r.path == cx_rollout and r.total["input_tokens"] == 1_000
+    fifo.unlink()
+    os.symlink("/dev/zero", fifo)                     # a link to an endless file: not followed
+    monkeypatch.setattr(codex, "READ_MAX", 1 << 16)
+    z = codex.Rollout(CX_THREAD)
+    z.poll()
+    assert z.path == cx_rollout and z.total["input_tokens"] == 1_000
+    z.path = fifo                                     # swapped after it was chosen: still not read
+    z.poll()
+    assert z.pos <= cx_rollout.stat().st_size
+
+
+def test_a_codex_rollout_is_read_in_bounded_steps(cx_rollout, monkeypatch):
+    from maxxing.engines import codex
+    monkeypatch.setattr(codex, "READ_MAX", 4096)
+    monkeypatch.setattr(codex, "TAIL_FROM", 1 << 40)
+    filler = json.dumps({"type": "response_item", "payload": {"content": "x" * 1000}}) + "\n"
+    cx_rollout.write_text(filler * 10 + _cx_tokens(500) + "y" * 10_000 + "\n" + _cx_tokens(700))
+    r = codex.Rollout(CX_THREAD)
+    for _ in range(20):
+        r.poll()
+        assert r.pos <= cx_rollout.stat().st_size
+    assert r.pos == cx_rollout.stat().st_size and r.total["input_tokens"] == 700
+
+
 def test_codex_without_a_model_is_priced_at_its_default(client, topic, cx, mx):
     _openai()
     s = client.post("/api/sessions", json={"path": topic, "message": "hi"}).json()

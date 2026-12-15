@@ -31,6 +31,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -338,6 +339,14 @@ def token_usage(u: dict) -> dict:
 
 TAIL_FROM = 1 << 20                                         # a rollout bigger than this is first read from its end
 TAIL_BLOCK = 256 << 10
+READ_MAX = 16 << 20                                         # bytes read by one poll
+
+
+def _regular(p: Path) -> bool:
+    try:
+        return stat.S_ISREG(p.lstat().st_mode)
+    except OSError:
+        return False
 
 
 def _when(ev: dict) -> float | None:
@@ -369,17 +378,24 @@ class Rollout:
     def poll(self) -> None:
         with self.lock:
             if self.path is None:
-                hits = sorted(codex_home().glob(f"sessions/*/*/*/rollout-*-{self.thread}.jsonl"))
+                hits = [p for p in sorted(codex_home().glob(f"sessions/*/*/*/rollout-*-{self.thread}.jsonl"))
+                        if _regular(p)]                    # sessions/ is writable by a walled turn: no FIFO, no link
                 if not hits:
                     return
                 self.path = hits[-1]
             try:
-                with open(self.path, "rb") as f:
+                fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+                with open(fd, "rb") as f:
+                    if not stat.S_ISREG(os.fstat(fd).st_mode):  # swapped since: never a device or a pipe
+                        return
                     if self.pos == 0:                      # each turn is a new process: not the whole thread again
                         self.pos = self._start(f)
                     f.seek(self.pos)
-                    data = f.read()
+                    data = f.read(READ_MAX)                # the rest at the next poll
             except OSError:
+                return
+            if len(data) == READ_MAX and b"\n" not in data:  # one line bigger than a read: skipped, not stuck on
+                self.pos += len(data)
                 return
             end = data.rfind(b"\n") + 1                    # only whole lines
             self.pos += end
