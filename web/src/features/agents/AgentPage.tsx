@@ -1455,6 +1455,8 @@ function MemoryEditor({ agent: a }: { agent: AgentDetail }) {
   const { file, data, isLoading, error, refetch } = useMemoryFile(a)
   const write = useWriteFile()
   const [edit, setEdit] = React.useState<string | null>(null)
+  // The file's mtime when editing started: a write made meanwhile (the agent, another tab) must get a 409, not be overwritten.
+  const baseMtime = React.useRef<number | undefined>(undefined)
   if (isLoading || !file) return <Skeleton className="h-60 rounded-xl" />
   if (error) return <EmptyState compact icon={StickyNote} title={t('agents.memory.none')} description={t('agents.memory.noneDesc')} />
   const content = data?.content || ''
@@ -1463,7 +1465,7 @@ function MemoryEditor({ agent: a }: { agent: AgentDetail }) {
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 text-sm text-muted-foreground">{t('agents.memory.desc')}</p>
         {edit === null && data?.editable !== false && (
-          <Button size="sm" variant="outline" onClick={() => setEdit(content)} data-testid="agent-memory-edit">
+          <Button size="sm" variant="outline" onClick={() => ((baseMtime.current = data?.mtime), setEdit(content))} data-testid="agent-memory-edit">
             <Pencil /> {t('common.edit')}
           </Button>
         )}
@@ -1478,7 +1480,7 @@ function MemoryEditor({ agent: a }: { agent: AgentDetail }) {
           <Textarea minRows={10} maxRows={40} value={edit} onChange={(e) => setEdit(e.target.value)} className="font-mono text-[13px]" />
           {write.error && <p className="text-sm text-destructive">{errorMessage(write.error)}</p>}
           <div className="flex gap-2">
-            <Button loading={write.isPending} onClick={() => write.mutate({ path: file, content: edit, expected_mtime: data?.mtime }, { onSuccess: () => (setEdit(null), toast.success(t('agents.memory.saved')), refetch()) })}>
+            <Button loading={write.isPending} onClick={() => write.mutate({ path: file, content: edit, expected_mtime: baseMtime.current }, { onSuccess: () => (setEdit(null), toast.success(t('agents.memory.saved')), refetch()) })}>
               {t('common.save')}
             </Button>
             <Button variant="ghost" onClick={() => setEdit(null)}>
