@@ -237,6 +237,24 @@ def test_the_context_window_and_the_draft_attachments_read_stored_data_with_thei
     assert "typeof a.name === 'string'" in atts and "Number.isFinite(a.size)" in atts
 
 
+def test_the_project_filter_puts_stacked_sessions_and_widths_back(tmp_path):
+    store = (WEB / "pages" / "sessions" / "store.ts").read_text(encoding="utf-8")   # (runtime imports: cut out the strip helpers)
+    mod = tmp_path / "strip.ts"
+    mod.write_text("type Col = any\n" + store[store.index("export const MAX_STACK"):store.index("export const ROW_SPLIT_MIN")],
+                   encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, """const proj = {a: 'A', b: 'A', c: 'B', d: 'B', e: 'A', f: 'A'}
+        const inA = (c) => proj[c.key] === 'A'
+        const S = (cols, widths = {}) => ({cols, widths, hidden: [], hiddenOrder: [], hiddenLayout: {above: {}, widths: {}}, focused: null})
+        const round = (s) => m.filterCols(m.filterCols(s, inA), null)
+        const fmt = (s) => [s.cols.map((c) => c.key + (c.below ? '^' : '')).join(' '), s.widths, s.hidden.length]
+        return [fmt(round(S([{key: 'a'}, {key: 'b', below: true}, {key: 'c'}], {a: 400, c: 300}))),
+                fmt(round(S([{key: 'd'}, {key: 'e', below: true}, {key: 'f'}]))),
+                m.filterCols(S([{key: 'a'}]), null)]""")
+    assert out == [["a b^ c", {"a": 400, "c": 300}, 0], ["d e^ f", {}, 0], None]
+
+
 def test_own_text_starting_with_a_quote_mark_is_not_read_back_as_one_more_quote(tmp_path):
     util = (WEB / "pages" / "sessions" / "util.ts").read_text(encoding="utf-8")   # (runtime imports: cut out the quote helpers)
     mod = tmp_path / "quotes.ts"
