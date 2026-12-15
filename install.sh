@@ -1679,6 +1679,9 @@ fetch_local() {
   local src=$SOURCE_DIR ver id=(-c user.name="Harness Maxxing" -c user.email="local@localhost")
   if [ -z "$src" ]; then ok "local install in $INSTALL_DIR (no remote) - kept"; return; fi
   src=$(cd "$src" 2>/dev/null && pwd -P) || die "SOURCE_DIR=$SOURCE_DIR not found"
+  # the install itself as its own source: its files would be deleted below before being copied
+  [ "$src" != "$(cd "$INSTALL_DIR" 2>/dev/null && pwd -P)" ] \
+    || die "SOURCE_DIR is the install folder $INSTALL_DIR itself - point it at another copy of the code"
   [ -f "$src/server/maxxing/__init__.py" ] && [ -f "$src/install.sh" ] || die "$src is not a Harness Maxxing source tree"
   [ -f "$src/web/dist/index.html" ] || die "$src/web/dist is missing (the built web UI): use a release archive, or build it (cd web && npm ci && npm run build)"
   ver=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$src/server/maxxing/__init__.py" | head -n1)

@@ -370,3 +370,17 @@ def test_installer_engine_choice(tmp_path):
     (tmp_path / "st" / "config.json").write_text('{"engine": "opencode"}')
     r = sh('choose_engine >/dev/null; echo "e=$ENGINE"', **base)
     assert "e=opencode" in r.stdout
+
+
+def test_a_local_copy_is_never_its_own_install(tmp_path):
+    """SOURCE_DIR = INSTALL_DIR: every tracked file was deleted, then nothing was left to copy."""
+    src = tmp_path / "hm"
+    for f, text in (("server/maxxing/__init__.py", '__version__ = "9.9.9"\n'), ("install.sh", "#\n"),
+                    ("web/dist/index.html", "<html>")):
+        (src / f).parent.mkdir(parents=True, exist_ok=True)
+        (src / f).write_text(text)
+    sh(f'SOURCE_DIR={src}; INSTALL_DIR={tmp_path}/opt; BRANCH=main; fetch_local', HOME=str(tmp_path), GIT_CONFIG_GLOBAL="/dev/null")
+    opt = tmp_path / "opt"
+    assert (opt / "install.sh").is_file()
+    r = sh(f'SOURCE_DIR={opt}/; INSTALL_DIR={opt}; BRANCH=main; fetch_local', HOME=str(tmp_path), GIT_CONFIG_GLOBAL="/dev/null")
+    assert "install folder" in r.stderr and (opt / "install.sh").is_file() and (opt / "web/dist/index.html").is_file()
