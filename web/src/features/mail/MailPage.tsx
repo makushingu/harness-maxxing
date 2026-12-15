@@ -730,7 +730,10 @@ export default function MailPage() {
     const c = loadCompose(accounts.data.map((a) => a.id))
     // still being written in another tab: opening it here too could send it twice
     if (!c || !accounts.data.some((a) => a.id === c.acc) || composeHeldElsewhere()) return
+    // a compose opened while the files are read (a new message, a reply) wins: the kept one waits for the next visit
+    const req = composeReq.current
     void loadFiles().then((files) => {
+      if (req !== composeReq.current) return
       const { at: _at, showCc, kept, files: n, ...init } = c
       // a copy kept before `replyAcc` existed cannot tell which mailbox its reply is in: no "answered" flag then
       if (!init.replyAcc) init.reply = undefined
