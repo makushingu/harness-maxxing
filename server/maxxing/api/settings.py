@@ -422,7 +422,7 @@ def get_settings():
 @router.put("")
 def put_settings(body: SettingsIn):
     changes = body.model_dump(exclude_none=True)
-    cfg = config.load_config()      # the UI sends back every setting: the unchanged ones are neither checked nor applied
+    cfg = config.load_config()      # a client may send back every setting: the unchanged ones are neither checked nor applied
     shown = current()               # ... nor a damaged value it was shown cleaned (memory_max_lines 30.5 shown as 30)
     changes = {k: v for k, v in changes.items() if (k not in cfg or cfg[k] != v) and (k not in shown or shown[k] != v)}
     if "timezone" in changes:
