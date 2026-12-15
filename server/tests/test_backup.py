@@ -568,6 +568,15 @@ def test_restore_keeps_pushed_files_and_commands_off(ws, mx_state):
     assert json.loads((ws / rel).read_text()) == settings
 
 
+def test_a_script_kept_aside_is_put_back_executable(ws, mx_state):
+    """A script saved executable and held by a restore on a server in use comes back executable once released."""
+    _in_use()
+    r = backup._apply({"tools/run.sh": b"#!/bin/sh\n", "tools/notes.txt": b"x\n"}, executables={"tools/run.sh"})
+    assert r["held"]["outside"] == ["tools/notes.txt", "tools/run.sh"]
+    assert backup.release_held()["files"] == ["tools/notes.txt", "tools/run.sh"]
+    assert os.access(ws / "tools/run.sh", os.X_OK) and not os.access(ws / "tools/notes.txt", os.X_OK)
+
+
 def test_release_skips_a_file_it_can_no_longer_write(ws, mx_state):
     """A folder turned into a file between the restore and the user's yes: that file stays out, the others are
     put back and the release is done (it used to stop at the first error, half done, on every new try)."""

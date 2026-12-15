@@ -1037,6 +1037,9 @@ def _apply(files: dict[str, bytes], hold: bool | None = None,
             try:
                 aside.parent.mkdir(parents=True, exist_ok=True)
                 aside.write_bytes(data)
+                if rel in executables:             # its bit is kept with it: release_held copies the mode back
+                    mode = aside.stat().st_mode
+                    aside.chmod(stat.S_IMODE(mode) | (mode & 0o444) >> 2)
             except OSError as e:                   # a full disk: not kept aside, the rest goes on
                 log.warning("restore: %s not kept aside: %s", rel, e)
                 skipped.append("workspace/" + rel)
@@ -1484,7 +1487,7 @@ def release_held() -> dict:
             continue                                                   # written here since: leave it to the user
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, dest)
+            shutil.copy(src, dest)                                     # with its mode: a script stays executable
         except OSError as e:                                           # a folder became a file since: the user's
             log.warning("release: %s not put back: %s", rel, e)
             continue
