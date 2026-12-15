@@ -534,8 +534,9 @@ function refreshSoon(qc: QueryClient) {
   }, 800)
 }
 
-/** Loads a session log and keeps it live (SSE), without re-rendering the caller on each event. */
-export function useSessionStream(id: string | null) {
+/** Loads a session log and keeps it live (SSE), without re-rendering the caller on each event (`live` false: loaded
+ *  only, its stream closed until it is true again). */
+export function useSessionStream(id: string | null, live = true) {
   React.useEffect(() => {
     if (id) void loadLog(id)
   }, [id])
@@ -543,7 +544,7 @@ export function useSessionStream(id: string | null) {
   const qc = useQueryClient()
   const ready = useLogSelect(id, (st) => st.status === 'ready' && !st.deleted)
   const status = useEventSource(
-    id && ready ? () => `/api/sessions/${encodeURIComponent(id!)}/stream?from=${get(id!).next}` : null,
+    id && ready && live ? () => `/api/sessions/${encodeURIComponent(id!)}/stream?from=${get(id!).next}` : null,
     {
       events: (data: SessionStreamEvents) => {
         if (!id || !data || typeof data.next !== 'number') return

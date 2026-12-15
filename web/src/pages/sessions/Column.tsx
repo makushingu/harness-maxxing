@@ -440,6 +440,11 @@ function useSlimHeader(head: React.RefObject<HTMLElement | null>, stacked: boole
 
 const TermDrawer = React.lazy(withGroups(['term'], () => import('@/features/terminal/TermDrawer')))
 
+/** The page came over HTTP/1.1 (local mode, Tailscale: no HTTP/2 proxy in front): 6 connections per host. */
+const HTTP1 = /^http\/1/.test((globalThis.performance?.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined)?.nextHopProtocol ?? '')
+/** How long a zone keeps its stream after its turn ended (its last lines come after the end of the turn). */
+const IDLE_STREAM_MS = 15_000
+
 /** `agentRun`: a run of an agent shown on the Agents page - it stays where it is (no move, archive or delete: the
  *  agent manages its runs, archiving them by itself), and the archived banner is not shown.
  *  `own`: the conversation of a feature page (Jarvis): like an agent run, and no session header at all - no title,
@@ -456,10 +461,6 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
   const t = useT()
   const navigate = useNavigate()
   const { data: session, isError, error } = useSessionSeeded(sid)
-  // The stream lives here; only the thread re-renders on new events (LiveThread), not the column and its composer.
-  // A hidden tab keeps no stream: over HTTP/1.1 (local mode) the browser allows 6 connections per host, and
-  // one stream per open tab queued the sends. Shown again, it resumes from the last event (?from=next).
-  useSessionStream(place?.hidden ? null : sid)
   const deleted = useLogSelect(sid, (st) => st.deleted)
   const pending = usePendingFor(sid)
   const { data: ws } = useWorkspace()
@@ -467,6 +468,19 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
   const { data: claude } = useClaudeStatus()
   const { data: tg } = useTelegram()
   const focused = useSessionsUI((s) => s.focused === col.key)
+  // The stream lives here; only the thread re-renders on new events (LiveThread), not the column and its composer.
+  // A hidden tab keeps no stream: over HTTP/1.1 (local mode) the browser allows 6 connections per host, and
+  // one stream per open tab queued the sends. Neither does a zone there that is not focused and has been idle for a
+  // while (5 zones held every connection): the bus says when it runs again. Back, it resumes from the last event
+  // (?from=next).
+  const busy = session?.state === 'running'
+  const [lately, setLately] = React.useState(busy)
+  React.useEffect(() => {
+    if (busy) return setLately(true)
+    const id = window.setTimeout(() => setLately(false), IDLE_STREAM_MS)
+    return () => window.clearTimeout(id)
+  }, [busy])
+  useSessionStream(place?.hidden ? null : sid, !HTTP1 || focused || lately)
   const onRetry = React.useCallback(() => void loadLog(sid, true), [sid])
   const onLoadEarlier = React.useCallback(() => void loadEarlier(sid), [sid])
   const close = useSessionsUI((s) => s.close)
