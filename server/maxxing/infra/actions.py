@@ -166,7 +166,10 @@ def pg_create(name: str, project: str | None = None) -> dict:
 def ensure_backup_job() -> dict | None:
     from .. import crons
     for j in crons.list_jobs():
-        if j.get("kind") == "shell" and "maxxing infra db backup" in (j.get("command") or ""):
+        # our job by its name (switched off by the owner: their choice, not recreated); another job only when it is
+        # an enabled run of exactly this command, not any command that happens to contain it
+        if j.get("name") == BACKUP_JOB or (j.get("kind") == "shell" and j.get("enabled", True)
+                                           and (j.get("command") or "").strip() == "maxxing infra db backup"):
             return None
     return crons.create_job({"name": BACKUP_JOB, "schedule": "30 3 * * *", "kind": "shell",
                              "command": "maxxing infra db backup", "notify": "failure", "timeout_s": 3600})

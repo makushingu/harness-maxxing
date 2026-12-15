@@ -1506,3 +1506,15 @@ def test_a_failed_backup_in_the_same_minute_keeps_the_good_one(monkeypatch, tmp_
     assert not second["ok"]
     assert Path(first["file"]).read_bytes() == b"PGDMP-partial"       # the first dump is still there
     assert sorted(p.name for p in bk.iterdir()) == ["pg-app-20261215-0330.dump"]
+
+
+
+def test_backup_job_is_not_mistaken_for_a_job_that_only_mentions_it(org):
+    crons.create_job({"name": "notes", "schedule": "0 1 * * *", "kind": "shell",
+                      "command": "echo 'maxxing infra db backup is at 3:30' >> /tmp/x"})
+    crons.create_job({"name": "old copy", "schedule": "0 2 * * *", "kind": "shell",
+                      "command": "maxxing infra db backup", "enabled": False})
+    actions.ensure_backup_job()
+    assert [j["name"] for j in crons.list_jobs() if j["name"] == actions.BACKUP_JOB] == [actions.BACKUP_JOB]
+    actions.ensure_backup_job()
+    assert sum(j["name"] == actions.BACKUP_JOB for j in crons.list_jobs()) == 1
