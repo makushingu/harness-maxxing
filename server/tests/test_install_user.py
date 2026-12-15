@@ -96,3 +96,13 @@ def test_components_belong_to_the_user(monkeypatch, tmp_path):
     assert deps.foreign_owned(tmp_path) == []
     f.chmod(0o775)                                            # writable by the group: still refused
     assert deps.foreign_owned(tmp_path) == [str(f)]
+
+
+def test_check_mode_never_turns_on_linger(tmp_path):
+    """`install.sh --check` ran `loginctl enable-linger` for a normal user: the check changed the system."""
+    log = tmp_path / "loginctl.log"
+    fake = f'systemctl() {{ return 1; }}; loginctl() {{ echo "$*" >> "{log}"; }}; sleep() {{ :; }}; '
+    sh(fake + 'CHECK_ONLY=1; user_systemd')
+    assert not log.exists()
+    sh(fake + 'user_systemd')
+    assert "enable-linger" in log.read_text()

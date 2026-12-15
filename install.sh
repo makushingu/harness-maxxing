@@ -583,6 +583,7 @@ user_systemd() {
   rt="/run/user/$(id -u)"
   [ -n "${XDG_RUNTIME_DIR:-}" ] || export XDG_RUNTIME_DIR="$rt"
   systemctl --user show-environment >/dev/null 2>&1 && return 0
+  [ "${CHECK_ONLY:-0}" = 0 ] || return 1          # --check changes nothing: no linger turned on
   command -v loginctl >/dev/null 2>&1 && loginctl enable-linger "$(id -un)" >/dev/null 2>&1 || return 1
   local i
   for i in 1 2 3 4 5 6 7 8 9 10; do
@@ -614,7 +615,10 @@ check_system() {
     die "systemd is off in this WSL distribution. As root: printf '[boot]\\nsystemd=true\\n' >> /etc/wsl.conf - then in Windows: wsl --shutdown - and run this again (install.ps1 does it for you)."
   fi
   [ -d /run/systemd/system ] || die "systemd must be running (sessions and the service are systemd units)."
-  [ "$USERMODE" = 0 ] || user_systemd || die "your own systemd does not answer (systemctl --user): sign in to this machine as $(id -un) (not through su), or run once as root: loginctl enable-linger $(id -un)"
+  if [ "$USERMODE" = 1 ] && ! user_systemd; then
+    [ "${CHECK_ONLY:-0}" = 1 ] && warn "your own systemd does not answer yet (systemctl --user): the install will turn on loginctl enable-linger $(id -un)" \
+      || die "your own systemd does not answer (systemctl --user): sign in to this machine as $(id -un) (not through su), or run once as root: loginctl enable-linger $(id -un)"
+  fi
   case "$(uname -m)" in
     x86_64|amd64|aarch64|arm64) ok "architecture $(uname -m), systemd running" ;;
     *) die "unsupported architecture $(uname -m) (x86_64 or arm64 required)" ;;
@@ -2354,7 +2358,7 @@ main() {
       --uninstall) mode=uninstall ;;
       --tools) mode=tools ;;
       --secure) mode=secure ;;
-      --check) mode=check ;;
+      --check) mode=check; CHECK_ONLY=1 ;;
       --purge) PURGE=1 ;;
       --purge-workspace) PURGE_WS=1 ;;
       -y|--yes) ASSUME_YES=1 ;;
