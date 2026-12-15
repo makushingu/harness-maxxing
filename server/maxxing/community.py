@@ -576,6 +576,9 @@ def _scan(kind: str, root: Path, skipped: list[dict]) -> dict:
     counts = dict(fs.counts)                # every finding, also those past the list shown
     out: dict[str, Any] = {"kind": kind, "id": pid, "name": name, "files": len(files), "bytes": total,
                            "sha256": h.hexdigest(), "runs_on_server": runs, "findings": findings, "counts": counts}
+    total = sum(counts.values())
+    if len(findings) < total:               # say it: a report that lists only part of what was found
+        out["partial"] = {"listed": len(findings), "found": total}
     if version:
         out["version"] = version
     out["summary"] = _summary(out)
@@ -589,6 +592,10 @@ def _summary(r: dict) -> str:
              "theme": "A theme is data: only theme.json and its images are installed."}[r["kind"]]
     found = (f"{c[DANGER]} to read first, {c[WARN]} to check, {c[INFO]} for information."
              if r["findings"] else "Nothing on the list was found.")
+    if r.get("partial"):
+        p = r["partial"]
+        found += (f" Partial list: {p['listed']} of {p['found']} findings are shown, the most serious first;"
+                  " the counts include them all.")
     return (f"{r['kind'].capitalize()} {r['name']}" + (f" {r['version']}" if r.get("version") else "")
             + f": {r['files']} file(s), {max(1, r['bytes'] // 1024)} KB. {where} {found} "
             "A reading aid, not a verdict: it only finds what is written plainly. Read the code before installing.")
@@ -612,7 +619,8 @@ def report(path: Path | str, kind: str | None = None) -> dict:
     """What the package at `path` (a folder or a zip) would do, read without running anything.
 
     {kind, id, name, version?, files, bytes, sha256, runs_on_server, findings: [{level: info|warn|danger, code,
-    what, file, line, excerpt}], counts, summary, installed?: {sha256, version, source, installed_at}, changed?}.
+    what, file, line, excerpt}], counts, partial?: {listed, found}, summary, installed?: {sha256, version, source, installed_at}, changed?}.
+    `partial` is there when the list stops before every finding (the most serious come first, `counts` has all).
     `installed` / `changed` are there when a package of that kind and id was installed by `install`.
     A reading aid, not a verdict: nothing here says a package is harmless.
     """

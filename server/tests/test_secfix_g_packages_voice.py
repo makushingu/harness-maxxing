@@ -35,6 +35,8 @@ def test_a_flood_of_notes_never_hides_a_danger(mx, tmp_path):
     r = community.report(src)
     assert r["counts"]["danger"] >= 1 and r["counts"]["info"] > community.MAX_FINDINGS
     assert len(r["findings"]) <= community.MAX_FINDINGS and r["findings"][0]["level"] == "danger"
+    assert r["partial"] == {"listed": len(r["findings"]), "found": sum(r["counts"].values())}
+    assert "Partial list" in r["summary"]
     with pytest.raises(community.NeedsConfirmation):
         community.install(src, r["sha256"])
 
@@ -138,3 +140,9 @@ def test_an_upload_keeps_only_an_audio_name():
     assert api_voice._ext(Up("a.html", "audio/ogg")) == ".ogg"
     assert api_voice._ext(Up("a.m3u8", "")) == ".bin"
     assert os.path.splitext("x" + api_voice._ext(Up("a.\x00b", "audio/webm")))[1] == ".webm"
+
+
+def test_a_complete_report_does_not_say_partial(mx, tmp_path):
+    src = _pkg(tmp_path, {"manifest.json": json.dumps(MANIFEST), "api.py": DANGER_API})
+    r = community.report(src)
+    assert "partial" not in r and "Partial list" not in r["summary"]
