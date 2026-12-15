@@ -7,6 +7,16 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Local models usage (`local_models_usage.py`, Usage tab `features/localModels/Usage.tsx`, `GET /api/local-models/usage`):
+  counters per day x `model\tvia` in `<state>/local_models_usage.json` (0600, 31 days, `flock` on `.lock` beside it:
+  voice jobs and the CLI count too), kept in memory and written at most every 30 s (in a thread, never on the event loop; a timer writes what the
+  last call left) and on `shutdown()` of `api/local_models.py`. Counted only while `local_models_feature` is on. The gateway's
+  `_relay` wraps the engine's body in `relay()` and a `Meter` (SSE lines or a JSON body up to 2 MB: `usage` of
+  OpenAI / Responses / Anthropic, else one output token per text chunk), counted once at the end or in the
+  background close (client gone); 502 and >= 400 count as errors. `_gate` now returns the key id; `via` is a
+  ContextVar (`key:<id>`, default `harness`) that `asyncio.to_thread` carries to `voice.transcribe_file` (local engine
+  only, `harness/whisper-<size>`, `audio_s` = duration) and `tts.synth` (`harness/piper`, `audio_s`, `chars`; the
+  synthesis itself moved to `tts._synth`).
 - Backup: `_apply` restored `backup.include` / `schedule` only when truthy (`if saved["backup"].get(k)`), so a saved `include: []` was dropped and the server kept its defaults. It now restores any value that is not `None`, through the same `clean_*` checks (an empty schedule is still refused and logged).
 - List prices: `pricelist.table`, `pricelist.direct` and `codex._prices` called `.get` on a catalogue entry / its `pricing` / `cost` outside the per-entry `except (KeyError, TypeError, ValueError)`, so one non-object (`"pricing": "free"`, a bare string in `data`) raised AttributeError: `table` / `direct` fell to the outer `except` and kept nothing new, `codex._prices` raised out of `prices()` / `cost_of`. Non-object entries are skipped (a non-object `cost` in `direct` = no price), and a codex catalogue whose `data` is not a list is a failed fetch (`_prices_failed`). A `pricing: null` entry is now absent from the table instead of a zero row (`cost` is 0.0 either way).
 - Providers: OpenCode's own offers had no entry, so `OPENCODE_API_KEY` (in `opencode.CREDENTIAL_ENV`) could never be given to a turn. `providers.KEY_PROVIDERS` gains `opencode` (Zen) and `opencode-go` (plan), both on `OPENCODE_API_KEY` (shared variable: the chosen one wins, a Go-only key bills the plan), catalogue models.dev; accepted by `opencode` and `maxxing-code` (`opencode.ai` added to its `API_DOMAINS`). `opencode.PROVIDERS` also gains the key providers OpenCode already knows by the same id (groq, cerebras, togetherai, fireworks-ai, deepinfra, nvidia, zai, zai-coding-plan, minimax, minimax-coding-plan) with their API domains; not `gemini` (OpenCode names it `google`) nor `github-copilot` (OpenCode signs in through GitHub). `PROVIDER_KEYS['togetherai']` was `TOGETHER_AI_API_KEY`, OpenCode reads `TOGETHER_API_KEY`. Tests: `test_an_opencode_zen_or_go_key_reaches_opencode_and_maxxing_code`, `test_engines_api_and_cli`.

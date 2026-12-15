@@ -407,10 +407,28 @@ SYNTH_TIMEOUT_S = 30                                 # one sentence (the first o
 def synth(text: str, voice_id: str | None = None, speed: float = 1.0, lang: str | None = None,
           strict: bool = False) -> dict:
     """Plain text (one or a few sentences) -> {file: WAV name in out_dir(), seconds, voice}. Raises TTSError."""
-    global _worker_used
     if not (root() / "venv" / "bin" / "python").is_file():
         raise TTSError(409, "tts_not_ready", "Spoken replies are not installed")
     vid = pick_voice(text, voice_id, lang, strict)
+    t0 = time.time()
+    try:
+        out = _synth(text, vid, speed)
+    except TTSError:
+        _count(text, t0, 0, ok=False)
+        raise
+    _count(text, t0, out["seconds"])
+    return out
+
+
+def _count(text: str, t0: float, seconds: float, ok: bool = True) -> None:
+    """A reading aloud by Piper, for the Usage tab of the Local models page (local_models_usage)."""
+    from . import local_models_usage
+    local_models_usage.record("harness/piper", ok=ok, ms=(time.time() - t0) * 1000, audio_s=seconds or 0,
+                              chars=len(text[:MAX_CHARS]))
+
+
+def _synth(text: str, vid: str, speed: float) -> dict:
+    global _worker_used
     wav = out_dir() / f"say-{time.time_ns()}.wav"
     req = {"text": " ".join(text[:MAX_CHARS].split()), "model": str(voice_file(vid)), "out": str(wav),
            "length": round(1.0 / max(0.6, min(1.6, speed or 1.0)), 2), "speaker": VOICES[vid].get("speaker")}

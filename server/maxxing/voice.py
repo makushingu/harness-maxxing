@@ -504,10 +504,23 @@ def transcribe_file(src: Path, language: str | None = None, engine: str | None =
     with tempfile.TemporaryDirectory(prefix="mx-voice-", dir=config.state_dir("voice", "tmp")) as td:
         wav = Path(td) / "audio.wav"
         duration = normalise(Path(src), wav, max_seconds)
-        with _transcribe_lock:
-            out = _ENGINES[s["engine"]](wav, lang, s)
+        try:
+            with _transcribe_lock:
+                out = _ENGINES[s["engine"]](wav, lang, s)
+        except Exception:
+            _count(s, duration, t0, ok=False)
+            raise
+    _count(s, duration, t0)
     return {"text": out.get("text") or "", "language": out.get("language"), "duration_s": duration,
             "engine": s["engine"], "model": out.get("model"), "ms": int((time.time() - t0) * 1000)}
+
+
+def _count(s: dict, duration: float, t0: float, ok: bool = True) -> None:
+    """A local transcription, for the Usage tab of the Local models page (local_models_usage)."""
+    if s["engine"] == "local":
+        from . import local_models_usage
+        local_models_usage.record(f"harness/whisper-{s['model']}", ok=ok, ms=(time.time() - t0) * 1000,
+                                  audio_s=duration if ok else 0)
 
 
 # ---- install / download job -----------------------------------------------------------------

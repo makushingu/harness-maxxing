@@ -65,6 +65,8 @@ curl "$(maxxing local-models url | sed -n 's/^on this server: //p')/chat/complet
 
 Anthropic format: base URL without `/v1`, key as `x-api-key`. Give another app or person its own key
 (`maxxing local-models key new NAME`, shown once), never the default one.
+What each model and each key used (requests, tokens, speed, errors): page Local models -> **Usage**
+(`GET /api/local-models/usage`); a call straight to an engine's port is not counted there.
 
 ## Rules
 - Never open an engine itself to the network (`OLLAMA_HOST=0.0.0.0`, LocalAI or llama.cpp on 0.0.0.0): they have no

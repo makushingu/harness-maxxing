@@ -1161,6 +1161,7 @@ list_failed, file_missing, bad_probe), details, links:[id], project, note, hidde
 | POST | `/api/local-models/keys` | `{name}` -> `{key, value}` (value shown once); 400 `too_many_keys` (50) |
 | POST | `/api/local-models/keys/default` | a new default key (the old one stops) -> `{key, value}` |
 | DELETE | `/api/local-models/keys/{id}` | 404 `not_found` |
+| GET | `/api/local-models/usage?days=30` | the Usage tab (`local_models_usage.summary`, 1-31 days): `{days, total, per_day [{date, ...}], models [{model, ..., last_day, callers}], callers [{via: key:<id>\|harness, name, default, revoked, ..., models}]}`, every row with the counters `{req, err, in, out, ms, gen_ms, audio_s, chars, avg_ms, tps}`; 409 `off` |
 | PUT | `/api/local-models/backends` | `{urls: [http(s)://host:port[/v1]]}` (20 max) -> `{backends}`; 400 `bad_url` |
 | GET | `/api/local-models/v1/models` | public, key = permission (see Gateway below): OpenAI list of every model found |
 | GET | `/api/local-models/v1/models/{model}` | public, key = permission (see Gateway below): one model in the OpenAI shape, 404 `model_not_found` |

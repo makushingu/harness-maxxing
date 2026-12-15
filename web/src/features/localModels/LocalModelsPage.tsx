@@ -2,10 +2,10 @@
 // this server, found by a scan, by use (text, vision, search, images, dictation, voice, video when one is found); all
 // of them answer at one address with an API key, the voice models of Harness itself too. Installing an engine, adding
 // or removing a model opens a session draft (AskSession): the session picks the engine that suits the machine. The tab
-// is in the URL (?tab=images).
+// is in the URL (?tab=images). The Usage tab: what each model did and who asked (Usage.tsx).
 import * as React from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { AudioLines, Boxes, Clapperboard, Cpu, Image, KeyRound, LayoutGrid, MessageSquareText, Mic, ScanEye, Search, Server, Settings2, type LucideIcon } from 'lucide-react'
+import { AudioLines, BarChart3, Boxes, Clapperboard, Cpu, Image, KeyRound, LayoutGrid, MessageSquareText, Mic, ScanEye, Search, Server, Settings2, type LucideIcon } from 'lucide-react'
 import { useT } from '@/i18n'
 import { useLocalModels, useSettings } from '@/lib/queries'
 import type { LocalKind, LocalModelsStatus } from '@/lib/types'
@@ -15,16 +15,17 @@ import { Callout } from '@/features/common'
 import { Page } from '@/components/shell/Page'
 import { PageList } from '@/components/shell/PageList'
 import { Access, AskSession, Engines, Example, Keys, Models, Suggestions } from './parts'
+import { Usage } from './Usage'
 
 /** The tabs of a use, and the kind of model each one lists (server: local_models.KINDS). */
 const KIND = { text: 'text', vision: 'vision', search: 'embeddings', images: 'image', dictation: 'transcript', voice: 'tts', video: 'video' } as const satisfies Record<string, LocalKind>
 type KindTab = keyof typeof KIND
-type Tab = 'overview' | KindTab | 'access' | 'engines'
+type Tab = 'overview' | KindTab | 'access' | 'usage' | 'engines'
 const KIND_TABS = Object.keys(KIND) as KindTab[]
-const TABS: Tab[] = ['overview', ...KIND_TABS, 'access', 'engines']
+const TABS: Tab[] = ['overview', ...KIND_TABS, 'access', 'usage', 'engines']
 const ICON: Record<Tab, LucideIcon> = {
   overview: LayoutGrid, text: MessageSquareText, vision: ScanEye, search: Search, images: Image, dictation: Mic, voice: AudioLines,
-  video: Clapperboard, access: KeyRound, engines: Server,
+  video: Clapperboard, access: KeyRound, usage: BarChart3, engines: Server,
 }
 /** The requests "Ask a session" offers on each tab (i18n keys local.ask.<tab>N). */
 const ASKS: Record<KindTab, number> = { text: 2, vision: 1, search: 2, images: 2, dictation: 2, voice: 2, video: 1 }
@@ -202,6 +203,8 @@ export default function LocalModelsPage() {
           <Overview st={st} onTab={onTab} />
         ) : isKindTab(tab) ? (
           <KindPanel key={tab} st={st} tab={tab} />
+        ) : tab === 'usage' ? (
+          <Usage />
         ) : tab === 'access' ? (
           <div className="grid grid-cols-1 gap-4">
             <Access st={st} />

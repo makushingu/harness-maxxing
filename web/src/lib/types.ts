@@ -2198,6 +2198,17 @@ export interface LocalServer { source: string; base: string; ok: boolean; count:
 export type LocalKind = 'text' | 'vision' | 'embeddings' | 'image' | 'transcript' | 'tts' | 'video'
 /** A model the Suggestions card offers (installed by a session). */
 export interface LocalSuggestion { name: string; kind: LocalKind; gb: number; use: string; engine: string; fits: boolean; installed: boolean }
+/** Counters of the Usage tab (api/local_models.py /usage): `in`/`out` tokens, `ms` total time, `tps` output tokens per
+ * second, `audio_s` seconds heard (dictation) or spoken (voice), `chars` characters read aloud. */
+export interface LocalUsageCounts { req: number; err: number; in: number; out: number; ms: number; gen_ms: number; audio_s: number; chars: number; avg_ms: number; tps: number | null }
+export interface LocalUsage {
+  days: number
+  total: LocalUsageCounts
+  per_day: (LocalUsageCounts & { date: string })[]
+  models: (LocalUsageCounts & { model: string; last_day: string; callers: string[] })[]
+  /** `via`: `key:<id>` (an API key: its `name`, `default`, `revoked`) or `harness` (Harness itself). */
+  callers: (LocalUsageCounts & { via: string; name: string; default: boolean; revoked: boolean; models: string[] })[]
+}
 export interface LocalModelsStatus {
   on: boolean
   url: string

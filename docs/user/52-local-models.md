@@ -34,7 +34,7 @@ The list on the left of the page:
   - **Dictation**: speech to text (Whisper, Parakeet, Canary, Voxtral, Moonshine...);
   - **Voice**: reading text aloud (Piper, Kokoro...);
   - **Video**: only once an engine serves a video model (they answer on their engine, not yet at the address);
-- **Use them**: **Address and keys**, **Engines**.
+- **Use them**: **Address and keys**, **Usage**, **Engines**.
 
 A model's use comes from what its engine says about it (Ollama, LocalAI); engines that do not say (vLLM, Speaches,
 LM Studio...) are read from the model's name.
@@ -136,6 +136,22 @@ Installing, downloading or removing a model is never possible with a key.
 
 The default key is made when you turn the page on. **New key** makes another one, for one app or one person: it is
 shown once, copy it then. **Revoke** stops only that key. Each key shows when it was last used.
+
+## Usage
+
+**Usage** shows what the models did over the last 7 or 30 days:
+
+- the totals: requests (and their average time), tokens in and out, the speed of the answers (output tokens per
+  second), errors, minutes of audio heard or spoken;
+- the requests per day;
+- **By model**: requests, what they used (tokens, audio, characters read aloud), speed, average time and errors of
+  each model. A model never called here takes memory and disk for nothing;
+- **By caller**: who asked, an API key (by its name: one key per tool shows what each tool uses) or **Harness** itself
+  (dictation, the voice mode, reading aloud with the local voice).
+
+Only what goes through Harness is counted, while the page is on: a program that calls an engine on its own port (Ollama
+on 11434...) is not. The tokens are the ones the engine reports; a stream without them counts one token per piece of
+text received. Thirty-one days are kept.
 
 ## Engines
 

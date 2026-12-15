@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 New:
+- **Usage of your local models.** Local models -> **Usage** shows what each model did over 7 or 30 days: requests, tokens, speed, errors, minutes of audio, per day, per model and per caller (each API key, or Harness itself for dictation and the voice). Handy to see which tool uses what and which model is never used.
 - **A period for the usage.** Settings → Usage → Tokens now shows the period you pick: today, 3, 7, 15 or 30 days, last month, everything, or any days in a calendar (one click = one day, two clicks = a range). A click on a bar of the daily chart shows that day alone. The totals, costs, engines, the table and its CSV / JSON follow the period.
 - **Harness Link with several Harness Maxxing.** A computer or a phone can now be paired with more than one server: pairing a new one adds it instead of replacing the first. At each start Harness Link asks which one Claude should use (Enter = the last one used); on the phone, a list when the app opens and a **Switch Harness** button. `harness-link use` / `harness-link forget` pick or remove one.
 - **Italian and Portuguese.** The interface, the Telegram and messaging apps' messages, the notifications and the agent templates now also exist in Italian and Brazilian Portuguese. Pick yours in Settings → General (or on the sign-in screen).
