@@ -773,3 +773,37 @@ def test_api_undo_refuses_paths_that_are_not_a_list(client, worked):
         out = client.post("/api/code/undo", json={"repos": [{"root": r["root"], "undo": res["undo"], "paths": paths}]})
         assert out.status_code == 422
     assert not (folder / "a.txt").exists() and not (folder / "b.txt").exists()
+
+
+def test_the_photo_index_is_kept_between_photos(repo):
+    """The next photo starts from the last photo's index: untracked files that did not change are not hashed again."""
+    (repo / "notes.txt").write_text("untracked\n")
+    codediff.snapshot(repo, "refs/maxxing/t/1/pre")
+    kept = repo / ".git" / codediff.PHOTO_INDEX
+    assert kept.is_file()
+    listed = subprocess.run(["git", "-C", str(repo), "ls-files"], capture_output=True, text=True, check=True,
+                            env={**ENV, "HOME": str(repo), "GIT_INDEX_FILE": str(kept)}).stdout.split()
+    assert "notes.txt" in listed
+    assert "notes.txt" not in _git(repo, "ls-files").split()          # never the user's own index
+    (repo / "notes.txt").unlink()                                       # still exact after changes and a commit
+    (repo / "a.txt").write_text("x\n")
+    _git(repo, "commit", "-qam", "next")
+    (repo / "b.txt").write_text("b\n")
+    sha = codediff.snapshot(repo, "refs/maxxing/t/2/pre")
+    assert _git(repo, "ls-tree", "-r", "--name-only", sha).split() == [".gitignore", "a.txt", "b.txt", "keep.txt"]
+    assert not [p for p in (repo / ".git").iterdir() if p.name.startswith(codediff.PHOTO_INDEX + ".")]
+
+
+def test_a_big_untracked_file_is_never_copied_into_git(repo, monkeypatch):
+    monkeypatch.setattr(codediff, "MAX_PHOTO_BYTES", 1000)
+    (repo / "small.txt").write_text("s\n")
+    (repo / "dump.sql").write_text("y" * 500)                           # small at first: photographed
+    first = codediff.snapshot(repo, "refs/maxxing/t/1/pre")
+    assert "dump.sql" in _git(repo, "ls-tree", "-r", "--name-only", first)
+    for n in range(2, 5):                                              # then rewritten big before each turn
+        (repo / "dump.sql").write_text(str(n) * 5000)
+        sha = codediff.snapshot(repo, f"refs/maxxing/t/{n}/pre")
+        names = _git(repo, "ls-tree", "-r", "--name-only", sha).split()
+        assert "dump.sql" not in names and "small.txt" in names
+        blob = _git(repo, "hash-object", "dump.sql").strip()
+        assert subprocess.run(["git", "-C", str(repo), "cat-file", "-e", blob], capture_output=True).returncode != 0

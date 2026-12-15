@@ -16,6 +16,7 @@ import os
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import tempfile
 import threading
@@ -34,6 +35,8 @@ MAX_LINE_CHARS = 2000               # characters of one line (a minified file is
 MAX_FULL_LINES = 100_000            # "show everything" still stops there (a file of hundreds of MB)
 MAX_FULL_CHARS = 32 * 1024 * 1024
 KEEP_DAYS = 30                      # photos older than this are deleted by `prune`
+MAX_PHOTO_BYTES = 50 * 1024 * 1024  # an untracked file bigger than this is left out of the photos
+PHOTO_INDEX = "maxxing-photo-index" # the photos' own index, in the git directory
 
 # writes keep the repository's hooks (a commit-msg or pre-push hook is the owner's own rule)
 _SAFE_W = tuple(a for k, v in zip(SAFE_GIT[::2], SAFE_GIT[1::2])
@@ -213,14 +216,56 @@ def snapshot(repo: Path, ref: str | None = None) -> str:
     return sha
 
 
+def _big_untracked(repo: Path) -> list[str]:
+    """Untracked, not ignored files over MAX_PHOTO_BYTES: left out of the photos (a dump or a database rewritten
+    each turn would otherwise be copied into .git at every turn, and hashed before it)."""
+    out = []
+    for name in _git(repo, "ls-files", "-o", "--exclude-standard", "-z", timeout=WRITE_TIMEOUT).split("\0"):
+        if not name or name.endswith("/"):
+            continue
+        try:
+            st = os.lstat(repo / name)
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode) and st.st_size > MAX_PHOTO_BYTES:
+            out.append(name)
+    return out
+
+
 def _photo(repo: Path, real_index: Path, head: str | None, ref: str | None) -> str:
-    with tempfile.TemporaryDirectory(prefix="mx-snap-") as tmp:
-        idx = Path(tmp) / "index"
-        if real_index.exists():
-            shutil.copyfile(real_index, idx)       # a copy of the real index: only changed files are hashed again
+    # the photo index is kept in the git directory between two photos: its stat cache spares hashing again the
+    # untracked files that did not change (a copy of the real index knows none of them)
+    cache = Path(_git(repo, "rev-parse", "--git-path", PHOTO_INDEX).strip())
+    if not cache.is_absolute():
+        cache = repo / cache
+    big = _big_untracked(repo)
+    fd, tmp = tempfile.mkstemp(prefix=PHOTO_INDEX + ".", dir=cache.parent)
+    os.close(fd)
+    idx = Path(tmp)
+    try:
+        start = cache if cache.exists() else real_index
+        if start.exists():
+            shutil.copy2(start, idx)               # copy2: the index keeps its time (git's racy-file check)
+        else:
+            idx.unlink()
         env = {"GIT_INDEX_FILE": str(idx)}
-        _git(repo, "add", "-A", "--", ".", env=env, timeout=WRITE_TIMEOUT)
+        if big:
+            spec = idx.with_name(idx.name + ".spec")
+            spec.write_bytes(b"\0".join([b".", *(os.fsencode(":(exclude,literal)" + f) for f in big)]))
+            try:
+                _git(repo, "add", "-A", f"--pathspec-from-file={spec}", "--pathspec-file-nul", env=env,
+                     timeout=WRITE_TIMEOUT)
+                spec.write_bytes(b"\0".join(os.fsencode(":(literal)" + f) for f in big))
+                _git(repo, "rm", "--cached", "-f", "-q", "--ignore-unmatch", f"--pathspec-from-file={spec}",
+                     "--pathspec-file-nul", env=env, timeout=WRITE_TIMEOUT)
+            finally:
+                spec.unlink(missing_ok=True)
+        else:
+            _git(repo, "add", "-A", "--", ".", env=env, timeout=WRITE_TIMEOUT)
         tree = _git(repo, "write-tree", env=env).strip()
+        os.replace(idx, cache)
+    finally:
+        idx.unlink(missing_ok=True)
     ident = {"GIT_AUTHOR_NAME": "Harness", "GIT_AUTHOR_EMAIL": "harness@localhost",
              "GIT_COMMITTER_NAME": "Harness", "GIT_COMMITTER_EMAIL": "harness@localhost"}
     sha = _git(repo, "commit-tree", tree, *(["-p", head] if head else []), "-m", "Harness photo", env=ident).strip()

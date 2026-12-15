@@ -1080,7 +1080,9 @@ def fail_stale_downloads() -> None:
     root = (config.workspace() / "team" / "attachments").resolve()
     for f in root.glob("*/*") if root.is_dir() else []:
         try:
-            if str(f.resolve()) in kept or not f.is_file():
+            real = f.resolve()
+            # a month folder (or a file) that is a link out of the attachments is never cleaned through
+            if str(real) in kept or not f.is_file() or not real.is_relative_to(root) or f.parent.resolve().parent != root:
                 continue
             if _DOWNLOAD_TMP.search(f.name) or f.stat().st_size == 0:
                 f.unlink(missing_ok=True)

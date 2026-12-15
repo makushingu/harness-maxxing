@@ -1000,7 +1000,8 @@ bad_repo|git_failed`, `403 outside_root`, `404 not_a_repo|not_found|no_branch`, 
 
 `maxxing/codediff.py` + `maxxing/api/code.py`. Before and after every turn (not plan mode, compact or hand-off) the
 runner photographs the session's repositories (its folder's, the ones it changed before, the ones of the files Claude
-wrote): working tree incl. untracked files (`.gitignore` respected) written through a throwaway index, kept as a
+wrote): working tree incl. untracked files (`.gitignore` respected) written through the photos' own index (`.git/maxxing-photo-index`, kept between two photos so unchanged
+untracked files are not hashed again; an untracked file over 50 MB is left out), kept as a
 commit under `refs/maxxing/<sid8>/<n>/{pre,post}` (never pushed; deleted after 30 days or with the session by the
 nightly maintenance). The user's index, HEAD and files are never touched. A turn that changed something appends
 `mx_changes` `{n, repos:[{root, name, branch, pre, post, approx, files:[{path, old, status A|M|D|R|C|T, add, del,
