@@ -741,3 +741,17 @@ def test_the_photo_index_is_kept_between_photos(repo):
     assert _git(repo, "ls-tree", "-r", "--name-only", sha).split() == [".gitignore", "a.txt", "b.txt", "keep.txt"]
     assert not [p for p in (repo / ".git").iterdir() if p.name.startswith(codediff.PHOTO_INDEX + ".")]
 
+
+def test_a_big_untracked_file_is_never_copied_into_git(repo, monkeypatch):
+    monkeypatch.setattr(codediff, "MAX_PHOTO_BYTES", 1000)
+    (repo / "small.txt").write_text("s\n")
+    (repo / "dump.sql").write_text("y" * 500)                           # small at first: photographed
+    first = codediff.snapshot(repo, "refs/maxxing/t/1/pre")
+    assert "dump.sql" in _git(repo, "ls-tree", "-r", "--name-only", first)
+    for n in range(2, 5):                                              # then rewritten big before each turn
+        (repo / "dump.sql").write_text(str(n) * 5000)
+        sha = codediff.snapshot(repo, f"refs/maxxing/t/{n}/pre")
+        names = _git(repo, "ls-tree", "-r", "--name-only", sha).split()
+        assert "dump.sql" not in names and "small.txt" in names
+        blob = _git(repo, "hash-object", "dump.sql").strip()
+        assert subprocess.run(["git", "-C", str(repo), "cat-file", "-e", blob], capture_output=True).returncode != 0

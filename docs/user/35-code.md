@@ -26,7 +26,7 @@ viewer opens on the **Changes** of that turn.
 
 How it knows: before and after each turn Harness takes a silent snapshot of each repository the session works in
 (a hidden git ref, `refs/maxxing/…`, never pushed). Your files, your index and your branch are never touched by it.
-Ignored files (`.gitignore`) are not part of it. Snapshots are cleaned up after 30 days. A repository Claude touches
+Ignored files (`.gitignore`) are not part of it, nor untracked files over 50 MB. Snapshots are cleaned up after 30 days. A repository Claude touches
 for the first time during a turn has no "before" snapshot: that turn is compared with the last commit (the view says
 so).
 
