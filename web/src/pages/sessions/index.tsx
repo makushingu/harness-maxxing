@@ -277,14 +277,20 @@ function Workspace() {
   )
 
   // Phone: the URL names the session on screen and the state -> URL effect is off. When its column goes (tab closed,
-  // session deleted), show the column now focused, else the most recent other session - never a blank screen.
+  // session deleted), show the column now focused, else the most recent other session - never a blank screen. A new
+  // session's column that became its session (or moved to another topic) is shown as it is now.
   const prevCols = React.useRef(cols)
   React.useEffect(() => {
     const before = prevCols.current
     prevCols.current = cols
+    if (!mobile) return
     const id = params.get('session')
-    const has = (list: Col[]) => list.some((c) => c.kind === 'session' && c.id === id)
-    if (!mobile || !id || has(cols) || !has(before)) return
+    const newPath = params.get('new') === '1' ? (params.get('path') ?? '') : null
+    const has = (list: Col[]) => list.some((c) => (newPath !== null ? c.kind === 'new' && c.path === newPath : c.kind === 'session' && c.id === id))
+    if ((!id && newPath === null) || has(cols) || !has(before)) return
+    const was = newPath !== null ? before.find((c) => c.kind === 'new' && c.path === newPath) : undefined
+    const now = was && cols.find((c) => c.key === was.key)
+    if (now) return pickTab(now)
     const f = cols.find((c) => c.key === focused)
     if (f) return pickTab(f)
     const other = sessions?.filter((s) => s.id !== id).sort((a, b) => b.updated - a.updated)[0]
