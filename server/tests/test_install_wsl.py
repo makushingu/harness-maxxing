@@ -56,3 +56,11 @@ def test_windows_uninstall_script_undoes_the_installer():
     assert "wsl-install.json" in un and "wsl-install.json" in PS1
     assert "--proto '=https' --tlsv1.2" in PS1
     assert '"stable"' in PS1.split("HM_BRANCH) {")[1][:80]
+
+
+def test_a_cancelled_install_creates_nothing_on_windows():
+    """Answering no to "Continue the installation?" exited 0: install.ps1 then wrote its file and the start-up task."""
+    sh_main = INSTALL.read_text().split("\nmain() {", 1)[1]
+    assert 'Stopped - nothing was changed."; exit 3' in sh_main
+    before_task = PS1.split("wsl-install.json")[0]
+    assert "if ($LASTEXITCODE -eq 3) {" in before_task and "exit 0" in before_task.split("$LASTEXITCODE -eq 3")[1]

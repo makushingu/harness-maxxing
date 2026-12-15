@@ -129,6 +129,9 @@ $inner = "command -v curl >/dev/null 2>&1 || { if command -v apt-get >/dev/null 
          "else echo 'This distribution has no apt, dnf or pacman: install curl in it, then run this command again.' >&2; exit 1; fi; }; " +
          "curl --proto '=https' --tlsv1.2 -fsSL '$Raw' -o /tmp/hm-install.sh && BRANCH='$Branch' bash /tmp/hm-install.sh; rc=`$?; rm -f /tmp/hm-install.sh; exit `$rc"
 & wsl.exe -d $Distro -u root --cd "~" --exec bash -c $inner
+if ($LASTEXITCODE -eq 3) {                 # the question "Continue the installation?" answered no: nothing is set up
+    Write-Host ""; Say "Stopped - nothing was changed."; Write-Host ""; exit 0
+}
 if ($LASTEXITCODE -ne 0) {
     Stop-Install "the installer stopped (see above). Fix it, then run this command again: every step keeps what is already done."
 }

@@ -2391,7 +2391,7 @@ main() {
     exit 0
   fi
   if [ "$EXISTING" = 1 ] && has_tty && ! ask_yn "Continue the installation?" y; then
-    echo "      Stopped - nothing was changed."; exit 0
+    echo "      Stopped - nothing was changed."; exit 3      # 3 = cancelled: install.ps1 then creates nothing either
   fi
   choose_access
   choose_engine
