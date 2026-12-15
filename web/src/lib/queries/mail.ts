@@ -85,7 +85,13 @@ export function useMailAddAccount() {
 // "Mark as unread" made since).
 const ACCOUNT_VIEWS = [mailKeys.accounts, mailKeys.lists, mailKeys.foldersAll, mailKeys.outboxAll, mailKeys.everything]
 export function useMailUpdateAccount() {
+  const qc = useQueryClient()
   return useMut(({ id, ...b }: Partial<MailAccountIn> & { id: string }) => api.patch<{ account: MailAccount; test: MailTest | null }>(`/api/mail/accounts/${id}`, b), {
+    // another IMAP server or login is another mailbox: its messages kept here (same uids) are not the new ones
+    onSuccess: (r, { id }) => {
+      const old = qc.getQueryData<MailAccount[]>(mailKeys.accounts)?.find((a) => a.id === id)
+      if (!old || old.imap_host !== r.account.imap_host || old.username !== r.account.username) qc.removeQueries({ queryKey: ['mail', 'message', id] })
+    },
     invalidate: ACCOUNT_VIEWS,
     errorToast: false,
   })
