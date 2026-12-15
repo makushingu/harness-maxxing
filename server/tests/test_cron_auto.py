@@ -290,6 +290,14 @@ def test_a_retry_is_cancelled_when_the_job_is_given_another_run(org):
     assert crons._read_retries()
 
 
+def test_a_job_switched_off_while_its_worker_starts_does_not_run(org):
+    """cron started the worker, then the job was switched off: the scheduled run is skipped, Run now still runs."""
+    j = crons.create_job({"name": "Nightly", "command": "true", "schedule": "0 3 * * *", "notify": "never"})
+    crons.update_job(j["id"], {"enabled": False})
+    assert crons.run_job(j["id"], "schedule")["skipped"] == "disabled"
+    assert crons.run_job(j["id"], "manual")["ok"]
+
+
 def test_a_timed_out_shell_job_is_not_retried(org):
     j = crons.create_job({"name": "slow", "command": "sleep 30", "retries": 3, "notify": "never"})
     raw = crons._load_raw()

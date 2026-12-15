@@ -1987,6 +1987,8 @@ def _skip_reason(cid: str, trigger: str, attempt: int, now: float) -> str | None
     if job is None:
         return "gone"
     job = {**DEFAULTS, **job}
+    if trigger != "manual" and not job.get("enabled", True):    # switched off after cron started the worker
+        return "disabled"
     if trigger == "catch-up":
         if catch_up_slot(job, _runs_of(cid), now, fire_zone(), _known_since(_all_runs())) is None:
             return "not missed any more"
