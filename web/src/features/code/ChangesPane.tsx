@@ -164,7 +164,7 @@ function useRestore() {
         refresh()
         const files = Math.max(1, out.restored.length + out.removed.length)
         const { bar, set } = useUndoBar.getState()
-        set(stackUndo(bar, { id: Date.now(), label, files, back: [{ root: repo.root, undo: out.undo, paths }] }))
+        set(stackUndo(bar, { id: Date.now(), label, files, back: [{ root: repo.root, undo: out.undo, paths }], expires: Date.now() + UNDO_MS }))
       } catch (e) {
         toast.error(t('code.failed'), errorMessage(e))
       }
@@ -179,10 +179,10 @@ function UndoBarView() {
   const { bar, set } = useUndoBar()
   React.useEffect(() => {
     if (!bar) return
-    const id = window.setTimeout(() => useUndoBar.getState().bar?.id === bar.id && set(null), UNDO_MS)
+    const id = window.setTimeout(() => useUndoBar.getState().bar?.id === bar.id && set(null), Math.max(0, bar.expires - Date.now()))
     return () => window.clearTimeout(id)
   }, [bar, set])
-  if (!bar) return null
+  if (!bar || bar.expires <= Date.now()) return null
   return (
     <div role="status" className="flex items-center gap-2 border-t bg-muted px-3 py-1.5 text-[13px]" data-testid="undo-bar">
       <Undo2 className="size-3.5 shrink-0 text-muted-foreground" />

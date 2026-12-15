@@ -1967,12 +1967,25 @@ def test_the_restore_of_an_undone_file_sends_only_its_paths():
 def test_a_second_undo_keeps_the_restore_of_the_first(tmp_path):
     # The bar held one undo: undoing b.ts after a.ts made a.ts impossible to restore.
     out = _run_ts(tmp_path, WEB / "features" / "code" / "undoStack.ts", """
-        const a = m.stackUndo(null, {id: 1, label: 'a.ts', files: 1, back: [{root: '/r', undo: 'A', paths: ['a.ts']}]})
-        const b = m.stackUndo(a, {id: 2, label: 'b.ts', files: 1, back: [{root: '/r', undo: 'B', paths: ['b.ts']}]})
+        const a = m.stackUndo(null, {id: 1, label: 'a.ts', files: 1, back: [{root: '/r', undo: 'A', paths: ['a.ts']}], expires: 20}, 5)
+        const b = m.stackUndo(a, {id: 2, label: 'b.ts', files: 1, back: [{root: '/r', undo: 'B', paths: ['b.ts']}], expires: 30}, 10)
         return [a.back.map((u) => u.undo), b.back.map((u) => u.undo), b.files, b.id]""")
     assert out == [["A"], ["B", "A"], 2, 2]
     src = (WEB / "features" / "code" / "ChangesPane.tsx").read_text(encoding="utf-8")
     assert "set(stackUndo(bar, " in src
+
+
+def test_an_expired_undo_bar_is_never_joined_or_shown_again(tmp_path):
+    # The 10 s timer lived in the view: reopened later, the old bar came back with 10 s more and Restore put back
+    # an old photo together with the new one.
+    out = _run_ts(tmp_path, WEB / "features" / "code" / "undoStack.ts", """
+        const a = {id: 1, label: 'a.ts', files: 1, back: [{root: '/r', undo: 'A'}], expires: 10}
+        const b = m.stackUndo(a, {id: 2, label: 'b.ts', files: 1, back: [{root: '/r', undo: 'B'}], expires: 60}, 50)
+        return [b.back.map((u) => u.undo), b.files]""")
+    assert out == [["B"], 1]
+    src = (WEB / "features" / "code" / "ChangesPane.tsx").read_text(encoding="utf-8")
+    view = src[src.index("function UndoBarView()"):]
+    assert "bar.expires <= Date.now()" in view and "bar.expires - Date.now()" in view
 
 
 def test_commit_and_push_waits_for_the_verification_even_before_it_is_loaded():
