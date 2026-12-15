@@ -46,3 +46,30 @@ def test_costfix_repairs_an_old_session(client, topic):
     evs = normalize.normalize_lines(path.read_text().splitlines())
     assert [e["cost_usd"] for e in evs] == [1.0, 2.0, 3.0]
     assert costfix.fix_session(sid) == "done"
+
+
+def test_costfix_keeps_a_line_added_while_it_rewrites_the_log(client, topic, monkeypatch):
+    """The repair held the runner's lock, not the log's: a line added between its read and its rewrite was lost."""
+    import threading
+    import time
+    s = client.post("/api/sessions", json={"path": topic, "message": "x NOTOOL"}).json()
+    wait_idle(client, s["id"])
+    sid = s["id"]
+    path = store.log_path(sid)
+    path.write_text(json.dumps({"type": "result", "session_id": "t1", "total_cost_usd": 1.0, "usage": {},
+                                "mx_at": 1.7e9}) + "\n")
+    with store.edit(sid) as m:
+        m["cost_v"] = 1
+    real, ts = costfix.os.fsync, []
+
+    def meanwhile(fd):                                 # the log read, its new copy written, not yet in place
+        if not ts:
+            t = threading.Thread(target=store.append_log, args=(sid, {"type": "mx_hide", "upto": 1}))
+            t.start()
+            ts.append(t)
+            time.sleep(0.3)                            # the line is added now, or waits for the log's lock
+        return real(fd)
+    monkeypatch.setattr(costfix.os, "fsync", meanwhile)
+    assert costfix.fix_session(sid) == "fixed"
+    ts[0].join(10)
+    assert '"mx_hide"' in path.read_text()

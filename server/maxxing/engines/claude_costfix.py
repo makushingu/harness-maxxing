@@ -9,6 +9,7 @@ every 2 minutes until it is idle. The log is rewritten like `compact-logs` (atom
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import logging
 import os
@@ -49,6 +50,9 @@ def fix_session(sid: str) -> str:
         total, days, changed = 0.0, {}, False
         last_thread: tuple[str, float] | None = None
         with open(path, "rb") as src, open(tmp, "wb") as out:
+            # the log's own lock (store.append_log), held until the new file is in place: a line added meanwhile
+            # waits, then goes to the new file instead of the one replaced
+            fcntl.flock(src, fcntl.LOCK_EX)
             for raw in src:
                 if b'"total_cost_usd"' in raw and b'"result"' in raw:
                     try:
@@ -72,9 +76,9 @@ def fix_session(sid: str) -> str:
                 out.write(raw)
             out.flush()
             os.fsync(out.fileno())
-        if changed:
-            os.chmod(tmp, 0o600)
-            os.replace(tmp, path)
+            if changed:
+                os.chmod(tmp, 0o600)
+                os.replace(tmp, path)
         with store.edit(sid) as m:
             m["cost_usd"] = round(total, 6)
             for day, d in (m.get("days") or {}).items():
