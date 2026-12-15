@@ -1924,9 +1924,11 @@ $DOMAIN {
 EOF
   # a Caddyfile that is ours (stock welcome page, empty, or only our import): written whole, with Caddy's admin
   # API on a socket only root and caddy can open instead of 127.0.0.1:2019 (any local user could reconfigure it)
-  if [ ! -s "$CADDYFILE" ] || grep -q '/usr/share/caddy' "$CADDYFILE" \
-     || ! grep -vE "^[[:space:]]*(#.*)?$|^import $CADDY_SITE\$|^\{\$|^\}\$|^[[:space:]]*admin unix//run/caddy/admin\.sock\$" "$CADDYFILE" | grep . >/dev/null; then
+  if [ ! -s "$CADDYFILE" ] || caddy_stock "$CADDYFILE" || caddy_ours "$CADDYFILE"; then
     caddy_admin_dropin
+    if [ -s "$CADDYFILE" ] && ! caddy_ours "$CADDYFILE"; then   # the stock file: a copy, in case it was edited by hand
+      cp -p "$CADDYFILE" "$CADDYFILE.bak-$(date +%Y%m%d-%H%M%S)"
+    fi
     (umask 022; printf '{\n\tadmin unix//run/caddy/admin.sock\n}\n\nimport %s\n' "$CADDY_SITE" > "$CADDYFILE")
   elif ! grep -qF "$CADDY_SITE" "$CADDYFILE"; then
     if grep -qE "^[[:space:]]*${DOMAIN//./\\.}([[:space:]:,{]|$)" "$CADDYFILE"; then
@@ -1968,6 +1970,20 @@ caddy_repo() {
 }
 
 # caddy_admin_dropin - /run/caddy (owned by caddy) for the admin socket of the Caddyfile we write
+# the Caddyfile of the caddy package (its welcome page on :80) exactly, comments and blank lines aside: a file
+# where sites were added next to it is the owner's, never rewritten
+caddy_stock() {
+  local body
+  body=$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$1" 2>/dev/null | grep -vE '^(#.*)?$' | tr '\n' '|')
+  [ "$body" = ':80 {|root * /usr/share/caddy|file_server|}|' ] \
+    || [ "$body" = ':80 {|root * /usr/share/caddy|file_server|}|import Caddyfile.d/*.caddyfile|' ]
+}
+
+# only what this installer writes: our import and the admin socket
+caddy_ours() {
+  ! grep -vE "^[[:space:]]*(#.*)?$|^import ${CADDY_SITE:-}\$|^\{\$|^\}\$|^[[:space:]]*admin unix//run/caddy/admin\.sock\$" "$1" | grep . >/dev/null
+}
+
 caddy_admin_dropin() {
   local d=/etc/systemd/system/caddy.service.d
   [ -f "$d/harness-maxxing-admin.conf" ] && return 0

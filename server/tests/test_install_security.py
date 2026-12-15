@@ -273,3 +273,29 @@ def test_a_proxy_in_docker_is_named_for_what_it_is():
 def test_security_updates_left_off_say_how_to_turn_them_on():
     src = INSTALL.read_text()
     assert "to turn them on: dpkg-reconfigure -plow unattended-upgrades" in src
+
+
+STOCK_CADDYFILE = """# The Caddyfile is an easy way to configure your Caddy web server.
+:80 {
+\t# Set this path to your site's directory.
+\troot * /usr/share/caddy
+
+\t# Enable the static file server.
+\tfile_server
+
+\t# Another common task is to set up a reverse proxy:
+\t# reverse_proxy localhost:8080
+}
+
+# Refer to the Caddy docs for more information:
+# https://caddyserver.com/docs/caddyfile
+"""
+
+
+def test_a_caddyfile_with_sites_added_is_never_taken_for_the_stock_one(tmp_path):
+    """Any mention of /usr/share/caddy made the installer rewrite the whole Caddyfile: the owner's sites were lost."""
+    f = tmp_path / "Caddyfile"
+    f.write_text(STOCK_CADDYFILE)
+    assert "stock" in sh(f'caddy_stock "{f}" && echo stock').stdout
+    f.write_text(STOCK_CADDYFILE + "\nshop.example.com {\n\treverse_proxy 127.0.0.1:3000\n}\n")
+    assert "stock" not in sh(f'caddy_stock "{f}" && echo stock').stdout
