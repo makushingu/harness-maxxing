@@ -518,3 +518,10 @@ def test_attachments_with_colliding_names_are_all_kept(mx):
                            event="")
     d = webhooks.call_dir("w_x", "c_x") / "files"
     assert sorted(p.read_bytes() for p in d.iterdir()) == [b"one", b"three", b"two"]
+
+
+def test_a_patch_refused_for_its_description_changes_nothing(client):
+    h = client.post("/api/webhooks", json={**_shell("p", "true"), "enabled": False}).json()
+    r = client.patch(f"/api/webhooks/{h['id']}", json={"enabled": True, "description": "x" * 5000})
+    assert r.status_code == 400, r.text
+    assert webhooks.get(h["id"])["enabled"] is False

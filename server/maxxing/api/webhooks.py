@@ -88,10 +88,10 @@ async def patch(hid: str, body: HookIn):
     spec.pop("secret", None)
     if set(spec) <= {"enabled", "description"}:
         out: Any = None
+        if "description" in spec:               # checked first: a refused description switches nothing on or off
+            out = await asyncio.to_thread(_call, webhooks.set_description, hid, spec["description"])
         if "enabled" in spec:
             out = await asyncio.to_thread(_call, webhooks.set_enabled, hid, spec["enabled"])
-        if "description" in spec:
-            out = await asyncio.to_thread(_call, webhooks.set_description, hid, spec["description"])
         return out or await one(hid)
     return await asyncio.to_thread(_call, webhooks.update, hid, spec)
 
