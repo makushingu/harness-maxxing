@@ -295,7 +295,22 @@ banner() {
   printf '  maxxing doctor   check everything      maxxing update   update      maxxing uninstall   remove\n\n'
 }
 
+# the options of install.sh (passed on by it): on a Mac only an install, never one started by --check or --uninstall
+mac_args() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -y|--yes) ;;
+      -h|--help) sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+      --uninstall|--purge|--purge-workspace) die "on a Mac, remove Harness Maxxing with: maxxing uninstall" ;;
+      --update) die "on a Mac, update with: maxxing update" ;;
+      *) die "$1 is not available on macOS: run the installer without options" ;;
+    esac
+    shift
+  done
+}
+
 [ "${MAXXING_INSTALL_LIB:-0}" != 1 ] || return 0      # tests: the functions only
+mac_args "$@"
 printf '\n  %sHarness Maxxing%s - installation on macOS\n' "$C_B" "$C_0"
 check_mac
 fetch_code

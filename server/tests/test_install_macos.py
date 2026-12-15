@@ -136,3 +136,12 @@ def test_asking_systemd_on_a_mac_answers_no_such_unit(tmp_path, monkeypatch):
     r = subprocess.run([str(folder / "systemctl"), "is-active", "caddy"], capture_output=True, text=True)
     assert r.returncode == 1 and r.stdout == ""
     assert os.environ["PATH"].endswith(str(folder))          # at the end: a real command always wins
+
+
+@pytest.mark.parametrize("arg, says", [("--check", "not available on macOS"), ("--uninstall", "maxxing uninstall"),
+                                       ("--help", "Harness Maxxing on macOS")])
+def test_options_of_install_sh_never_start_an_install_on_a_mac(arg, says, tmp_path):
+    """install.sh hands its options over: --check, --help and --uninstall used to install on a Mac."""
+    r = sh(f'mac_args {arg}; echo INSTALLING', tmp_path)
+    assert "INSTALLING" not in r.stdout and says in r.stdout + r.stderr
+    assert "INSTALLING" in sh('mac_args --yes; echo INSTALLING', tmp_path).stdout
