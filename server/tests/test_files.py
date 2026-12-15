@@ -60,6 +60,16 @@ def test_write_conflict(client, tree):
     assert client.put("/api/files/write", json={"path": str(tree / "new.md"), "content": "n"}).status_code == 200
 
 
+def test_a_create_only_write_never_replaces_a_file(client, tree):
+    # "Keep my version as a copy" picked a free name from a cached list, then replaced a file made there meanwhile.
+    p = str(tree / "b (mine).txt")
+    assert client.put("/api/files/write", json={"path": p, "content": "mine", "create_only": True}).status_code == 200
+    r = client.put("/api/files/write", json={"path": p, "content": "again", "create_only": True})
+    assert r.status_code == 409 and r.json()["error"] == "exists"
+    assert (tree / "b (mine).txt").read_text() == "mine"
+    assert [f.name for f in tree.iterdir() if f.name.startswith(".mx-")] == []
+
+
 def test_mkdir_move_delete(client, tree, mx):
     assert client.post("/api/files/mkdir", json={"path": str(tree / "x" / "y")}).json() == {"ok": True}
     assert client.post("/api/files/mkdir", json={"path": str(tree / "x")}).status_code == 409

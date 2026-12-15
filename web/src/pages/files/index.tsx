@@ -162,7 +162,7 @@ export default function FilesPage() {
         const target = resolvePath(cwd, v)
         if (root && !isInside(target, root)) return t('files.outsideRoot')
         if (dirname(target) === cwd && exists(basename(target))) return t('files.exists')
-        // The write endpoint has no "create only" flag: check the parent listing first (no overwrite).
+        // The parent listing first (the usual message), then a create-only write: a file made meanwhile is kept.
         try {
           const parent = await api.get<FileList>('/api/files/list', { path: dirname(target) })
           if (parent.entries.some((x) => x.name === basename(target))) return t('files.exists')
@@ -170,9 +170,9 @@ export default function FilesPage() {
           return errorMessage(e)
         }
         try {
-          await api.put('/api/files/write', { path: target, content: '' })
+          await api.put('/api/files/write', { path: target, content: '', create_only: true })
         } catch (e) {
-          return errorMessage(e)
+          return isApiError(e, 'exists') ? t('files.exists') : errorMessage(e)
         }
         await qc.invalidateQueries({ queryKey: qk.files.list(dirname(target)) })
         go(target, 'file')

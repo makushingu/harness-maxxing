@@ -111,9 +111,10 @@ export function FileView({ path, siblings, folder, actions, entry }: { path: str
 
   const editable = !!content.data?.editable && !presentation
 
-  /** PUT /api/files/write. `force` skips the mtime check; `as` writes to another path (copy). */
+  /** PUT /api/files/write. `force` skips the mtime check; `as` writes to another path (copy), never over a file
+   * that exists there ('exists'). */
   const write = React.useCallback(
-    async (opts: { force?: boolean; as?: string } = {}): Promise<'ok' | 'conflict' | 'error'> => {
+    async (opts: { force?: boolean; as?: string } = {}): Promise<'ok' | 'conflict' | 'exists' | 'error'> => {
       const b = live.current.base
       if (!b) return 'error'
       const text = live.current.doc
@@ -122,7 +123,7 @@ export function FileView({ path, siblings, folder, actions, entry }: { path: str
         const r = await api.put<FileWriteResult>('/api/files/write', {
           path: target,
           content: text,
-          ...(opts.force || opts.as ? {} : { expected_mtime: b.mtime }),
+          ...(opts.as ? { create_only: true } : opts.force ? {} : { expected_mtime: b.mtime }),
         })
         if (!opts.as) {
           setBase({ content: text, mtime: r.mtime })
@@ -133,6 +134,7 @@ export function FileView({ path, siblings, folder, actions, entry }: { path: str
         return 'ok'
       } catch (e) {
         if (isApiError(e, 'conflict')) return 'conflict'
+        if (opts.as && isApiError(e, 'exists')) return 'exists'
         toast.error(t('files.saveFailed'), errorMessage(e))
         return 'error'
       }
@@ -164,11 +166,16 @@ export function FileView({ path, siblings, folder, actions, entry }: { path: str
         setSavedFlash(true)
       }
     } else {
-      // every name of the folder, hidden ones too: the copy is written without a check and would replace one
+      // every name of the folder, hidden ones too; the list may be old: a name made since is refused, the next one tried
       const taken = new Set((folder ?? siblings).map((s) => s.name))
-      const copyName = uniqueName(name, (n) => taken.has(n), t('files.copySuffix'))
-      const target = joinPath(dirname(path), copyName)
-      const r = await write({ as: target })
+      let copyName = '', target = '', r: Awaited<ReturnType<typeof write>> = 'exists'
+      for (let i = 0; i < 5 && r === 'exists'; i++) {
+        copyName = uniqueName(name, (n) => taken.has(n), t('files.copySuffix'))
+        target = joinPath(dirname(path), copyName)
+        taken.add(copyName)
+        r = await write({ as: target })
+      }
+      if (r === 'exists') toast.error(t('files.saveFailed'))
       if (r === 'ok') {
         setConflict(false)
         toast.success(t('files.copySaved', { name: copyName }))

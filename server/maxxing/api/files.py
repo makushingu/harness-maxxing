@@ -1004,6 +1004,7 @@ class WriteIn(BaseModel):
     path: str
     content: str
     expected_mtime: float | None = None
+    create_only: bool = False                           # a new file only: an existing one is never replaced (409)
 
 
 class PathIn(BaseModel):
@@ -1018,12 +1019,12 @@ class MoveIn(BaseModel):
 _write_lock = threading.Lock()         # the mtime check and the replace together: two tabs saving at once, one 409
 
 
-def _write(p: Path, content: str, expected: float | None) -> dict:
+def _write(p: Path, content: str, expected: float | None, create_only: bool = False) -> dict:
     with _write_lock:
-        return _write_locked(p, content, expected)
+        return _write_locked(p, content, expected, create_only)
 
 
-def _write_locked(p: Path, content: str, expected: float | None) -> dict:
+def _write_locked(p: Path, content: str, expected: float | None, create_only: bool = False) -> dict:
     if p.is_dir():
         raise _err(400, "is_dir", "Path is a folder")
     if not p.parent.is_dir():
@@ -1042,7 +1043,13 @@ def _write_locked(p: Path, content: str, expected: float | None) -> dict:
             except UnicodeEncodeError:                  # a lone surrogate (\ud800) passes JSON, not UTF-8
                 raise _err(400, "bad_content", "The text holds a character that cannot be saved") from None
         os.chmod(tmp, mode if mode is not None else 0o666 & ~config._UMASK)   # noqa: SLF001 (umask read once)
-        os.replace(tmp, p)
+        if create_only:
+            try:                                        # atomic: a file made there meanwhile is never replaced
+                os.link(tmp, p)
+            except FileExistsError:
+                raise _err(409, "exists", "A file with this name already exists") from None
+        else:
+            os.replace(tmp, p)
     finally:
         tmp.unlink(missing_ok=True)
     return {"ok": True, "mtime": p.stat().st_mtime}
@@ -1050,7 +1057,7 @@ def _write_locked(p: Path, content: str, expected: float | None) -> dict:
 
 @router.put("/write")
 async def write(body: WriteIn):
-    return await _t(_write, resolve(body.path, follow=True), body.content, body.expected_mtime)
+    return await _t(_write, resolve(body.path, follow=True), body.content, body.expected_mtime, body.create_only)
 
 
 def _mkdir(p: Path) -> dict:
