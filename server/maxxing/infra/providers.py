@@ -449,7 +449,7 @@ def cf_records(records: list[dict], comment: str = "maxxing", update_own: bool =
             if any(same(r) for r in cur):
                 out["same"].append(label)
                 continue
-            clash = [r for r in cur if rtype == "MX" or rtype == "A" or (rtype == "TXT" and str(r.get("content", "")).strip(
+            clash = [r for r in cur if rtype in ("MX", "A", "SRV") or (rtype == "TXT" and str(r.get("content", "")).strip(
                 '"').split(" ")[0].split(";")[0] == value.split(" ")[0].split(";")[0])]
             body: dict = {"type": rtype, "name": name, "ttl": 1, "comment": comment}
             if rtype == "SRV":

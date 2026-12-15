@@ -384,6 +384,30 @@ def test_cloudflare_records_are_created_and_only_our_own_updated(mx, monkeypatch
     assert [(m, last) for m, last, _ in sent] == [("PATCH", "r2"), ("POST", "dns_records")]
 
 
+def test_our_own_srv_record_is_updated_not_created_twice(mx, monkeypatch):
+    zone = [{"id": "s1", "type": "SRV", "name": "_imaps._tcp.example.com", "comment": "ours",
+             "data": {"priority": 0, "weight": 1, "port": 993, "target": "old.example.com"}}]
+    sent = []
+
+    def cf(method, path, headers, body):
+        if path.startswith("/zones?") or path == "/zones":
+            return 200, {"success": True, "result": [{"id": "z1", "name": "example.com"}], "result_info": {"total_pages": 1}}, "application/json"
+        if method == "GET":
+            q = dict(p.split("=") for p in path.split("?")[1].split("&"))
+            return 200, {"success": True, "result": [r for r in zone if r["name"] == q["name"] and r["type"] == q["type"]]}, "application/json"
+        sent.append((method, path.split("/")[-1]))
+        return 200, {"success": True, "result": {}}, "application/json"
+    srv = _Server(cf)
+    monkeypatch.setenv("MAXXING_CLOUDFLARE_API", srv.url)
+    vault.put("CLOUDFLARE_API_TOKEN", "cf-tok")
+    try:
+        out = providers.cf_records([{"type": "SRV", "name": "_imaps._tcp.example.com", "value": "0 1 993 mail.example.com"}],
+                                   comment="ours", update_own=True)
+    finally:
+        srv.httpd.shutdown()
+    assert out["updated"] == ["SRV _imaps._tcp.example.com"] and sent == [("PATCH", "s1")]
+
+
 def test_removing_a_domain_or_the_server_removes_its_records_on_cloudflare(ms, monkeypatch):
     mailserver.install("example.com")
     mailserver.add_domain("example.org")
