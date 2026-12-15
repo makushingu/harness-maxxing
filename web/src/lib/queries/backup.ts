@@ -22,7 +22,8 @@ export function useBackupRun() {
   return useMut(() => api.post<BackupRunResult>('/api/backup/run'), { invalidate: inv, errorToast: false })
 }
 export function useBackupRestore() {
-  return useMut((ref?: string) => api.post<BackupRestoreResult>('/api/backup/restore', ref ? { ref } : {}), { invalidate: inv })
+  // a restore brings back config values too (the backup schedule...): the settings change with it
+  return useMut((ref?: string) => api.post<BackupRestoreResult>('/api/backup/restore', ref ? { ref } : {}), { invalidate: [...inv, qk.settings] })
 }
 export function useBackupForget() {
   return useMut(() => api.del<Ok>('/api/backup'), { invalidate: inv })

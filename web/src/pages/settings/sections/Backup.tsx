@@ -18,14 +18,21 @@ function ScheduleAndInclude() {
   const [draft, setDraft] = React.useState('')
   // After a save the form takes the server's values again: the server normalizes the patterns (./notes/** ->
   // notes/**), and a form still showing the typed ones stayed "dirty" with Save enabled.
+  // The server's values may also change without a save here (a restore brings back the saved backup.schedule, the
+  // CLI): a form left untouched takes them, or its next Save would send the old ones back.
   const [synced, setSynced] = React.useState(false)
+  const base = React.useRef<{ schedule: string; include: string[] } | null>(null)
   React.useEffect(() => {
-    if (b && !synced) {
+    if (!b) return
+    const was = base.current
+    const untouched = !!was && schedule === was.schedule && JSON.stringify(include) === JSON.stringify(was.include)
+    if (!synced || untouched) {
       setSchedule(b.schedule)
       setInclude(b.include)
+      base.current = { schedule: b.schedule, include: b.include }
       setSynced(true)
     }
-  }, [b, synced])
+  }, [b, synced]) // eslint-disable-line react-hooks/exhaustive-deps -- schedule / include: only read when the server's values change
   const ds = useDebounced(schedule || '', 350)
   const preview = useCronPreview(ds)
   if (!b || schedule === null || include === null) return <Skeleton className="h-60" />
