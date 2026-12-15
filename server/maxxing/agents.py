@@ -716,10 +716,11 @@ def load(path: str) -> dict:
 def _save(path: str, data: dict) -> None:
     from . import workspace
     f = folder(path) / AGENT_FILE
-    workspace._forget(f)
-    config.write_json(f, clean(data))
-    with _edit_state(path) as st:                       # the owner's change (page, CLI, its conversation's `set`):
-        st["owner_at"] = time.time()                    # never taken for a run's own edit (_changed_since)
+    with _lock:                                         # with its owner_at: a run's _put_back sees both or neither
+        workspace._forget(f)
+        config.write_json(f, clean(data))
+        with _edit_state(path) as st:                   # the owner's change (page, CLI, its conversation's `set`):
+            st["owner_at"] = time.time()                # never taken for a run's own edit (_changed_since)
 
 
 def exists(path: str) -> bool:
@@ -2083,6 +2084,12 @@ def _pop_snapshot(path: str, sid: str) -> dict | None:
     return snap
 
 
+def _owner_since(path: str, snap: dict) -> bool:
+    """The owner saved the agent after the run started (checked again right before a put back: _save may come
+    between _pop_snapshot and it)."""
+    return float(_read_state(path).get("owner_at") or 0) >= float(snap.get("at") or 0)
+
+
 def _changed_since(path: str, snap: dict | None) -> list[str]:
     files = (snap or {}).get("files") or {}
     now = _fingerprint(path)
@@ -2092,64 +2099,70 @@ def _changed_since(path: str, snap: dict | None) -> list[str]:
 def _put_back(path: str, snap: dict) -> bool:
     """agent.json as it was when the run started: a run never gives itself a budget, a key or a right (its other
     files are the owner's to check). False: the snapshot did not keep it."""
-    from . import workspace
-    kept = snap.get("agent")
-    if not isinstance(kept, str) or not kept:
-        return False
-    f = folder(path) / AGENT_FILE
-    try:
-        tmp = f.with_name(f".{AGENT_FILE}.{_secrets.token_hex(4)}.tmp")
-        tmp.write_text(kept, encoding="utf-8")
-        os.replace(tmp, f)
-    except OSError:
-        log.exception("agent %s: %s not put back", path, AGENT_FILE)
-        return False
-    workspace._forget(f)
-    _invalidate()
-    return True
+    with _lock:                                         # owner_at checked and the file written at once
+        if _owner_since(path, snap):                    # the owner saved it meanwhile: theirs stays
+            return False
+        from . import workspace
+        kept = snap.get("agent")
+        if not isinstance(kept, str) or not kept:
+            return False
+        f = folder(path) / AGENT_FILE
+        try:
+            tmp = f.with_name(f".{AGENT_FILE}.{_secrets.token_hex(4)}.tmp")
+            tmp.write_text(kept, encoding="utf-8")
+            os.replace(tmp, f)
+        except OSError:
+            log.exception("agent %s: %s not put back", path, AGENT_FILE)
+            return False
+        workspace._forget(f)
+        _invalidate()
+        return True
 
 
 def _put_back_safety(path: str, snap: dict) -> list[str]:
     """The safety settings of agent.json as they were when the owner's conversation started its turn: the manager
     changes them with `maxxing agents set` (asked to the owner), never by writing the file. -> the names put back."""
-    from . import workspace
-    f = folder(path) / AGENT_FILE
-    try:
-        old = json.loads(snap["agent"]) if snap.get("agent") else snap.get("safety")   # a large file: its safety part
-        now = json.loads(f.read_text(encoding="utf-8"))
-        if not (isinstance(old, dict) and isinstance(now, dict)):
-            raise ValueError("not an object")
-    except (OSError, ValueError, TypeError):
-        return [AGENT_FILE] if _put_back(path, snap) else []
-    out, names = dict(now), []
-    for k in SECURITY_FIELDS:
-        if now.get(k) != old.get(k):
-            names.append(k)
-            out.pop(k, None)
-            if k in old:
-                out[k] = old[k]
-    lim_old = old.get("limits") if isinstance(old.get("limits"), dict) else {}
-    lim = dict(now["limits"]) if isinstance(now.get("limits"), dict) else {}
-    for k in SECURITY_LIMITS:
-        if lim.get(k) != lim_old.get(k):
-            names.append(f"limits.{k}")
-            lim.pop(k, None)
-            if k in lim_old:
-                lim[k] = lim_old[k]
-    if not names:
-        return []
-    if lim or "limits" in now:
-        out["limits"] = lim
-    try:
-        tmp = f.with_name(f".{AGENT_FILE}.{_secrets.token_hex(4)}.tmp")
-        tmp.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        os.replace(tmp, f)
-    except OSError:
-        log.exception("agent %s: safety settings not put back", path)
-        return []
-    workspace._forget(f)
-    _invalidate()
-    return names
+    with _lock:                                         # owner_at checked and the file written at once
+        if _owner_since(path, snap):                    # the owner saved it meanwhile: theirs stays
+            return []
+        from . import workspace
+        f = folder(path) / AGENT_FILE
+        try:
+            old = json.loads(snap["agent"]) if snap.get("agent") else snap.get("safety")   # a large file: its safety part
+            now = json.loads(f.read_text(encoding="utf-8"))
+            if not (isinstance(old, dict) and isinstance(now, dict)):
+                raise ValueError("not an object")
+        except (OSError, ValueError, TypeError):
+            return [AGENT_FILE] if _put_back(path, snap) else []
+        out, names = dict(now), []
+        for k in SECURITY_FIELDS:
+            if now.get(k) != old.get(k):
+                names.append(k)
+                out.pop(k, None)
+                if k in old:
+                    out[k] = old[k]
+        lim_old = old.get("limits") if isinstance(old.get("limits"), dict) else {}
+        lim = dict(now["limits"]) if isinstance(now.get("limits"), dict) else {}
+        for k in SECURITY_LIMITS:
+            if lim.get(k) != lim_old.get(k):
+                names.append(f"limits.{k}")
+                lim.pop(k, None)
+                if k in lim_old:
+                    lim[k] = lim_old[k]
+        if not names:
+            return []
+        if lim or "limits" in now:
+            out["limits"] = lim
+        try:
+            tmp = f.with_name(f".{AGENT_FILE}.{_secrets.token_hex(4)}.tmp")
+            tmp.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            os.replace(tmp, f)
+        except OSError:
+            log.exception("agent %s: safety settings not put back", path)
+            return []
+        workspace._forget(f)
+        _invalidate()
+        return names
 
 
 # ---- budget and rate ----------------------------------------------------------------------------------

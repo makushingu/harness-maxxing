@@ -395,6 +395,21 @@ def test_an_agent_never_changes_its_own_settings(client, topic, mx, monkeypatch)
     assert agents._changed_since(A, {"files": {"agent.json": "x"}}) == ["agent.json"]   # an older snapshot: its files only
 
 
+def test_an_owner_save_after_the_run_ended_is_never_put_back(client, topic, mx):
+    """The owner saves agent.json between the end of a run (its snapshot taken out) and the put back: theirs stays."""
+    from maxxing import agents
+    _on(client)
+    _create(client)
+    before = (agents.folder(A) / "agent.json").read_text()
+    agents._snapshot(A, "sid-1")
+    (agents.folder(A) / "agent.json").write_text(before.replace('"enabled": true', '"enabled": true, "x": 1'))
+    snap = agents._pop_snapshot(A, "sid-1")
+    assert snap
+    client.patch("/api/agents/acme/blog/writer", json={"limits": {"usd_per_day": 13}})
+    assert not agents._put_back(A, snap) and agents._put_back_safety(A, snap) == []
+    assert agents.load(A)["limits"]["usd_per_day"] == 13
+
+
 def test_domain_wildcards_name_a_site_not_an_extension(client, topic, mx):
     from maxxing import agents
     _on(client)
