@@ -339,6 +339,21 @@ def test_a_turn_stopped_by_the_limit_runs_again_under_the_other_account(client, 
     assert ev and ev[0]["title"] == "Switched to another account" and T1 not in json.dumps(ev) and T2 not in json.dumps(ev)
 
 
+def test_the_limit_goes_to_the_account_the_turn_ran_on(mx):
+    """Two turns started on Account 1; the first hit the limit and switched to Work. The second one's limit used to be
+    put on the active account - Work, wrongly - and switched back."""
+    ids = _two()
+    accounts.use("claude-code", ids["Account 1"])
+    config.update_config(account_auto_switch=True)
+    limit = "You've hit your session limit · resets 4pm (UTC)"
+    assert accounts.on_limit("claude-code", limit, account=ids["Account 1"])["switched"]
+    got = accounts.on_limit("claude-code", limit, account=ids["Account 1"])            # the second turn
+    assert got["switched"] and got["to"] == "Work"                                     # it runs again on Work
+    st = {a["label"]: a for a in accounts.public("claude-code")["accounts"]}
+    assert st["Work"]["active"] and not st["Work"].get("limited_until")
+    assert st["Account 1"]["limited_until"] > time.time()
+
+
 def test_option_off_is_todays_behaviour(client, topic, mx, monkeypatch):
     ids = _two()
     accounts.use("claude-code", ids["Account 1"])

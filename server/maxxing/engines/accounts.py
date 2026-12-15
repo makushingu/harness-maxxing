@@ -395,9 +395,11 @@ def pre_launch(engine: str, now: float | None = None) -> dict | None:
         return None
 
 
-def on_limit(engine: str, text: str, error: str = "", now: float | None = None, switch: bool = True) -> dict | None:
-    """A turn ended; if it ended on the engine's usage limit, remember it for the active account and - when the
-    automatic switch is on and another account is free - switch. Returns None (not a limit, or not an engine with
+def on_limit(engine: str, text: str, error: str = "", now: float | None = None, switch: bool = True,
+             account: str = "") -> dict | None:
+    """A turn ended; if it ended on the engine's usage limit, remember it for the account it ran on (`account`, the
+    id captured at its launch; "" = the active one) and - when the automatic switch is on and another account is
+    free - switch (another turn may have switched already: the account now active is then used, if it is free). Returns None (not a limit, or not an engine with
     accounts), else {"switched": bool, "from": label, "to": label, "until": reset, "all_limited": bool,
     "earliest": epoch of the first reset among the accounts}. The caller runs the turn again when `switched`."""
     if not supported(engine):
@@ -415,7 +417,7 @@ def on_limit(engine: str, text: str, error: str = "", now: float | None = None, 
         until = now + LIMIT_FALLBACK_S                 # the message gave no reset time
     with _lock:
         rec = _rec(engine)
-        cur = _item(rec, rec["active"])
+        cur = _item(rec, account or rec["active"])
         if cur is None:
             return None
         cur["limited_until"] = float(until)
@@ -424,7 +426,11 @@ def on_limit(engine: str, text: str, error: str = "", now: float | None = None, 
         out = {"switched": False, "from": cur["label"], "to": "", "until": float(until),
                "all_limited": nxt is None and len(rec["items"]) > 1,
                "earliest": min((_limited(i, now) for i in rec["items"] if _limited(i, now)), default=float(until))}
-        if nxt is not None and switch and auto_on():
+        if cur["id"] != rec["active"]:                 # switched since this turn started
+            act = _item(rec, rec["active"])
+            if act is not None and not _limited(act, now) and switch and auto_on():
+                out.update(switched=True, to=act["label"])
+        elif nxt is not None and switch and auto_on():
             use(engine, nxt["id"])
             out.update(switched=True, to=nxt["label"])
         return out

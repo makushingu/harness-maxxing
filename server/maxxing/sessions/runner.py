@@ -820,15 +820,16 @@ class Runner:
         else:
             for line in a.held:                        # not a lost thread: keep what it printed
                 self._write_line(line)
-        if self.thread == self.engine and self._limit_hit(a, eng):   # usage limit: another account runs the same message once
-            self._end_proc()
+        if self.thread == self.engine and self._limit_hit(a, eng, account=acct):   # usage limit: another account runs
+            self._end_proc()                                                       # the same message once
             first = a
             again = first.fresh and not first.saw_init
+            acct = accounts.active_id(eng)
             a = self.attempt(spec_of(mcp_plan, csid, again), prompt, timeout_s, hold=False,
                              prev_total=0.0 if again else store.thread_prev_cost(meta, csid),
                              prev_est=0.0 if again else store.thread_estimated(meta, csid))
             a.fresh = again
-            self._limit_hit(a, eng, switch=False)      # (only remembered: never a second switch for one message)
+            self._limit_hit(a, eng, switch=False, account=acct)    # (only remembered: never a second switch)
         if not a.stopped and not a.handover and not (a.rc == 0 and (a.result or {}).get("ok", True)):
             res = a.result or {}                       # stopped by its engine: the next one of the chain, if any
             errs = res.get("errors") if isinstance(res.get("errors"), list) else []
@@ -904,16 +905,18 @@ class Runner:
         except Exception:  # noqa: BLE001 - a notification never breaks a turn
             pass
 
-    def _limit_hit(self, a: Attempt, eng: str, switch: bool = True) -> bool:
-        """The turn ended on the engine's usage limit: remember it for the account; when the automatic switch is on
-        and another account is free, switch and return True (the caller runs the same message again, once)."""
+    def _limit_hit(self, a: Attempt, eng: str, switch: bool = True, account: str = "") -> bool:
+        """The turn ended on the engine's usage limit: remember it for the account it ran on (`account`, else the
+        active one); when the automatic switch is on and another account is free, switch and return True (the caller
+        runs the same message again, once)."""
         res = a.result or {}
         if a.stopped or a.handover or (a.rc == 0 and res.get("ok", True)):
             return False
         errors = res.get("errors") if isinstance(res.get("errors"), list) else []
         text = a.final_text or str(res.get("final_text") or "")
         try:
-            got = accounts.on_limit(eng, text, "; ".join(str(e) for e in errors) or a.stderr, switch=switch)
+            got = accounts.on_limit(eng, text, "; ".join(str(e) for e in errors) or a.stderr, switch=switch,
+                                    account=account)
         except Exception:  # noqa: BLE001 - never turns a limit into something worse
             return False
         if got is None:
