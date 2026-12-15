@@ -18,7 +18,9 @@ import { normalizeCols, useSessionsUI, type Col } from './store'
 type Shared = { ids: string[] | null; rev: number; tabs?: boolean; front?: string }
 const BASE_KEY = 'mx-open-sync'
 
-const isSession = (c: Col): c is Extract<Col, { kind: 'session' }> => c.kind === 'session'
+/** A session id the server keeps in the list (server/maxxing/sessions/opened.py `_ID`): another one (a URL typed by
+ *  hand) is never sent - the server drops it, and each answer without it would send it again. */
+const isSession = (c: Col): c is Extract<Col, { kind: 'session' }> => c.kind === 'session' && /^[A-Za-z0-9_-]{1,64}$/.test(c.id)
 /** Every session open here, the ones the project filter keeps off the screen too (store `hidden`): still open. */
 const localIds = () => {
   const st = useSessionsUI.getState()
