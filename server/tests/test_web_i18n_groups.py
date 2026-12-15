@@ -37,6 +37,7 @@ ON_DEMAND = {"paste", "drag", "where", "media", "skw", "tour", "maxxing", "feedb
 KNOWN = {
     ("sessions/*", "tasks"): "Tasks.tsx; declaring it would overflow the first-load dictionary budget",
     ("sessions/*", "agents"): "agents feature, out of scope",
+    ("sessions/*", "code"): "Column.tsx loads it (loadGroups) before its separate-copy toasts",
 }
 
 

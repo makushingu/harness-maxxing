@@ -313,7 +313,7 @@ def test_claude_job_retried_after_an_overloaded_api(org, monkeypatch):
     svc.create_session = lambda path, **kw: {"id": "s-1"}
     svc.get_session = lambda sid: None
     svc.wait_turn = lambda sid, timeout: {"id": sid, "state": "error", "error": "API Error: 529 Overloaded"}
-    svc.last_assistant_text = lambda sid: ""
+    svc.last_assistant_text = lambda sid, **kw: ""
     monkeypatch.setitem(sys.modules, "maxxing.sessions.service", svc)
     import maxxing.sessions as pkg
     monkeypatch.setattr(pkg, "service", svc, raising=False)
@@ -508,7 +508,7 @@ def test_silent_claude_run_sends_nothing_on_telegram(org, monkeypatch):
     svc.get_session = lambda sid: None
     svc.wait_turn = lambda sid, timeout: {"id": sid, "state": "idle", "error": None}
     answer = ["[SILENT]"]
-    svc.last_assistant_text = lambda sid: answer[0]
+    svc.last_assistant_text = lambda sid, **kw: answer[0]
     monkeypatch.setitem(sys.modules, "maxxing.sessions.service", svc)
     import maxxing.sessions as pkg
     monkeypatch.setattr(pkg, "service", svc, raising=False)

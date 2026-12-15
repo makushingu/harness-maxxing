@@ -1009,7 +1009,7 @@ def test_a_check_skips_a_claude_job_with_nothing_to_do_and_feeds_its_output(org,
     svc.create_session = lambda path, **kw: calls.append(kw["message"]) or {"id": "s-1"}
     svc.get_session = lambda sid: None
     svc.wait_turn = lambda sid, timeout: {"id": sid, "state": "idle", "error": None}
-    svc.last_assistant_text = lambda sid: "Done."
+    svc.last_assistant_text = lambda sid, **kw: "Done."
     monkeypatch.setitem(sys.modules, "maxxing.sessions.service", svc)
     import maxxing.sessions as pkg
     monkeypatch.setattr(pkg, "service", svc, raising=False)

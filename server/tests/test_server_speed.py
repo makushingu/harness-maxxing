@@ -51,9 +51,9 @@ def test_cookie_check_does_not_parse_secrets_each_time(mx, monkeypatch):
     calls = {"n": 0}
     real = config._document
 
-    def counting(path):
+    def counting(path, failed=None):
         calls["n"] += 1
-        return real(path)
+        return real(path, failed)
     monkeypatch.setattr(config, "_document", counting)
     for _ in range(50):
         assert security.cookie_valid(cookie)

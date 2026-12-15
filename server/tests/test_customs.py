@@ -266,7 +266,7 @@ def test_version_card_cached_until_the_clone_changes(code, monkeypatch):
     system_api._ver.update(at=_time.time(), busy=False)            # no remote check here
     calls = []
     real = customs.list_customs
-    monkeypatch.setattr(customs, "list_customs", lambda branch=None: calls.append(1) or real(branch))
+    monkeypatch.setattr(customs, "list_customs", lambda branch=None, **kw: calls.append(1) or real(branch, **kw))
     v = system_api.version_info()
     assert v["custom"]["count"] == 0 and v["commit"] and len(calls) == 1
     assert system_api.version_info()["commit"] == v["commit"] and len(calls) == 1     # cached
