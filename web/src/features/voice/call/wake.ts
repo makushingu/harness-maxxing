@@ -145,6 +145,8 @@ export class WakeListener {
 
   private async send(chunks: Int16Array[]) {
     this.busy = true
+    // a call started (pause) while the server listened: its answer is about a burst from before, it starts nothing
+    const mine = this.gen
     try {
       const fd = new FormData()
       fd.append('audio', toWav(chunks), 'wake.wav')
@@ -163,7 +165,7 @@ export class WakeListener {
         return
       }
       const j = (await r.json()) as { heard: boolean; rest?: string }
-      if (j.heard && !this.closed && !calls) this.onWake({ rest: j.rest || '' })
+      if (j.heard && !this.closed && !calls && mine === this.gen) this.onWake({ rest: j.rest || '' })
     } catch {
       /* offline a moment: the next burst tries again */
     } finally {
