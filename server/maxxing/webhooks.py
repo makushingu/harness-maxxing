@@ -977,29 +977,31 @@ def process_spool() -> int:
     n = 0
     for p in sorted(_dir("spool").glob("*.json"))[:200]:
         item = config.read_json(p, None)
-        with contextlib.suppress(OSError):
-            p.unlink()
-        if not isinstance(item, dict) or not isinstance(item.get("data"), dict):
-            continue
-        kind, data = item.get("kind"), item["data"]
-        for h in _event_hooks(str(kind)):
-            t = h["trigger"]
-            if not _when_ok(t, bool(data.get("ok"))):
+        try:
+            if not isinstance(item, dict) or not isinstance(item.get("data"), dict):
                 continue
-            if kind == "agent":
-                want = t.get("agent") or ""
-                if want and data.get("agent") != want and not str(data.get("agent", "")).startswith(want + "/"):
+            kind, data = item.get("kind"), item["data"]
+            for h in _event_hooks(str(kind)):
+                t = h["trigger"]
+                if not _when_ok(t, bool(data.get("ok"))):
                     continue
-                if _fire_event(h, f"agent:{data.get('agent')}", data,
-                               f"{data.get('agent', 'agent')}: {'done' if data.get('ok') else 'failed'}"):
-                    n += 1
-            elif kind == "cron":
-                want = t.get("cron") or ""
-                if want and want not in (data.get("cron"), data.get("name")):
-                    continue
-                if _fire_event(h, f"cron:{data.get('cron')}", data,
-                               f"{data.get('name', 'cron')}: {'ok' if data.get('ok') else 'failed'}"):
-                    n += 1
+                if kind == "agent":
+                    want = t.get("agent") or ""
+                    if want and data.get("agent") != want and not str(data.get("agent", "")).startswith(want + "/"):
+                        continue
+                    if _fire_event(h, f"agent:{data.get('agent')}", data,
+                                   f"{data.get('agent', 'agent')}: {'done' if data.get('ok') else 'failed'}"):
+                        n += 1
+                elif kind == "cron":
+                    want = t.get("cron") or ""
+                    if want and want not in (data.get("cron"), data.get("name")):
+                        continue
+                    if _fire_event(h, f"cron:{data.get('cron')}", data,
+                                   f"{data.get('name', 'cron')}: {'ok' if data.get('ok') else 'failed'}"):
+                        n += 1
+        finally:                                # removed once handed over: a crash before keeps the event
+            with contextlib.suppress(OSError):
+                p.unlink()
     return n
 
 

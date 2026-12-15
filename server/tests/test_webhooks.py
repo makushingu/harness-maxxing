@@ -288,6 +288,16 @@ def test_cron_and_agent_ends_reach_event_hooks(mx):
     assert '"ok": false' in out.read_text() and "writer" in out.read_text()
 
 
+def test_a_spooled_event_stays_on_disk_until_it_is_handed_over(mx, monkeypatch):
+    """The spool file is removed after the event reached its hooks: a crash in between sends it at the next start."""
+    webhooks.create({"name": "c", "trigger": {"kind": "event", "on": "cron"}, "action": {"kind": "store"}})
+    webhooks.emit("cron", {"cron": "c_1", "name": "Backup", "ok": True})
+    seen = []
+    monkeypatch.setattr(webhooks, "_fire_event", lambda h, *a: seen.append(len(list(webhooks._dir("spool").glob("*.json")))) or "x")
+    assert webhooks.process_spool() == 1
+    assert seen == [1] and not list(webhooks._dir("spool").glob("*.json"))
+
+
 def test_cron_run_emits_its_end(mx):
     from maxxing import crons
     webhooks.create({"name": "c", "trigger": {"kind": "event", "on": "cron"}, "action": {"kind": "store"}})
