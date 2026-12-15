@@ -624,7 +624,10 @@ def _load_key(d: Path) -> tuple | None:
         files = tuple(sorted((e.name, e.is_symlink(), e.stat(follow_symlinks=False).st_size,
                               e.stat(follow_symlinks=False).st_mtime_ns) for e in os.scandir(d)))
         f = d / "theme.json"
-        body = hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() and not f.is_symlink() else ""
+        body = ""
+        if f.is_file() and not f.is_symlink():
+            # too big for load() anyway: its size and time (in files) say enough, never read it whole for that
+            body = "over" if f.stat().st_size > MAX_JSON else hashlib.sha256(f.read_bytes()).hexdigest()
         ino = d.stat().st_ino           # an install swaps in a new folder with the same names, sizes and times
     except OSError:
         return None

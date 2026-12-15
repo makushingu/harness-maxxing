@@ -537,3 +537,19 @@ def test_a_theme_read_during_an_install_is_never_kept_as_missing(mx, tmp_path):
     for th in readers:
         th.join()
     assert themes.get("race")["name"] == "Race"
+
+
+def test_a_huge_theme_json_is_refused_without_being_read(tmp_path, monkeypatch):
+    d = tmp_path / "huge"
+    d.mkdir()
+    with open(d / "theme.json", "wb") as f:      # sparse: 300 MB for nothing
+        f.truncate(300 * 1024 * 1024)
+    real = Path.read_bytes
+
+    def read_bytes(self):
+        assert self.stat().st_size <= themes.MAX_JSON, f"{self} read whole to be refused"
+        return real(self)
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    themes._LOADED.clear()
+    t, _, err = themes.load(d)
+    assert t is None and "over 64 KB" in err
