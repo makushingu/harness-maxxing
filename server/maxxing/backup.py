@@ -834,6 +834,10 @@ def run() -> dict:
             repo, tok = _repo_and_token()
             check_private(repo, tok)
             files = snapshot()
+            big = [rel for rel, b in files.items() if len(b) > MAX_FILE]   # a restore skips them (`_extract`)
+            if big:
+                raise BackupError(f"{', '.join(big[:5])} is larger than {MAX_FILE // 2**20} MB, the most a restore "
+                                  "reads - nothing was pushed.", "too_large")
             if sum(len(b) for b in files.values() if len(b) <= MAX_FILE) > MAX_RESTORE:   # what `_extract` counts
                 raise BackupError(f"The backup would be larger than {MAX_RESTORE // 2**20} MB, the most a restore "
                                   "reads - nothing was pushed. Remove large files from the whitelist.", "too_large")

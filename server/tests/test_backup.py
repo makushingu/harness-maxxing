@@ -832,6 +832,21 @@ def test_a_backup_larger_than_the_restore_limit_is_refused(gh, ws, mx_state, mon
                           capture_output=True).returncode != 0          # nothing pushed
 
 
+def test_a_cron_jobs_file_larger_than_a_restore_reads_is_refused(gh, ws, mx_state, monkeypatch):
+    """The cron jobs (not filtered by size like the workspace files) over MAX_FILE: a restore would skip them, so the
+    backup is refused instead of pushed without them in practice."""
+    from maxxing import crons
+    bare = gh.add_repo(REPO)
+    assert backup.configure(REPO, GH_TOKEN)["ok"]
+    monkeypatch.setattr(backup, "MAX_FILE", 1000)
+    crons.jobs_path().parent.mkdir(parents=True, exist_ok=True)
+    crons.jobs_path().write_text("[" + ",".join(["{}"] * 600) + "]")
+    r = backup.run()
+    assert r["ok"] is False and r["code"] == "too_large" and "jobs.json" in r["error"], r
+    assert subprocess.run(["git", "rev-parse", "--verify", "-q", "refs/heads/main"], cwd=bare,
+                          capture_output=True).returncode != 0          # nothing pushed
+
+
 def test_a_disk_error_moving_a_file_to_the_trash_skips_it_and_the_restore_goes_on(gh, ws, mx_state, monkeypatch):
     """A full disk while the previous version goes to the trash: that file stays as it was, the rest is restored."""
     import shutil
