@@ -106,7 +106,8 @@ if ((As-Root "true") -ne 0) { Stop-Install "$Distro does not start (wsl -d $Dist
 # ---- 3. systemd -------------------------------------------------------------------------------
 if ((As-Root "test -d /run/systemd/system") -ne 0) {
     # single quotes only inside: Windows PowerShell 5 loses double quotes on the way to a program
-    $conf = "grep -qs '^systemd *= *true' /etc/wsl.conf || { if grep -qs '^\[boot\]' /etc/wsl.conf; then sed -i 's/^\[boot\]/[boot]\nsystemd=true/' /etc/wsl.conf; else printf '\n[boot]\nsystemd=true\n' >> /etc/wsl.conf; fi; }"
+    # a systemd=false line is replaced, not left next to the new one (systemd is off here: the file is rewritten)
+    $conf = "sed -i '/^[[:space:]]*systemd[[:space:]]*=/d' /etc/wsl.conf 2>/dev/null; if grep -qs '^\[boot\]' /etc/wsl.conf; then sed -i 's/^\[boot\]/[boot]\nsystemd=true/' /etc/wsl.conf; else printf '\n[boot]\nsystemd=true\n' >> /etc/wsl.conf; fi"
     if ((As-Root $conf) -ne 0) { Stop-Install "could not turn systemd on in /etc/wsl.conf of $Distro." }
     Wsl-Out --terminate $Distro | Out-Null
     Start-Sleep -Seconds 3

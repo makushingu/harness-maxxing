@@ -5,6 +5,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 INSTALL = ROOT / "install.sh"
 PS1 = (ROOT / "install.ps1").read_text()
@@ -64,3 +66,17 @@ def test_a_cancelled_install_creates_nothing_on_windows():
     assert 'Stopped - nothing was changed."; exit 3' in sh_main
     before_task = PS1.split("wsl-install.json")[0]
     assert "if ($LASTEXITCODE -eq 3) {" in before_task and "exit 0" in before_task.split("$LASTEXITCODE -eq 3")[1]
+
+
+@pytest.mark.parametrize("before", ["[boot]\nsystemd=false\n", "[network]\nhostname=pc\n[boot]\nsystemd = false\ncommand=x\n", "", None])
+def test_wsl_conf_ends_with_systemd_on_only(before, tmp_path):
+    """systemd=true was added under [boot] next to systemd=false; the next run saw "true" and changed nothing."""
+    conf = next(line for line in PS1.splitlines() if line.strip().startswith("$conf ="))
+    cmd = conf.split('"')[1]
+    f = tmp_path / "wsl.conf"
+    if before is not None:
+        f.write_text(before)
+    assert subprocess.run(["bash", "-c", cmd.replace("/etc/wsl.conf", str(f))]).returncode == 0
+    lines = [x.replace(" ", "") for x in f.read_text().splitlines()]
+    assert [x for x in lines if x.startswith("systemd")] == ["systemd=true"]
+    assert lines[lines.index("systemd=true") - 1] == "[boot]"
