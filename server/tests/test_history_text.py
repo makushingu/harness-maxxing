@@ -70,3 +70,14 @@ def test_history_text_does_not_load_the_whole_slice(mx):
         tracemalloc.stop()
     assert peak < 8_000_000, peak
     assert out.endswith("1599 " + "x" * 7995) and out == _reference(sid, 0, size, runner.CATCH_UP_MAX)
+
+
+def test_the_hand_off_summary_is_part_of_the_history(mx):
+    """The seed of a continuation (source system, kind seed) is what the new engine must read; a summary request is not."""
+    sid = _session([
+        {"type": "mx_user", "text": "Write a summary of this session", "source": "system", "kind": "handoff", "at": 1},
+        {"type": "mx_user", "text": "Context carried over: the blog runs on Hugo", "source": "system", "kind": "seed",
+         "at": 2},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Got it."}]}}])
+    out = runner.history_text(sid, 0, store.log_size(sid))
+    assert "the blog runs on Hugo" in out and "Write a summary" not in out and "Got it." in out

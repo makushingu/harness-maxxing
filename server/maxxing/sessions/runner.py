@@ -1987,8 +1987,8 @@ def history_text(sid: str, start: int, end: int, limit: int = CATCH_UP_MAX) -> s
                 left -= len(raw)
                 for ev in normalize.normalize_lines([raw.decode("utf-8", "replace")]):
                     t, txt = ev.get("type"), ev.get("text")
-                    if t == "user" and ev.get("source") == "system":
-                        continue                       # Harness's own prompts (compaction summaries...)
+                    if t == "user" and ev.get("source") == "system" and ev.get("kind") != "seed":
+                        continue                       # Harness's own prompts (asking for a summary...), not the summary
                     if t in ("user", "assistant", "voice_text") and isinstance(txt, str) and txt.strip():
                         part = ("[ASSISTANT] " if t == "assistant" else "[USER] ") + txt.strip()[:8000]
                     elif t == "tool_use":
