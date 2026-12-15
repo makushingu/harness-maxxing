@@ -675,3 +675,14 @@ def test_a_card_computed_by_the_old_module_is_not_cached_after_a_rescan(client, 
     extensions._cards.pop("stale", None)
     extensions.widget_card(old)
     assert extensions.cached_card("stale") is None
+
+
+def test_an_extension_switched_on_by_another_process_is_loaded(client, org):
+    """`maxxing backup release` takes an extension off the disabled list in config.json from the command line: the
+    server's next listing loads it (its files did not change)."""
+    _ext(org, "held", {"type": "widget"}, "def card(ctx):\n    return {'blocks': []}\n")
+    config.update_config(extensions={"disabled": ["held"]})
+    assert client.get("/api/extensions").json()[0]["enabled"] is False
+    config.update_config(extensions={"disabled": []})                   # what the other process writes
+    assert client.get("/api/extensions").json()[0]["enabled"] is True
+    assert extensions._registry["held"].module is not None

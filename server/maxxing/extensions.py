@@ -444,7 +444,8 @@ def _folders(r: Path) -> list[Path]:
 
 
 def _signature() -> tuple:
-    """Folder names + mtimes of manifest/api/page/widget.html/agents-view.html: a change triggers a rescan (hot reload)."""
+    """Folder names + mtimes of manifest/api/page/widget.html/agents-view.html, and whether it is switched off (by
+    `maxxing backup release` in another process too): a change triggers a rescan (hot reload)."""
     r = root()
     if not r.is_dir():
         return ()
@@ -453,8 +454,9 @@ def _signature() -> tuple:
             return f.stat().st_mtime_ns
         except OSError:
             return None
-    return tuple((d.name, *(mtime(d / f) for f in ("manifest.json", "api.py", "page.js", "widget.html",
-                                                   "agents-view.html"))) for d in _folders(r))
+    off = disabled_ids()
+    return tuple((d.name, d.name in off, *(mtime(d / f) for f in ("manifest.json", "api.py", "page.js", "widget.html",
+                                                                  "agents-view.html"))) for d in _folders(r))
 
 
 def scan(only_if_stale: bool = False) -> list[Extension]:
