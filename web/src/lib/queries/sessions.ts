@@ -70,6 +70,9 @@ const invSessions = unlessBus([qk.sessions.all])
 /** Puts a Session the server just returned in its place: its own cache, and the lists it belongs to (added to them,
  *  moved out of them when archived or moved to another topic, updated otherwise). */
 export function placeSession(qc: QueryClient, s: Session) {
+  // a later state already came (the session's stream, the bus) while the request was on its way: it stays
+  const cur = qc.getQueryData<Session>(qk.sessions.one(s.id))
+  if (cur && cur.updated > s.updated) return
   qc.setQueryData(qk.sessions.one(s.id), s)
   for (const [key, list] of qc.getQueriesData<Session[]>({ queryKey: ['sessions', 'list'] })) {
     if (!list) continue
