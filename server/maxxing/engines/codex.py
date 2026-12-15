@@ -29,6 +29,7 @@ import json
 import math
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -286,7 +287,10 @@ def setup(run: "helper.Run") -> dict[str, str]:
         except OSError:
             pass
     f = h / f"{profile_name(run.tid)}.config.toml"
-    f.unlink(missing_ok=True)       # a link left there by a walled turn (CODEX_HOME is writable in it) is not followed
+    if f.is_dir() and not f.is_symlink():                  # a folder left there by a walled turn: its links are removed, never followed
+        shutil.rmtree(f)
+    else:
+        f.unlink(missing_ok=True)   # a link left there by a walled turn (CODEX_HOME is writable in it) is not followed
     fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as fh:
         fh.write(text)

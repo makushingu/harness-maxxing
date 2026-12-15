@@ -694,6 +694,33 @@ def test_a_resumed_codex_rollout_never_shows_its_old_quotas_as_current(tmp_path,
     assert [w["pct"] for w in lim["windows"]] == [90.0] and lim["seen_at"] < 1_800_000_000
 
 
+def _cx_run(tmp_path, monkeypatch, servers=None, instr=""):
+    """A Codex helper run whose profile is written in tmp_path, without Settings or the topic's files."""
+    from maxxing.engines import codex, contract as C, helper
+    monkeypatch.setattr(codex, "codex_home", lambda: tmp_path)
+    monkeypatch.setattr(codex, "env_for", lambda e: {})
+    monkeypatch.setattr(helper, "servers_of", lambda r: servers or {})
+    monkeypatch.setattr(codex, "instructions", lambda r: instr)
+    spec = C.TurnSpec(session="s", cwd=str(tmp_path), thread="t", instructions=instr)
+    return helper.Run(eng=codex, spec=spec, cwd=str(tmp_path), tid="t", model="")
+
+
+def test_a_folder_or_a_link_planted_at_the_codex_profile_never_blocks_the_thread(tmp_path, monkeypatch):
+    from maxxing.engines import codex
+    run = _cx_run(tmp_path, monkeypatch, instr="be brief")
+    f = tmp_path / "mx-t.config.toml"
+    victim = tmp_path / "victim"
+    victim.write_text("keep")
+    f.mkdir()                                         # planted by a walled turn (CODEX_HOME is writable)
+    os.symlink(victim, f / "inside")
+    codex.setup(run)
+    assert f.is_file() and "be brief" in f.read_text() and victim.read_text() == "keep"
+    f.unlink()
+    os.symlink(victim, f)
+    codex.setup(run)
+    assert not f.is_symlink() and "be brief" in f.read_text() and victim.read_text() == "keep"
+
+
 def test_a_lone_surrogate_in_the_instructions_still_writes_a_valid_codex_profile(tmp_path, monkeypatch):
     import tomllib
     from maxxing.engines import codex
