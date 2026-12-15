@@ -993,19 +993,22 @@ def _apply(files: dict[str, bytes], hold: bool | None = None,
                 skipped.append(rel_trash)
                 return False
             moved = t
-        tmp = dest.with_name(dest.name + ".restore-tmp")
+        # a name of its own (O_EXCL, never a link followed): a file of the user's called `X.restore-tmp` is not touched
+        tmp = dest.with_name(f"{dest.name}.{os.urandom(3).hex()}.restore-tmp")
+        made = False
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
-            tmp.unlink(missing_ok=True)            # a link planted there is removed, never followed
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o777 if executable else 0o666)
+            made = True
             with os.fdopen(fd, "wb") as f:
                 f.write(data)
             os.replace(tmp, dest)
         except OSError as e:                       # a folder where the file goes, a read-only disk...: the rest goes on
             log.warning("restore: %s skipped: %s", rel_trash, e)
             skipped.append(rel_trash)
-            with contextlib.suppress(OSError):
-                tmp.unlink(missing_ok=True)
+            if made:
+                with contextlib.suppress(OSError):
+                    tmp.unlink(missing_ok=True)
             if moved is not None and not dest.exists():  # the file in place stays in place, not in the trash
                 with contextlib.suppress(OSError):
                     shutil.move(str(moved), str(dest))

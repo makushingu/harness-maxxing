@@ -653,13 +653,28 @@ def test_restored_empty_backup_include_is_kept(ws, mx_state):
     assert after["include"] == [] and after["schedule"] == "0 4 * * *"
 
 
-def test_restore_write_failure_leaves_the_file_in_place(ws, mx_state):
+def test_restore_write_failure_leaves_the_file_in_place(ws, mx_state, monkeypatch):
     """The file in place goes to the trash before the new one is written: a failed write puts it back."""
     (ws / "notes.md").write_text("mine\n")
-    (ws / "notes.md.restore-tmp").mkdir()                    # the write of the restored copy fails
+    real = os.replace
+
+    def full(src, dst):                                       # the write of the restored copy fails
+        if str(src).endswith(".restore-tmp"):
+            raise OSError(28, "No space left on device")
+        return real(src, dst)
+    monkeypatch.setattr(backup.os, "replace", full)
     r = backup._apply({"notes.md": b"backup\n"}, hold=False)
     assert r["skipped"] == ["workspace/notes.md"], r
     assert (ws / "notes.md").read_text() == "mine\n"
+    assert not list(ws.glob("*.restore-tmp"))
+
+
+def test_restore_never_deletes_a_file_named_like_its_temp_file(ws, mx_state):
+    """A file of the user's called `notes.md.restore-tmp` is neither deleted nor written over by a restore."""
+    (ws / "notes.md.restore-tmp").write_text("my own file\n")
+    backup._apply({"notes.md": b"backup\n"}, hold=False)
+    assert (ws / "notes.md").read_text() == "backup\n"
+    assert (ws / "notes.md.restore-tmp").read_text() == "my own file\n"
 
 
 def test_backtracking_include_pattern_is_refused_and_skipped(ws):
@@ -1121,7 +1136,7 @@ def test_history_written_from_several_threads_at_once_keeps_every_line(mx_state)
 
 
 def test_restore_does_not_follow_a_link_at_the_temp_file(gh, ws, mx_state):
-    """A link planted at `<file>.restore-tmp` is replaced, never written through (nothing lands outside)."""
+    """A link planted at `<file>.restore-tmp` is never written through (nothing lands outside)."""
     bare = gh.add_repo(REPO)
     assert backup.configure(REPO, GH_TOKEN)["ok"]
     assert backup.run()["ok"]
@@ -1133,7 +1148,6 @@ def test_restore_does_not_follow_a_link_at_the_temp_file(gh, ws, mx_state):
     assert outside.read_text() == "ORIGINAL\n"
     assert not (ws / "memory.md").is_symlink()
     assert (ws / "memory.md").read_bytes() == b"- PUSHED\n"
-    assert not (ws / "memory.md.restore-tmp").exists()
 
 
 def test_restore_keeps_the_executable_bit_of_a_script(gh, ws, mx_state):
