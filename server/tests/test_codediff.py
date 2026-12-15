@@ -695,3 +695,15 @@ def test_restore_one_file_whose_name_is_not_utf8(repo):
     assert (repo / "a.txt").read_text() == "changed\n"
     codediff.restore(repo, res["undo"], res["restored"])
     assert (repo / name).read_text() == "v2\n"
+
+
+def test_api_undo_refuses_paths_that_are_not_a_list(client, worked):
+    # A string was read letter by letter ("." = the whole repository), a number gave a 500.
+    sid, folder = worked
+    r = client.get(f"/api/sessions/{sid}/changes", params={"n": 1}).json()["repos"][0]
+    res = client.post("/api/code/restore", json={"repo": r["root"], "source": r["pre"]}).json()
+    assert not (folder / "a.txt").exists() and not (folder / "b.txt").exists()
+    for paths in ("a.txt", 5):
+        out = client.post("/api/code/undo", json={"repos": [{"root": r["root"], "undo": res["undo"], "paths": paths}]})
+        assert out.status_code == 422
+    assert not (folder / "a.txt").exists() and not (folder / "b.txt").exists()
