@@ -145,6 +145,24 @@ def test_an_edit_landing_while_the_server_writes_is_kept(client, mx, monkeypatch
     assert titles == {"added by Claude", "ui 2"}
 
 
+def test_an_edit_landing_right_after_the_server_rename_is_kept(client, mx, monkeypatch):
+    """An edit by Claude just after the server's rename: its signature must not be taken for the server's copy (the
+    cache would then hold the server's data under it, and the next save would overwrite the edit)."""
+    t = client.post("/api/tasks", json={"title": "ui"}).json()
+    real = tasks_api.config._atomic_write
+
+    def claude_edits_right_after(*a, **k):
+        st = real(*a, **k)
+        _edit_on_disk("added right after")
+        return st
+
+    monkeypatch.setattr(tasks_api.config, "_atomic_write", claude_edits_right_after)
+    assert client.patch(f"/api/tasks/{t['id']}", json={"title": "ui 2"}).status_code == 200
+    monkeypatch.setattr(tasks_api.config, "_atomic_write", real)
+    titles = {x["title"] for x in client.get("/api/tasks").json()["tasks"]}
+    assert titles == {"added right after", "ui 2"}
+
+
 def test_a_server_write_keeps_hand_written_projects_and_values(client, mx):
     """A project without an id was dropped by the next UI action, and values the reader does not understand
     ("in_progress", a due date with a time, labels as text) were reset to their defaults on disk."""

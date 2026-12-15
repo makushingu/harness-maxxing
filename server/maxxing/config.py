@@ -258,10 +258,12 @@ _UMASK = os.umask(0o022)
 os.umask(_UMASK)
 
 
-def _atomic_write(path: Path, data: Any, mode: int | None = None, before_replace: Callable[[], None] | None = None) -> None:
+def _atomic_write(path: Path, data: Any, mode: int | None = None,
+                  before_replace: Callable[[], None] | None = None) -> os.stat_result:
     """Exclusive temp file (mkstemp: no predictable name to hijack), right permissions before any byte
     is written (`mode`, else the existing file's, else the umask default), then rename. `before_replace` runs right
-    before the rename, once the bytes are on disk: raising there leaves the file as it was."""
+    before the rename, once the bytes are on disk: raising there leaves the file as it was. -> the stat of the
+    file written, taken before the rename (a write by someone else right after it is not taken for ours)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     if mode is None and _in_state(path):
         mode = 0o600                                    # server state: only root reads it (Telegram ids, auth status...)
@@ -278,11 +280,13 @@ def _atomic_write(path: Path, data: Any, mode: int | None = None, before_replace
             json.dump(data, f, indent=2, ensure_ascii=False)
             f.flush()
             os.fsync(f.fileno())                        # on disk before the rename: a power cut never leaves it empty
+            st = os.fstat(f.fileno())
         if before_replace is not None:
             before_replace()
         os.replace(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
+    return st
 
 
 def _in_state(path: Path) -> bool:
@@ -311,29 +315,29 @@ def tighten_state() -> int:
     return n
 
 
-def write_json(path: Path, data: Any, mode: int | None = None, before_replace: Callable[[], None] | None = None) -> None:
-    """Atomic JSON write usable by every module (sessions, crons, tasks…); `before_replace`: see _atomic_write."""
+def write_json(path: Path, data: Any, mode: int | None = None,
+               before_replace: Callable[[], None] | None = None) -> os.stat_result | None:
+    """Atomic JSON write usable by every module (sessions, crons, tasks…); `before_replace` and what it returns: see
+    _atomic_write (None for the sealed secrets)."""
     if Path(path) == secrets_path():
         with _lock:
             if secrets_sealed():
                 load_secrets()                          # raises when the sealed store cannot be read: never overwritten
                 _write_sealed(data, before_replace)
-                return
+                return None
             _keep_damaged(Path(path))
             try:
-                _atomic_write(Path(path), data, 0o600 if mode is None else mode, before_replace)
+                return _atomic_write(Path(path), data, 0o600 if mode is None else mode, before_replace)
             finally:
                 _forget_secrets()
-        return
     if Path(path) == config_path():
         with _lock:
             _keep_damaged(Path(path))
             try:
-                _atomic_write(Path(path), data, mode, before_replace)
+                return _atomic_write(Path(path), data, mode, before_replace)
             finally:
                 _forget_secrets()
-        return
-    _atomic_write(Path(path), data, mode, before_replace)    # unique temp file + rename: no lock (never the machine-wide one)
+    return _atomic_write(Path(path), data, mode, before_replace)  # unique temp file + rename: no lock (never the machine-wide one)
 
 
 def read_json(path: Path, default: Any = None) -> Any:

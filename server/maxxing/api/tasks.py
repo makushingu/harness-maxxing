@@ -299,8 +299,10 @@ def save(data: dict) -> None:
                 raise _Changed()
 
         unchanged()
-        config.write_json(tasks_path(), out, before_replace=unchanged)
-        _cache["sig"], _cache["data"] = _sig(tasks_path()), _clone(data)
+        st = config.write_json(tasks_path(), out, before_replace=unchanged)
+        # the signature of the bytes written (not a stat after the rename: an outside edit landing then would pass
+        # for ours, and be overwritten by the next save)
+        _cache["sig"], _cache["data"] = (st.st_mtime_ns, st.st_size) if st else None, _clone(data)
         _cache["raw"] = {t["id"]: t for t in _clone(out["tasks"])}
         _own["sig"] = _cache["sig"]
     bus.invalidate("tasks")
