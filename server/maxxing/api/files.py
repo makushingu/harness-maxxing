@@ -1012,13 +1012,21 @@ class MoveIn(BaseModel):
     to: str
 
 
+_write_lock = threading.Lock()         # the mtime check and the replace together: two tabs saving at once, one 409
+
+
 def _write(p: Path, content: str, expected: float | None) -> dict:
+    with _write_lock:
+        return _write_locked(p, content, expected)
+
+
+def _write_locked(p: Path, content: str, expected: float | None) -> dict:
     if p.is_dir():
         raise _err(400, "is_dir", "Path is a folder")
     if not p.parent.is_dir():
         raise _err(404, "not_found", "Parent folder not found")
-    if p.exists() and expected is not None and abs(p.stat().st_mtime - expected) > 1e-3:
-        raise _err(409, "conflict", "The file changed on disk since it was opened")
+    if expected is not None and (not p.exists() or abs(p.stat().st_mtime - expected) > 1e-3):
+        raise _err(409, "conflict", "The file changed on disk since it was opened")   # or was deleted meanwhile
     mode = p.stat().st_mode & 0o7777 if p.exists() else None
     # a fresh temp file next to it (never an existing name: a link planted there would send the text elsewhere)
     # short and fixed prefix: a long file name plus the suffix would pass the 255-byte limit

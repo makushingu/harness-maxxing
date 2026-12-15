@@ -442,3 +442,43 @@ def test_two_moves_to_the_same_name_at_once_never_overwrite(mx, monkeypatch):
         t.join()
     assert sorted(map(str, out)) == ["409", "{'ok': True}"]
     assert sorted(p.name for p in mx["files"].iterdir() if p.suffix == ".txt") in (["a.txt", "c.txt"], ["b.txt", "c.txt"])
+
+
+def test_two_saves_of_one_version_at_once_give_one_409(mx, monkeypatch):
+    """Two tabs save the same opened version together: one wins, the other gets the 409; a stale save never brings
+    back a file deleted meanwhile."""
+    import threading
+    import time
+
+    from fastapi import HTTPException
+
+    from maxxing.api import files
+    p = mx["files"] / "note.md"
+    p.write_text("v1")
+    os.utime(p, (p.stat().st_mtime - 60, p.stat().st_mtime - 60))    # opened a minute ago
+    m = p.stat().st_mtime
+    real = os.replace
+
+    def slow(s, d):
+        time.sleep(0.3)
+        return real(s, d)
+    out: list = []
+
+    def go(text):
+        try:
+            out.append(files._write(p, text, m)["ok"])
+        except HTTPException as e:
+            out.append(e.status_code)
+    with monkeypatch.context() as mp:
+        mp.setattr(files.os, "replace", slow)
+        ts = [threading.Thread(target=go, args=(t,)) for t in ("tab 1", "tab 2")]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+    assert sorted(map(str, out)) == ["409", "True"]
+    m = p.stat().st_mtime
+    p.unlink()
+    with pytest.raises(HTTPException) as e:
+        files._write(p, "stale", m)
+    assert e.value.status_code == 409 and not p.exists()
