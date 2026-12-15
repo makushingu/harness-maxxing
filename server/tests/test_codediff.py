@@ -50,6 +50,16 @@ def test_a_photo_never_touches_index_head_or_files(repo):
     assert files["a.txt"]["add"] == 1 and files["a.txt"]["del"] == 1
 
 
+@pytest.mark.parametrize("old", ["my notes.txt", "ab cd.txt", "plain.txt"])
+def test_a_renamed_file_counts_once_in_dirty(repo, old):
+    (repo / old).write_text("x\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "add")
+    _git(repo, "mv", old, "renamed.txt")
+    (repo / "new.txt").write_text("n\n")
+    assert codediff.dirty(repo) == 2
+
+
 def test_ignored_files_are_never_photographed(repo):
     (repo / "secret.env").write_text("TOKEN=x\n")
     sha = codediff.snapshot(repo)
