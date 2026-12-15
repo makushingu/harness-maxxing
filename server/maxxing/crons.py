@@ -254,7 +254,10 @@ def parse_once(value: str, zone: ZoneInfo | None = None) -> str:
     try:
         d = dt.datetime.fromisoformat(text)
         if d.tzinfo is not None:
-            d = d.astimezone(zone or tz()).replace(tzinfo=None)   # year 1 / 9999 with an offset: out of range
+            local = d.astimezone(zone or tz())             # year 1 / 9999 with an offset: out of range
+            if local.fold:                                 # the second time of the hour the clocks go back: kept with its
+                return local.isoformat(timespec="minutes")     # offset (a wall time alone would be the first one)
+            d = local.replace(tzinfo=None)
         return d.isoformat(timespec="minutes")      # strftime("%Y") has no zero padding on Linux: year 500 -> "500-..."
     except (ValueError, OverflowError):
         shown = str(value).encode("utf-8", "replace").decode()   # a lone surrogate: the JSON error could not hold it
@@ -266,7 +269,8 @@ def once_ts(value: str, zone: ZoneInfo | None = None) -> float | None:
     if not value:
         return None
     try:
-        return dt.datetime.fromisoformat(parse_once(value, zone)).replace(tzinfo=zone or tz()).timestamp()
+        d = dt.datetime.fromisoformat(parse_once(value, zone))
+        return (d if d.tzinfo is not None else d.replace(tzinfo=zone or tz())).timestamp()
     except (CronError, ValueError, OverflowError):
         return None
 

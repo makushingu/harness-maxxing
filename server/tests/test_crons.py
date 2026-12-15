@@ -966,6 +966,16 @@ def test_a_one_time_date_before_the_year_1000_keeps_four_digits(org):
     assert e.value.code == "invalid_once"
 
 
+def test_a_one_time_date_in_utc_during_the_hour_the_clocks_go_back_keeps_its_instant():
+    """01:30Z on 25 Oct 2026 is 02:30 in Paris for the second time (CET): it runs then, not an hour early."""
+    paris = ZoneInfo("Europe/Paris")
+    for given in ("2026-10-25T01:30Z", "2026-10-25T00:30Z", "2026-10-25T10:00+00:00"):
+        want = dt.datetime.fromisoformat(given.replace("Z", "+00:00")).timestamp()
+        assert crons.once_ts(crons.parse_once(given, paris), paris) == want
+    assert crons.parse_once("2026-10-25T00:30Z", paris) == "2026-10-25T02:30"           # the first one: wall time
+    assert crons.parse_once(crons.parse_once("2026-10-25T01:30Z", paris), paris) == crons.parse_once("2026-10-25T01:30Z", paris)
+
+
 def test_a_run_line_with_an_unhashable_cron_id_does_not_break_the_job_list(org):
     crons.append_run({"cron_id": "a", "at": 1})
     with open(crons.runs_path(), "a", encoding="utf-8") as f:

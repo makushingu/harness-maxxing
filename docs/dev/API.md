@@ -276,7 +276,7 @@ the change is re-applied on the fresh file (3 tries), then `409 conflict`. Not v
 ## Crons
 ```
 Cron = {id, name, schedule,            // 5-field cron expression ("" for a one-time job)
-        once_at:string, once_ts:float|null, delete_after:bool,  // one-time job: "YYYY-MM-DDTHH:MM" in the configured zone
+        once_at:string, once_ts:float|null, delete_after:bool,  // one-time job: "YYYY-MM-DDTHH:MM" in the configured zone (with its offset for the second time of the hour the clocks go back)
         done_at?:float, missed?:bool,  // one-time job that ran (or was missed for good): disabled
         catch_up:bool(true), retries:int(0-5, shell only), retry_at:float|null,  // a retry waits until then
         kind:"shell"|"claude", command, // shell
