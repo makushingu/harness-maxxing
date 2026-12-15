@@ -1053,8 +1053,7 @@ def _resume_waiters(eid: str) -> None:
     for w in go:
         if not w.get("resume"):
             continue
-        m = store.read(w["session"])
-        if not m or m.get("state") == "running":
+        if not store.read(w["session"]):            # a turn still running gets it queued, never dropped
             continue
         try:
             service.send_message(w["session"], "[Harness Maxxing] The browser's exit is back online: go on with what "

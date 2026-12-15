@@ -1464,6 +1464,19 @@ def test_exits_come_back_and_resume_the_turns_that_asked(mx, monkeypatch):
     assert sent == ["sess01"] and exits._waiters() == []
 
 
+def test_a_turn_still_running_when_its_exit_comes_back_gets_its_go_on_message_queued(mx, monkeypatch):
+    """Go on when it is back, while the turn that stopped is still running: the message is queued, not dropped."""
+    from maxxing.browser import exits
+    from maxxing.sessions import service, store
+    sent = []
+    monkeypatch.setattr(service, "send_message", lambda sid, text, *a, **k: sent.append(sid))
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid, "state": "running"})
+    exits.wait_down("sess01", f"topic:{T}", {"id": "phone", "name": "Phone"}, {"id": "shop", "name": "Shop"})
+    exits.set_resume("sess01")
+    exits._resume_waiters("phone")
+    assert sent == ["sess01"] and exits._waiters() == []
+
+
 def test_the_session_list_reads_the_turns_waiting_for_an_exit_once(mx, monkeypatch):
     from maxxing.browser import exits
     from maxxing.sessions import service, store
