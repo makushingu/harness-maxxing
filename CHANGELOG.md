@@ -32,6 +32,7 @@ Improved:
 - **A tighter Apps panel on a phone.** Four apps per row with larger icons, instead of three with wide gaps; the icons take a light tint of the accent colour.
 
 Fixed:
+- **The right number of files to commit after a rename.** A renamed file whose old name had a space in it ("my notes.txt") counted twice in the Changes view and on the Git page; it now counts once.
 - **A community package report says when its list is partial.** When a package has more findings than the report lists, its summary now says how many are shown out of how many were found (the most serious first; the counts include them all).
 - **A restore keeps an emptied backup list.** When every extra pattern had been removed from the backup list in Settings → Backup, restoring that backup put the default patterns back, so the next backups sent files you had taken out. The empty list now comes back as it was saved.
 - **One odd model in a price catalogue no longer hides every cost estimate.** When OpenRouter's or models.dev's public catalogue listed a model with an unexpected price field, the whole price list was thrown away: no cost estimate for any model until the next try, and a Codex turn could not count its cost at all. That model is now skipped and the others keep their prices.
