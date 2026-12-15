@@ -209,6 +209,19 @@ def test_a_topic_with_a_live_copy_cannot_be_renamed(client, code):
     assert client.get(f"/api/sessions/{s['id']}").json()["path"] == topic
 
 
+def test_the_continuation_goes_on_in_the_copy(client, code):
+    """Handoff: the new session works on the same copy, the archived one no longer holds it."""
+    topic, clone = code
+    s = _new(client, topic, clone, message="hi NOTOOL")
+    wait_idle(client, s["id"])
+    new = client.post(f"/api/sessions/{s['id']}/handoff").json()
+    wait_for(lambda: (store.read(s["id"]) or {}).get("archived"), 40)
+    wait_idle(client, new["id"], 40)
+    assert (store.read(new["id"]).get("worktree") or {}).get("path") == s["worktree"]["path"]
+    assert not store.read(s["id"]).get("worktree")
+    assert Path(s["worktree"]["path"]).is_dir()
+
+
 def test_preparation_and_env_files(client, code):
     topic, clone = code
     (clone / ".env").write_text("A=1\n")

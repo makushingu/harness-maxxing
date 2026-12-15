@@ -1593,11 +1593,26 @@ class Runner:
                 self._start_target(target, None)       # messages sent to the continuation meanwhile run now
             return
         title = (store.read(self.sid) or {}).get("title") or self.sid[:8]
+        self._carry_copy(target)
         self._start_target(target, _seed(SEED_HANDOFF.format(title=title, summary=summary)))
         store.update(self.sid, archived=True)
         self.note(f"Summary handed over to session '{(store.read(target) or {}).get('title', '')}' - "
                   "this session is archived.")
 
+
+    def _carry_copy(self, target: str) -> None:
+        """The separate copy (worktrees.py) goes on with the continuation: its turns run in it, and the archived
+        session no longer holds it (deleting it would take the copy and its unmerged branch)."""
+        try:
+            with store.edit(self.sid) as m:
+                wt = m.get("worktree")
+                if not isinstance(wt, dict) or wt.get("removed"):
+                    return
+                with store.edit(target) as t:
+                    t["worktree"] = wt
+                m.pop("worktree", None)
+        except (KeyError, OSError):
+            pass
 
     @staticmethod
     def _start_target(target: str, seed: dict | None) -> None:
