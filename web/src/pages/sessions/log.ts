@@ -449,9 +449,10 @@ function foldBefore(st: LogState, evs: SessionEvent[], start: number, moreBefore
 
 export function loadLog(id: string, force = false): Promise<void> {
   const cur = cache.get(id)
-  if (!force && cur && cur.status !== 'error') return Promise.resolve()
+  // a load under way first: a caller waits for its events (a log still loading is not ready yet)
   const running = loading.get(id)
   if (running) return running
+  if (!force && cur && cur.status !== 'error') return Promise.resolve()
   if (!cur || force) put(id, { ...INITIAL })
   const p = ((!force && takeEarlyTail(id)) || fetchTail(id, TAIL_EVENTS))
     .then((page) => {

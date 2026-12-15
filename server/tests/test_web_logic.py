@@ -722,6 +722,21 @@ def test_revert_is_offered_on_the_message_that_started_the_turn_not_on_one_added
     assert out == [[["A", 4], ["B", None]], [["A", 4], ["B", None]]]
 
 
+def test_waiting_for_a_log_still_loading_waits_for_its_events(tmp_path):
+    out = _log_ts(tmp_path, """
+      let release
+      globalThis.fetchTail = () => new Promise((r) => (release = r))
+      m.loadLog('x')
+      let early = null
+      const p = m.loadLog('x').then(() => (early ??= m.getLog('x').status))
+      await new Promise((r) => setTimeout(r, 10))
+      const before = early
+      release({ events: [], next: 0, start: 0, more_before: false })
+      await p
+      return [before, early]""")
+    assert out == [None, "ready"]
+
+
 def test_the_space_office_pauses_what_cannot_be_seen():
     """Each desk runs about ten endless animations: a bay far from the screen pauses them, and past CALM_ABOVE agents
     only the desks of agents at work or waiting keep theirs."""
