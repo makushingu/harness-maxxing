@@ -668,3 +668,15 @@ def test_a_failing_restore_of_a_rename_still_answers_the_undo(repo, monkeypatch)
     monkeypatch.setattr(codediff, "_git", real)
     codediff.restore(repo, res["undo"])
     assert (repo / "b.txt").read_text() == "one\ntwo\nthree\n"
+
+def test_restore_never_deletes_ignored_files_of_a_folder_that_replaced_a_file(repo):
+    # keep.txt became a folder holding an ignored file: the photo lacks it, git restore deleted it for good.
+    pre = codediff.snapshot(repo)
+    (repo / "a.txt").write_text("changed\n")
+    (repo / "keep.txt").unlink()
+    (repo / "keep.txt").mkdir()
+    (repo / "keep.txt" / "secret.env").write_text("s\n")
+    with pytest.raises(GitError) as e:
+        codediff.restore(repo, pre)
+    assert e.value.code == "ignored_files"
+    assert (repo / "keep.txt" / "secret.env").read_text() == "s\n" and (repo / "a.txt").read_text() == "changed\n"
