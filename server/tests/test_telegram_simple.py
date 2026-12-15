@@ -441,3 +441,35 @@ async def test_continue_goes_to_the_session_the_button_named(api, tg, svc):
     tg.callback(first["callback_data"])
     await wait_for(lambda: any(m["text"] == "for A" for m in svc.sent), what="continued")
     assert next(m["sid"] for m in svc.sent if m["text"] == "for A") == a_sid
+
+
+async def test_a_message_queued_meanwhile_never_takes_the_quote_and_voice_of_the_running_one(api, tg, svc, monkeypatch):
+    """A voice note runs; a typed message is queued behind it. The voice note's answer still quotes the voice note
+    and comes as a voice note (Settings -> Voice: voice), not as the typed message's."""
+    from maxxing import tts, voice
+    ogg = config.state_dir("voice") / "note.ogg"
+    ogg.write_bytes(b"OggS-fake")
+    made: list[str] = []
+
+    def note(text, voice_id=None, speed=1.0, lang=None, limit=1500):
+        made.append(text)
+        return {"file": "note.ogg", "seconds": 3.4, "voice": "fr_FR-tom-medium", "cut": False}
+
+    monkeypatch.setattr(tts, "voice_note", note)
+    monkeypatch.setattr(tts, "out_dir", lambda: ogg.parent)
+    voice.update_settings(telegram_reply="voice")
+    await _link_simple(api, tg)
+    real, calls = gateway.Gateway._track, []
+
+    def track(self, *a, **k):                         # the first message was a voice note, the next one typed
+        calls.append(1)
+        return real(self, *a, **{**k, "heard": len(calls) == 1})
+    monkeypatch.setattr(gateway.Gateway, "_track", track)
+    sid, mid = await _start(tg, svc, "spoken question")
+    tg.message("typed follow-up", reply_to_message={"message_id": mid, "from": {"id": 555, "is_bot": False}, "text": "x"})
+    await wait_for(lambda: len(svc.sent) == 2, what="queued")
+    svc.finish(sid, "spoken answer")
+    await wait_for(lambda: any(p.get("text") == "spoken answer" for p in tg.sent()), what="answer")
+    await asyncio.sleep(0.5)
+    assert _bot("spoken answer", tg)["reply_parameters"]["message_id"] == mid
+    assert made == ["spoken answer"] and len(tg.sent("sendVoice")) == 1

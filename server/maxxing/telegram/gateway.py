@@ -2196,6 +2196,7 @@ class Gateway:
         p.update(chat=chat, thread=thread, reply_to=reply_to)
         p["refs"].append(ref)
         p["heard"] = heard
+        p.setdefault("meta", {})[ref] = {"reply_to": reply_to, "heard": heard}   # its own: a next message changes p's
         p["sending"].add(ref)
         self._replies_save()
         if p.get("task") is None or p["task"].done():
@@ -2213,8 +2214,10 @@ class Gateway:
             return None
         if ref is None:
             p["refs"].clear()
+            p.get("meta", {}).clear()
         elif ref in p["refs"]:
             p["refs"].remove(ref)
+            p.get("meta", {}).pop(ref, None)
         p["sending"].discard(ref)
         if not p["refs"]:
             self._pending.pop(sid, None)
@@ -2369,8 +2372,11 @@ class Gateway:
                         log.exception("telegram status update failed")
                 p["refs"] = [r for r in p["refs"] if r not in done]
                 self._replies_save()
-                await self._answer(sid, session, result, p["chat"], p["thread"], reply_to=p.get("reply_to"),
-                                   heard=bool(p.get("heard")))
+                meta = [p.get("meta", {}).pop(r, None) for r in done]
+                own = next((m for m in meta if m), None)
+                await self._answer(sid, session, result, p["chat"], p["thread"],
+                                   reply_to=own["reply_to"] if own else p.get("reply_to"),
+                                   heard=any(m["heard"] for m in meta if m) if own else bool(p.get("heard")))
             elif session.get("state") == "error":       # the turn never started (or its runner died)
                 self._untrack(sid)
                 err = session.get("error") or "the turn failed"
