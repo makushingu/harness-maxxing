@@ -538,6 +538,16 @@ def test_a_link_at_the_name_of_the_partial_video_is_never_written_through(monkey
     assert (proj / "out" / "video.mp4").read_bytes() == b"MP4" and not (proj / "out" / "video.mp4").is_symlink()
 
 
+def test_two_renders_of_one_video_never_share_the_partial_file(monkeypatch, tmp_path):
+    """Another render of out/video.mp4 is copying into `.video.mp4.part`: a render that fails leaves it alone."""
+    proj = _video_proj(tmp_path)
+    (proj / "out").mkdir()
+    (proj / "out" / ".video.mp4.part").write_bytes(b"the other render")
+    lines, _ = _render_lines(monkeypatch, proj, lambda msg: {"size": "lots", "data": ""})
+    assert lines[-1].startswith("error "), lines
+    assert (proj / "out" / ".video.mp4.part").read_bytes() == b"the other render"
+
+
 def test_cancelling_a_device_render_stops_the_bundler(monkeypatch, tmp_path):
     import asyncio
     import os

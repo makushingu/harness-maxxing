@@ -15,6 +15,7 @@ import asyncio
 import base64
 import contextlib
 import os
+import secrets
 import time
 from pathlib import Path
 from typing import Awaitable, Callable
@@ -669,7 +670,7 @@ async def _terminal(did: str, dev: dict, name: str, args: dict, turn_path: str) 
     if p.is_dir():
         raise Refused(f"{dest[:120]!r} is a folder: give the file name too.")
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.part")
+    tmp = p.with_name(f".{p.name}.{secrets.token_hex(6)}.part")   # its own: two copies to one name never share it
     off, size = 0, 0
     try:
         with tmp.open("wb") as f:

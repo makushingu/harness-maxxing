@@ -372,3 +372,30 @@ def test_windows_commands_answer_in_utf8(monkeypatch):
     assert fake.sent[-1]["cmd"].startswith(tools.PS_UTF8) and fake.sent[-1]["cmd"].endswith("Get-Date")
     asyncio.run(tools._terminal("d", {"name": "Mac", "os": "darwin"}, "run", {"command": "date"}, ""))
     assert fake.sent[-1]["cmd"] == "date"
+
+
+class _FileHub:
+    """A device that answers file requests with the chunks of `chunks` (one dict per request)."""
+
+    def __init__(self, chunks):
+        self.chunks, self.sent = list(chunks), []
+
+    async def request(self, did, msg, timeout=None, claude=False):
+        self.sent.append(dict(msg))
+        return self.chunks.pop(0) if self.chunks else {"data": "", "eof": True, "size": 0}
+
+    def online(self, did):
+        return True
+
+
+def test_a_copy_from_a_device_never_shares_its_partial_file(monkeypatch, tmp_path):
+    """Another copy to the same name is writing `.report.txt.part`: this one neither writes into it nor removes it."""
+    import base64
+    other = tmp_path / ".report.txt.part"
+    other.write_bytes(b"the other copy")
+    fake = _FileHub([{"data": base64.b64encode(b"mine").decode(), "size": 4, "eof": True}])
+    monkeypatch.setattr(tools, "hub", lambda: fake)
+    monkeypatch.setattr(tools, "server_path", lambda turn, raw: tmp_path / raw)
+    asyncio.run(tools._terminal("d", {"name": "PC", "os": "linux"}, "get_file", {"src": "~/r", "dest": "report.txt"}, ""))
+    assert (tmp_path / "report.txt").read_bytes() == b"mine"
+    assert other.read_bytes() == b"the other copy"

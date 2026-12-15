@@ -207,7 +207,7 @@ async def render(ref: str, project: Path, comp: str, out_rel: str) -> AsyncItera
         return
     job = "r" + secrets.token_hex(6)
     tmp = Path(tempfile.mkdtemp(prefix="maxxing-render-"))
-    part = out.with_name(f".{out.name}.part")
+    part = out.with_name(f".{out.name}.{job}.part")     # its own: two renders of one video never share it
     try:
         yield f"bundling {project.name} (Remotion {version})"
         await _bundle(project, entry, tmp / "bundle")
