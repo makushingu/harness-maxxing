@@ -160,6 +160,18 @@ def test_a_full_queue_answers_503(client, mx):
     assert _rec(h["id"], first.json()["call"])["status"] == "ok"
 
 
+def test_two_calls_at_the_same_moment_never_both_take_the_last_place():
+    """has_room and submit are two steps: the place is reserved by the first, so a second call checked meanwhile is
+    refused instead of waiting past max_waiting."""
+    d = webhooks.Dispatcher()
+    h = {"id": "w1", "queue": {"parallel": 1, "max_waiting": 1}}
+    d.running["w1"] = 1                                         # one call runs, one place left in the queue
+    assert d.has_room(h, reserve=True)
+    assert not d.has_room(h, reserve=True)                      # checked before the first one was submitted
+    d.unreserve("w1")
+    assert d.has_room(h)
+
+
 def test_store_keeps_rows_and_exports_csv(client):
     h = client.post("/api/webhooks", json={"name": "sales", "trigger": {"kind": "in", "unsigned": True},
                                            "action": {"kind": "store", "fields": {"amount": "data.amount"}, "keep": 2}}).json()

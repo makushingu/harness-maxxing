@@ -867,12 +867,14 @@ def receive(token: str, method: str, headers: dict, query: dict, body: bytes,
             payload = {"text": body.decode("utf-8", "replace")}
         event, branch = event_name(t["source"], payload, headers)
         ignored = not _passes(t.get("filter") or {}, event, branch)
-        if not ignored and not dispatcher.has_room(h):
+        if not ignored and not dispatcher.has_room(h, reserve=True):
             if claim:
                 feed.release_delivery(f"wh:{h['id']}", claim)
             return {"status": 503, "json": {"error": "busy", "message": "Too many calls waiting"}, "retry_after": 30}
+        reserved = not ignored
         wait = t["reply"] == "wait" and not ignored
         if wait and not dispatcher.sync_slot(h["id"]):
+            dispatcher.unreserve(h["id"])
             if claim:
                 feed.release_delivery(f"wh:{h['id']}", claim)
             return {"status": 503, "json": {"error": "busy", "message": "Too many callers waiting"}, "retry_after": 10}
@@ -886,8 +888,11 @@ def receive(token: str, method: str, headers: dict, query: dict, body: bytes,
             _changed()
             if ignored:
                 return {"status": 200, "json": {"ok": True, "ignored": True, "call": cid}}
-            dispatcher.submit(h["id"], cid, wait=wait)
+            reserved = False
+            dispatcher.submit(h["id"], cid, wait=wait, reserved=True)
         except BaseException:
+            if reserved:
+                dispatcher.unreserve(h["id"])
             if wait:
                 dispatcher.sync_release(h["id"])
             raise
@@ -946,16 +951,20 @@ def emit(kind: str, data: dict) -> None:
 
 
 def _fire_event(h: dict, event: str, data: dict, summary: str) -> str | None:
-    if not dispatcher.has_room(h):
+    if not dispatcher.has_room(h, reserve=True):
         log.warning("webhook %s: queue full, event dropped", h["id"])
         return None
-    cid = _new_cid()
-    body = json.dumps(data, ensure_ascii=False).encode("utf-8")
-    _save_request(h["id"], cid, method="EVENT", headers={"Content-Type": "application/json"}, query={}, body=body,
-                  files=[], payload=data, event=event)
-    _add_record(h["id"], {"id": cid, "at": _now(), "trigger": "event", "event": event, "summary": summary[:120],
-                          "status": "queued"})
-    dispatcher.submit(h["id"], cid)
+    try:
+        cid = _new_cid()
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        _save_request(h["id"], cid, method="EVENT", headers={"Content-Type": "application/json"}, query={}, body=body,
+                      files=[], payload=data, event=event)
+        _add_record(h["id"], {"id": cid, "at": _now(), "trigger": "event", "event": event, "summary": summary[:120],
+                              "status": "queued"})
+    except BaseException:
+        dispatcher.unreserve(h["id"])
+        raise
+    dispatcher.submit(h["id"], cid, reserved=True)
     return cid
 
 
@@ -1545,11 +1554,26 @@ class Dispatcher:
         self.done: dict[str, threading.Event] = {}
         self.sync = 0
         self.sync_by: dict[str, int] = {}
+        self.reserved: dict[str, int] = {}     # places taken by has_room(reserve=True), not submitted yet
 
-    def has_room(self, h: dict) -> bool:
+    def has_room(self, h: dict, reserve: bool = False) -> bool:
+        """Room for one more call; `reserve`: taken at once (two calls at the same moment never both get the last
+        place), given back by submit(reserved=True) or unreserve()."""
         with self.lock:
-            busy = self.running.get(h["id"], 0) >= h["queue"]["parallel"]
-            return not busy or len(self.waiting.get(h["id"], ())) < h["queue"]["max_waiting"]
+            hid, q = h["id"], h["queue"]
+            taken = self.running.get(hid, 0) + len(self.waiting.get(hid, ())) + self.reserved.get(hid, 0)
+            ok = taken < q["parallel"] + q["max_waiting"]
+            if ok and reserve:
+                self.reserved[hid] = self.reserved.get(hid, 0) + 1
+            return ok
+
+    def unreserve(self, hid: str) -> None:
+        with self.lock:
+            left = self.reserved.get(hid, 0) - 1
+            if left > 0:
+                self.reserved[hid] = left
+            else:
+                self.reserved.pop(hid, None)
 
     def sync_slot(self, hid: str) -> bool:
         with self.lock:
@@ -1568,7 +1592,9 @@ class Dispatcher:
             else:
                 self.sync_by.pop(hid, None)
 
-    def submit(self, hid: str, cid: str, wait: bool = False) -> None:
+    def submit(self, hid: str, cid: str, wait: bool = False, reserved: bool = False) -> None:
+        if reserved:
+            self.unreserve(hid)
         try:
             parallel = get(hid)["queue"]["parallel"]
         except WebhookError:
