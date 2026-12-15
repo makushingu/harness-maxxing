@@ -756,6 +756,7 @@ def main(argv: list[str], eng) -> int:
             turn.run_cli(b, env)
             with cond:
                 current.clear()               # it ended by itself first: a later interrupt has nothing to stop
+                messages[:0] = getattr(turn, "unsent", [])      # messages written during it that it refused
             for path in created.sweep():      # where the policy forbids writing: a file that was not there
                 emit(contract.ev("note", level="warn", text=f"{eng.LABEL} created {path}, which this turn may not "
                                                              "write: Harness removed it."))

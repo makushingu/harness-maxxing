@@ -127,6 +127,8 @@ class Turn(helper.Turn):
                                  "agent_path": env.get("MAXXING_AGENT_PATH") or "",
                                  "timeout": env.get("MAXXING_APPROVAL_TIMEOUT") or approval_mcp.DEFAULT_TIMEOUT_S}
         self._injects = 0                    # messages sent during the turn whose reply has not come
+        self._inject_text: dict[int, str] = {}   # their texts, by request id
+        self.unsent: list[str] = []          # those the agent refused: run as the next messages (helper.main)
 
     # -- the wire ---------------------------------------------------------------------------------------------------
     def _send(self, msg: dict) -> None:
@@ -140,13 +142,14 @@ class Turn(helper.Turn):
             except (OSError, ValueError):
                 pass
 
-    def _call(self, what: str, method: str, params: dict) -> None:
+    def _call(self, what: str, method: str, params: dict, sent: str = "") -> None:
         with self._ids:
             self._next += 1
             rid = self._next
             self._wait[rid] = what
             if what == "inject":
                 self._injects += 1
+                self._inject_text[rid] = sent
         self._send({"id": rid, "method": method, "params": params})
 
     def _close_when_done(self) -> None:
@@ -247,8 +250,13 @@ class Turn(helper.Turn):
         elif what == "inject":               # (one that came too late became a turn of its own: waited for)
             with self._ids:
                 self._injects -= 1
+                sent = self._inject_text.pop(msg.get("id"), "")
             if not err:
                 self.replied_inject(res)
+            elif sent:                       # never lost: it runs as the next message
+                self.unsent.append(sent)
+                helper.emit(contract.ev("note", level="warn", text=f"{self.eng.LABEL} did not take the message "
+                                        f"written during the turn ({text[:200] or 'refused'}): it runs next."))
             if self.ended:
                 threading.Timer(END_GRACE_S, self._close_when_done).start()
 
@@ -333,7 +341,8 @@ class Turn(helper.Turn):
         p = self.proc
         if p is None or p.poll() is not None:
             return False
-        self._call("inject", "session/prompt", {"sessionId": self.thread, "prompt": [{"type": "text", "text": text}]})
+        self._call("inject", "session/prompt", {"sessionId": self.thread, "prompt": [{"type": "text", "text": text}]},
+                   text)
         return True
 
     def price(self) -> float | None:
