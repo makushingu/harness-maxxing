@@ -659,6 +659,9 @@ function TaskSplit({ task }: { task: Task }) {
         {t('tasks.splitRunning')}{' '}
         <button type="button" className="font-medium text-primary hover:underline" onClick={open}>
           {t('tasks.splitOpen')}
+        </button>{' '}
+        <button type="button" className="font-medium text-muted-foreground hover:underline" disabled={busy} onClick={() => void run(() => api.del(`/api/tasks/${seg(task.id)}/split`))} data-testid="task-split-abandon">
+          {t('tasks.splitDrop')}
         </button>
       </p>
     )

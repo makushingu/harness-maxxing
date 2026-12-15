@@ -574,12 +574,13 @@ def _settle_split(tid: str, sp: dict) -> None:
     from .api import tasks as board
     from .sessions import store
     at = board._num(sp.get("at"), 0)                 # a hand-edited date ("yesterday"): long past
-    if not sp.get("session") and time.time() - at < 180:
+    fresh = -60 <= time.time() - at < 180            # a date ahead (clock set back, hand edit): not fresh for ever
+    if not sp.get("session") and fresh:
         return                                       # split_start is creating its session
     meta = store.read(str(sp.get("session") or ""))
     if meta and store.runner_alive(meta["id"], meta) and meta.get("state") == "running":
         return
-    if meta and not meta.get("turns") and not meta.get("error") and time.time() - at < 180:
+    if meta and not meta.get("turns") and not meta.get("error") and fresh:
         return                                       # its first turn has not started yet
     from .gate import _last_answer
     items = split_items(_last_answer(meta["id"]) or "") if meta else None

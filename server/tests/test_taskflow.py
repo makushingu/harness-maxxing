@@ -706,3 +706,12 @@ def test_a_damaged_split_date_does_not_block_the_other_splits(mx, monkeypatch):
     monkeypatch.setattr(gate, "_last_answer", lambda sid: '```tasks\n{"tasks": [{"title": "A"}]}\n```')
     taskflow.split_settle()
     assert {t["id"]: t["split"]["state"] for t in board.load()["tasks"]} == {"a": "failed", "b": "ready"}
+
+
+def test_a_split_reserved_in_the_future_does_not_run_for_ever(mx, monkeypatch):
+    import time
+    monkeypatch.setattr(taskflow, "_split_sids", {})
+    board = _one_task(split={"state": "running", "session": None, "at": time.time() + 10 * 365 * 86400})
+    monkeypatch.setattr(store, "read", lambda sid: None)
+    taskflow.split_settle()                                  # the clock went back while it started: not for ever
+    assert board.load()["tasks"][0]["split"]["state"] == "failed"
