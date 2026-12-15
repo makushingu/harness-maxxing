@@ -674,3 +674,11 @@ def test_a_split_dropped_while_its_answer_is_read_does_not_come_back(client, cod
     monkeypatch.setattr(gate, "_last_answer", read)
     taskflow.split_settle()
     assert not _task(client, t["id"]).get("split")
+
+
+def test_splitting_a_task_on_a_damaged_board_is_a_409_not_a_500(mx):
+    board = _one_task(topic_path="projects/p/topics/t")
+    board.tasks_path().write_text("{bad")                    # damaged by a hand edit
+    with pytest.raises(GitError) as e:
+        taskflow.split_start("t1")
+    assert (e.value.status, e.value.code) == (409, "corrupt_file")

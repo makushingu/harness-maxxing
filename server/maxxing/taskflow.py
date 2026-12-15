@@ -508,7 +508,10 @@ def split_items(text: str) -> list[dict] | None:
 def split_start(tid: str) -> dict:
     from .api import tasks as board
     from .sessions import service
-    task = next((t for t in board.load(copy_=False)["tasks"] if t["id"] == tid), None)
+    try:
+        task = next((t for t in board.load(copy_=False)["tasks"] if t["id"] == tid), None)
+    except board.CorruptFile as e:
+        raise GitError(409, "corrupt_file", str(e)) from None
     if task is None:
         raise GitError(404, "not_found", f"no task {tid}")
     if not task.get("topic_path"):
