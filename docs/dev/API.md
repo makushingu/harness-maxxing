@@ -401,7 +401,7 @@ The messaging apps other than Telegram (`maxxing/messaging`, ids: `whatsapp`, `d
 | GET | `/api/messaging/{id}` | – | `App` · `404 not_found` |
 | PUT | `/api/messaging/{id}/setup` | `{values:{field: value}}` | checks the credentials with the platform, stores them (secret fields in the vault, empty = keep the stored one), turns the app on and starts it → `{ok, info, app}` · `400 {error, message, field?}` (refused by the platform or missing field) · `502 unreachable` |
 | PUT | `/api/messaging/{id}/settings` | partial `{mode, notify:{alerts, crons, system, agents}, options, two_factor, enabled}` | `App` (options: only the non-secret fields of the setup form and `voice_reply`; other keys ignored) · `409 not_linked` (two_factor before linking) · `409 not_configured` (enabled before setup) |
-| POST | `/api/messaging/{id}/link` | – | `{code:"HM-123456", expires}` (15 min): the owner sends it to the bot in private · `409 not_configured` |
+| POST | `/api/messaging/{id}/link` | – | `{code:"HM-123456", expires}` (15 min): the owner sends it to the bot in private · `409 not_configured` · `409 off` (the app is turned off) |
 | POST | `/api/messaging/{id}/test` | – | a test message into the home conversation → `{ok}` · `409 not_linked` · `502 not_sent` |
 | POST | `/api/messaging/{id}/restart` | – | `{ok}` (an app that is off stays off: `{ok:false}`) |
 | DELETE | `/api/messaging/{id}` | – | stops the app, forgets its settings, credentials and files (two-step sign-in goes off when no way is left) → `{ok}` |

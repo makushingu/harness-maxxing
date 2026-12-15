@@ -51,6 +51,9 @@ def _handler(a) -> int:
         if not (_configured if a.mx_cmd == "link" else _can_turn_on)(a.app, adapter_class(a.app)):
             print(f"{name} is not set up: Settings -> Messaging first.")
             return 1
+    if a.mx_cmd == "link" and not store.settings(a.app)["enabled"]:    # an app turned off never reads the code
+        print(f"{name} is off: turn it on first (maxxing messaging on {a.app}).")
+        return 1
     if a.mx_cmd == "link":
         link = store.new_link(a.app)
         left = int(link["expires"] - time.time()) // 60
