@@ -859,3 +859,43 @@ def test_a_chain_session_never_linked_is_said_when_its_task_leaves_the_chain(mx,
     taskflow.advance()
     assert taskflow._unlinked == {}
     assert any("chain-sid" in " ".join(map(str, s)) for s in said), said
+
+
+def test_a_chain_start_on_a_damaged_board_links_its_session_once_repaired(mx, monkeypatch):
+    from maxxing import feed
+    from maxxing.api import tasks as board
+    _chained(board, "b0")
+    good, started = board.tasks_path().read_text(), []
+    monkeypatch.setattr(taskflow, "_unlinked", {})
+    monkeypatch.setattr(feed, "system", lambda *a, **k: None)
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+
+    def start(task, by):                             # tasks.json damaged by a hand edit while the session starts
+        board.tasks_path().write_text('{"tasks": [')
+        started.append(task["id"])
+        return "s1"
+    monkeypatch.setattr(taskflow, "_start", start)
+    assert taskflow.advance() == []
+    board.tasks_path().write_text(good)               # repaired: the session already started is linked, no second one
+    assert taskflow.advance() == ["b0"] and started == ["b0"]
+    assert next(t for t in board.load()["tasks"] if t["id"] == "b0")["session"] == "s1"
+
+
+def test_a_chained_task_whose_dependency_reopened_is_not_linked(mx, monkeypatch):
+    from maxxing import feed
+    from maxxing.api import tasks as board
+    data = board.load()
+    data["tasks"].append(board._norm_task({"id": "a", "title": "a", "status": "done", "created": 1, "updated": 1}))
+    board.save(data)
+    _chained(board, "b")
+    taskflow._edit(lambda tasks: next(x for x in tasks if x["id"] == "b").update(after=["a"]) or True)
+    monkeypatch.setattr(taskflow, "_unlinked", {})
+    monkeypatch.setattr(feed, "system", lambda *a, **k: None)
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+
+    def start(task, by):                             # the owner reopens a while b's session starts
+        taskflow._edit(lambda tasks: next(x for x in tasks if x["id"] == "a").update(status="doing") or True)
+        return "s-b"
+    monkeypatch.setattr(taskflow, "_start", start)
+    assert taskflow.advance() == []
+    assert not next(t for t in board.load()["tasks"] if t["id"] == "b").get("session")

@@ -69,16 +69,24 @@ def link(tid: str, sid: str, chained: bool = False) -> dict:
         raise GitError(404, "no_session", "no such session")
     found: dict = {}
     taken: list = []
+    waits: list = []
 
     def change(tasks: list[dict]) -> bool:
         found.clear()                                # a retry after an outside edit: only the last try counts
         taken.clear()
+        waits.clear()
         t = next((x for x in tasks if x["id"] == tid), None)
         if t is None:
             return False
         if chained and (not t.get("chain") or t.get("session") or t.get("status") != "todo"):
             taken.append(t.get("session"))
             return False
+        if chained:                                  # a task it waits for reopened since the round's snapshot
+            done = {x["id"] for x in tasks if x.get("status") == "done"}
+            ids = {x["id"] for x in tasks}
+            waits.extend(d for d in t.get("after") or [] if d in ids and d not in done)
+            if waits:
+                return False
         t.update(session=sid, work=None, updated=time.time(), chain=False)
         t.pop("waiting_since", None)
         t.pop("stall_noted", None)
@@ -95,6 +103,8 @@ def link(tid: str, sid: str, chained: bool = False) -> dict:
         raise GitError(409, "corrupt_file", str(e)) from None
     if taken:
         raise GitError(409, "already_started", f"task {tid} was started meanwhile")
+    if waits:
+        raise GitError(409, "waiting", f"task {tid} waits again for {', '.join(waits)}")
     if not found:
         raise GitError(404, "not_found", f"no task {tid}")
     if not saved:                                    # edited from outside on every try: nothing was written
@@ -212,7 +222,7 @@ def _advance(now: float | None) -> list[str]:
         try:
             link(t["id"], sid, chained=True)
         except GitError as e:                        # deleted (or the board damaged) meanwhile: the next tasks still start
-            if e.code == "busy":                     # not written: the next round links this session, never a new one
+            if e.code in ("busy", "corrupt_file"):   # not written: the next round links this session, never a new one
                 _unlinked[t["id"]] = sid
                 continue
             log.info("chained task %s: its session %s not linked: %s", t["id"], sid, e.message)
