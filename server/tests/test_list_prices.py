@@ -1,5 +1,5 @@
-"""List prices from OpenRouter's public catalogue: a router listed at "-1" (no fixed price) is an unknown model,
-never a negative cost."""
+"""List prices from public catalogues: a router listed at "-1" (no fixed price) is an unknown model, never a negative
+cost, and one odd entry never throws the other prices away."""
 from __future__ import annotations
 
 import json
@@ -34,3 +34,41 @@ def test_a_router_without_a_fixed_price_costs_nothing_in_codex_prices(mx, monkey
     assert "openrouter/auto" not in codex.prices()
     assert codex.cost_of("openrouter/openrouter/auto", USAGE) == 0.0
     assert codex.cost_of("gpt-6.2-sol", USAGE) == 0.024
+
+
+ODD = {"data": ["openrouter/x", {"id": "odd/free", "pricing": "free"}, {"id": "odd/none", "pricing": None},
+                {"id": "openai/gpt-6.2-sol", "pricing": {"prompt": "0.000004", "completion": "0.00002"}}]}
+
+
+def _odd(mx) -> str:
+    f = mx["tmp"] / "odd.json"
+    f.write_text(json.dumps(ODD))
+    return f.as_uri()
+
+
+def test_an_odd_catalogue_entry_leaves_the_other_list_prices(mx, monkeypatch):
+    """One entry that is not an object, or whose pricing is a word, used to throw the whole list away (no estimate
+    for any model until the next try)."""
+    monkeypatch.setattr(pricelist, "URL", _odd(mx))
+    monkeypatch.setattr(pricelist, "_mem", {"at": 0.0, "models": None, "failed": 0.0})
+    assert list(pricelist.table()) == ["openai/gpt-6.2-sol"]
+    assert pricelist.cost_of("openrouter/openai/gpt-6.2-sol", USAGE) == 0.024
+
+
+def test_an_odd_catalogue_entry_leaves_the_other_codex_prices(mx, monkeypatch):
+    """Codex prices raised on such an entry, so the cost of a Codex turn could not be computed at all."""
+    monkeypatch.setattr(codex, "PRICES_URL", _odd(mx))
+    monkeypatch.setattr(codex, "_prices_mem", {"at": 0.0, "models": None})
+    monkeypatch.setattr(codex, "_prices_failed", {"at": 0.0})
+    assert list(codex.prices()) == ["openai/gpt-6.2-sol"]
+    assert codex.cost_of("gpt-6.2-sol", USAGE) == 0.024
+
+
+def test_a_codex_catalogue_whose_data_is_not_a_list_is_no_list(mx, monkeypatch):
+    f = mx["tmp"] / "notalist.json"
+    f.write_text(json.dumps({"data": {"openai/gpt-6.2-sol": 1}}))
+    monkeypatch.setattr(codex, "PRICES_URL", f.as_uri())
+    monkeypatch.setattr(codex, "_prices_mem", {"at": 0.0, "models": None})
+    monkeypatch.setattr(codex, "_prices_failed", {"at": 0.0})
+    assert codex.prices() == {}
+    assert codex._prices_failed["at"] > 0                      # noqa: SLF001 - not asked again on every event

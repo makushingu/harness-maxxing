@@ -65,7 +65,9 @@ def table() -> dict[str, dict]:
                 data = (json.loads(r.read()) or {}).get("data") or []
             new: dict[str, dict] = {}
             for m in data:
-                p = (m or {}).get("pricing") or {}
+                p = m.get("pricing") if isinstance(m, dict) else None
+                if not isinstance(p, dict):       # missing, null or odd ("free"): no list price
+                    continue
                 try:
                     row = {"prompt": float(p.get("prompt") or 0),
                            "completion": float(p.get("completion") or 0),
@@ -131,7 +133,7 @@ def direct() -> dict[str, dict[str, dict]]:
                         continue
                     if "text" not in ((m.get("modalities") or {}).get("output") or ["text"]):
                         continue
-                    c = m.get("cost") or {}
+                    c = m.get("cost") if isinstance(m.get("cost"), dict) else {}
                     try:
                         models[str(mid)] = {
                             "name": str(m.get("name") or mid)[:120],

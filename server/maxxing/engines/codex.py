@@ -650,12 +650,16 @@ def _prices() -> dict[str, dict]:
         with urllib.request.urlopen(urllib.request.Request(PRICES_URL, headers={"User-Agent": "harness"}),
                                     timeout=10) as r:
             data = (json.loads(r.read()) or {}).get("data") or []
+        if not isinstance(data, list):
+            raise ValueError("catalogue data is not a list")
     except Exception:  # noqa: BLE001 - offline: the last list, else no estimate; asked again in PRICES_RETRY_S
         _prices_failed["at"] = time.time()
         return hit.get("models") or {}
     got: dict[str, dict] = {}
     for m in data:
-        p = (m or {}).get("pricing") or {}
+        p = m.get("pricing") if isinstance(m, dict) else None
+        if not isinstance(p, dict):       # missing, null or odd ("free"): no list price
+            continue
         try:
             row = {"prompt": float(p.get("prompt") or 0), "completion": float(p.get("completion") or 0),
                    "cache_read": float(p.get("input_cache_read") or p.get("prompt") or 0)}
