@@ -83,6 +83,21 @@ def test_inject_and_steer_never_signal_a_pid_without_the_run_lock(mx, how):
         victim.wait()
 
 
+def test_steer_on_a_dead_runner_does_not_lock_itself(mx):
+    """Running with no pid and its runner dead: steer has nothing to do and returns the repaired session, without
+    taking the meta lock a second time (flock is not reentrant across descriptors: that call hung forever)."""
+    import threading
+    meta = store.new_meta("", "dead")
+    meta.update(state="running", pid=None, spawned_at=None)
+    store.create(meta)
+    out = {}
+    t = threading.Thread(target=lambda: out.update(service.steer(meta["id"])), daemon=True)
+    t.start()
+    t.join(5)
+    assert not t.is_alive(), "steer() blocked on its own lock"
+    assert out["steered"] is False and out["session"]["state"] == "error"
+
+
 def test_a_new_runner_does_not_inherit_the_dead_runners_pid(mx, monkeypatch):
     """Queuing a message to a session whose runner died clears the stale pid while the new runner starts."""
     monkeypatch.setattr(service, "_spawn", lambda sid: None)       # observe the meta before the runner pops

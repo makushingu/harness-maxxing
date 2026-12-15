@@ -858,15 +858,17 @@ def steer(sid: str) -> dict:
     with store.edit(sid) as m:
         idx, q = _user_items(m)
         # Only while a turn is really in progress (the runner popped its item and set its pid).
-        if m.get("state") != "running" or not m.get("pid") or not idx:
-            return {"steered": False, "interrupted": False, "session": get_session(sid)}
-        merged = _merged([q[i] for i in idx], steer=True)
-        m["queue"] = [merged] + [x for i, x in enumerate(q) if i not in set(idx)]
-        m["updated"] = time.time()
-        pid, caps, turn = int(_num(m.get("pid"))), m.get("runner_caps") or [], m.get("turn_id")
-        interrupt = m.get("turn_kind") not in ("compact", "handoff", "seed")
-        if interrupt and turn:
-            m["steer_turn"] = turn
+        idle = m.get("state") != "running" or not m.get("pid") or not idx
+        if not idle:
+            merged = _merged([q[i] for i in idx], steer=True)
+            m["queue"] = [merged] + [x for i, x in enumerate(q) if i not in set(idx)]
+            m["updated"] = time.time()
+            pid, caps, turn = int(_num(m.get("pid"))), m.get("runner_caps") or [], m.get("turn_id")
+            interrupt = m.get("turn_kind") not in ("compact", "handoff", "seed")
+            if interrupt and turn:
+                m["steer_turn"] = turn
+    if idle:    # get_session outside the edit: it may repair a dead runner under the same (non reentrant) flock
+        return {"steered": False, "interrupted": False, "session": get_session(sid)}
     if interrupt and pid and store.runner_alive(sid, {}):   # the lock only, as in inject
         # A runner from before this feature does not handle SIGUSR1 (its default action would kill it):
         # SIGTERM also ends only the current turn and the queue goes on.
