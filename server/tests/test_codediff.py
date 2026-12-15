@@ -787,3 +787,11 @@ def test_an_ignored_file_tracked_by_the_real_index_stays_in_the_photos(repo):
     codediff.snapshot(repo, "refs/maxxing/t/1/pre")
     sha = codediff.snapshot(repo, "refs/maxxing/t/2/pre")
     assert _git(repo, "show", f"{sha}:keep.txt") == "changed\n"
+
+
+def test_a_refused_path_leaves_no_undo_photo(repo):
+    sha = codediff.snapshot(repo, "refs/maxxing/t/1/pre")
+    with pytest.raises(GitError) as e:
+        codediff.restore(repo, sha, ["../x"])
+    assert e.value.status == 400
+    assert not _git(repo, "for-each-ref", "refs/maxxing/undo/").strip()

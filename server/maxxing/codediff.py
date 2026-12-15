@@ -574,8 +574,8 @@ def restore(repo: Path, source: str, paths: list[str] | None = None) -> dict:
 
 
 def _restore(repo: Path, source: str, paths: list[str] | None) -> dict:
+    safe = _safe_paths(repo, paths) if paths else None   # before the photo: a refused path leaves no undo ref
     undo = snapshot(repo, f"{REF_ROOT}/undo/{int(time.time() * 1000)}")
-    safe = _safe_paths(repo, paths) if paths else None
     shown = safe if safe and any("\ufffd" in p for p in safe) else None
     if shown:                                       # a name shown with U+FFFD matches no file as a pathspec: every
         safe = None                                 # change is listed, then kept by the names the view showed
