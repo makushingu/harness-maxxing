@@ -803,6 +803,22 @@ def test_a_merge_while_the_board_is_damaged_is_written_once_it_is_back(mx, monke
     assert t["status"] == "done" and t["work"]["merged"] == {"local": True}
 
 
+def test_a_merge_on_a_full_disk_is_written_on_a_later_round(mx, monkeypatch):
+    board = _one_task(status="doing", session="s1")
+    monkeypatch.setattr(taskflow, "_merged_later", {})
+    monkeypatch.setattr(taskflow, "_follow", lambda *a, **k: None)   # the copy is already removed by the merge
+    real = board.save
+
+    def full(data):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(board, "save", full)
+    taskflow.merged_here("s1", "feat")                       # never an error after the merge is done
+    monkeypatch.setattr(board, "save", real)
+    taskflow.scan()
+    t = board.load()["tasks"][0]
+    assert t["status"] == "done" and t["work"]["merged"] == {"local": True}, t
+
+
 def test_a_chain_session_never_linked_is_said_when_its_task_leaves_the_chain(mx, monkeypatch):
     from maxxing import feed
     from maxxing.api import tasks as board
