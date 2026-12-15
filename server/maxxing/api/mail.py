@@ -456,18 +456,27 @@ async def post_send(acc_id: str, data: str = Form(...), files: list[UploadFile] 
     _need_on()
     draft, fs = await _draft_and_files(data, files)
     d = draft.get("draft") or {}
+    acc = _acc(acc_id)
+    mine = isinstance(d, dict) and bool(d.get("uid"))  # a draft an agent wrote, sent by the owner from the page
+    held: list[dict] = []
+    if mine:                                            # its request is held meanwhile: Allow never sends it again
+        with contextlib.suppress(Exception):
+            held = await asyncio.to_thread(outbox.draft_hold, acc_id, str(d.get("folder") or ""), int(d["uid"]))
     try:
-        res = await _run(send.send, _acc(acc_id), draft, fs)
-    except HTTPException as e:
+        res = await _run(send.send, acc, draft, fs)
+    except Exception as e:
         # probably sent (the connection broke after the message): an agent's request for this draft ends too, its
         # Send button would send it a second time
-        if isinstance(d, dict) and d.get("uid") and isinstance(e.detail, dict) and e.detail.get("error") == "sent_unknown":
+        if mine and isinstance(e, HTTPException) and isinstance(e.detail, dict) and e.detail.get("error") == "sent_unknown":
             with contextlib.suppress(Exception):
-                await asyncio.to_thread(outbox.draft_done, acc_id, str(d.get("folder") or ""), int(d["uid"]), "sent_unknown")
+                await asyncio.to_thread(outbox.draft_done, acc_id, str(d.get("folder") or ""), int(d["uid"]), "sent_unknown", held)
+        elif held:
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(outbox.draft_release, held)
         raise
-    if d.get("uid"):                                    # a draft an agent wrote, sent by the owner from the page
+    if mine:
         with contextlib.suppress(Exception):
-            await asyncio.to_thread(outbox.draft_done, acc_id, str(d.get("folder") or ""), int(d["uid"]), "sent")
+            await asyncio.to_thread(outbox.draft_done, acc_id, str(d.get("folder") or ""), int(d["uid"]), "sent", held)
     return res
 
 

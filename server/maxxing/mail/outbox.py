@@ -340,18 +340,48 @@ def draft_saved(acc_id: str, old: dict, new: dict) -> None:
                                 resolution="Changed on the E-mail page: send it from there")
 
 
-def draft_done(acc_id: str, folder: str, uid: int, how: str) -> None:
+def draft_hold(acc_id: str, folder: str, uid: int) -> list[dict]:
+    """The owner sends a waiting draft from the E-mail page: its requests are held ("sending") during the send, so
+    Allow in the notification never sends it a second time. Then draft_done(..., held) or draft_release(held)."""
+    held = []
+    for row in store.outbox_list("waiting", acc_id):
+        saved = row["data"].get("saved") or {}
+        if saved.get("folder") == folder and int(saved.get("uid") or 0) == int(uid) \
+                and store.outbox_claim(row["id"], "sending", "sending from the E-mail page"):
+            held.append(row)
+    with _sending_lock:
+        _sending.update(r["id"] for r in held)
+    return held
+
+
+def draft_release(held: list[dict]) -> None:
+    """The send from the E-mail page failed: the held requests wait again."""
+    for row in held:
+        store.outbox_set(row["id"], "waiting", row.get("note") or "")
+    with _sending_lock:
+        _sending.difference_update(r["id"] for r in held)
+
+
+def draft_done(acc_id: str, folder: str, uid: int, how: str, held: list[dict] | None = None) -> None:
     """The owner sent (or deleted) a waiting draft from the E-mail page: its request ends there. how: "sent",
-    "sent_unknown" (the connection broke after the message: probably sent, never offered again) or "deleted"."""
+    "sent_unknown" (the connection broke after the message: probably sent, never offered again) or "deleted".
+    held: the requests draft_hold took for this send."""
+    def end(row: dict) -> None:
+        _end(row, {"sent": "Sent from the E-mail page",
+                   "sent_unknown": "Probably sent from the E-mail page (connection cut): check the Sent folder"}
+             .get(how, "Draft deleted"))
+        if how == "sent":
+            _note_sent(acc_id, row["agent"], row["data"]["draft"], "sent", "changed by the owner")
+    for row in held or []:
+        store.outbox_set(row["id"], how, "from the E-mail page")
+        end(row)
+    with _sending_lock:
+        _sending.difference_update(r["id"] for r in held or [])
     for row in store.outbox_list("waiting", acc_id):
         saved = row["data"].get("saved") or {}
         if saved.get("folder") == folder and int(saved.get("uid") or 0) == int(uid):
             if store.outbox_claim(row["id"], how, "from the E-mail page"):
-                _end(row, {"sent": "Sent from the E-mail page",
-                           "sent_unknown": "Probably sent from the E-mail page (connection cut): check the Sent folder"}
-                     .get(how, "Draft deleted"))
-                if how == "sent":
-                    _note_sent(acc_id, row["agent"], row["data"]["draft"], "sent", "changed by the owner")
+                end(row)
 
 
 def _note_sent(acc_id: str, agent: str, draft: dict, what: str, detail: str) -> None:

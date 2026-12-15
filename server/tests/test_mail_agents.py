@@ -359,6 +359,26 @@ def test_the_owner_sending_the_draft_from_the_page_ends_the_request(client, box,
     assert not outbox.pending() and feed.find(f"mailsend:{w['id']}", open_only=False)["resolution"] == "Sent from the E-mail page"
 
 
+def test_allow_during_a_send_from_the_page_never_sends_twice(client, box, monkeypatch, capsys, smtp):
+    import json
+    from maxxing.mail import send as msend
+    _grant(client, rights=["read", "send"])
+    _as_agent(monkeypatch)
+    _cli(capsys, "write", "--to", "bob@x.org", "-s", "S", "--send", stdin="x", monkeypatch=monkeypatch)
+    [w] = outbox.pending()
+    real, allowed = msend.send, []
+
+    def slow(*a, **kw):                                 # Allow clicked in the notification during the SMTP send
+        if not allowed:
+            allowed.append(outbox.approve(w["id"])["status"])
+        return real(*a, **kw)
+    monkeypatch.setattr(msend, "send", slow)
+    r = client.post("/api/mail/me-example/send", data={"data": json.dumps(
+        {"to": ["bob@x.org"], "subject": "S", "text": "x", "draft": w["draft"]})})
+    assert r.status_code == 200, r.text
+    assert allowed == ["sending"] and len(smtp.messages) == 1 and not outbox.pending()
+
+
 def test_a_draft_changed_by_the_owner_is_never_sent_twice(client, box, monkeypatch, capsys, smtp):
     import json
     _grant(client, rights=["read", "send"])
