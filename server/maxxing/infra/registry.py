@@ -61,6 +61,7 @@ def _save(d: dict) -> None:
     refused = d.pop(_REFUSED, None) or []
     names = {s.get("name") for s in d.get("servers") or []}
     d["servers"] = [*(d.get("servers") or []), *(s for s in refused if s.get("name") not in names)]
+    config._keep_damaged(path())                # an infra.json that does not parse was read as empty: keep a copy
     config.write_json(path(), d)
 
 

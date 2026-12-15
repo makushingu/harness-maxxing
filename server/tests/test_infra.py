@@ -1518,3 +1518,10 @@ def test_backup_job_is_not_mistaken_for_a_job_that_only_mentions_it(org):
     assert [j["name"] for j in crons.list_jobs() if j["name"] == actions.BACKUP_JOB] == [actions.BACKUP_JOB]
     actions.ensure_backup_job()
     assert sum(j["name"] == actions.BACKUP_JOB for j in crons.list_jobs()) == 1
+
+
+def test_a_damaged_infra_json_is_kept_before_being_replaced(org):
+    registry.path().write_text('{"servers": [], "resources": {"site:local:a.example.com": {"kind": "site"}},')
+    registry.add_domain("example.com")
+    copies = config.damaged_copies(registry.path())
+    assert len(copies) == 1 and '"site:local:a.example.com"' in copies[0].read_text()
