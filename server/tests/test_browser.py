@@ -421,6 +421,21 @@ def test_ask_human_times_out(tmp_path, mx, monkeypatch):
     assert "Nobody answered" in text and _files(tmp_path)[0]["status"] == "timeout"
 
 
+def test_ask_human_switched_off_writes_nothing_in_the_current_folder(tmp_path, mx, monkeypatch):
+    """Settings -> Browser -> ask off: MAXXING_BROWSER_ASKS is empty; the request is answered at once, never written
+    in the folder the tools run in."""
+    from maxxing import browser_mcp
+    monkeypatch.setenv("MAXXING_BROWSER_ASKS", "")
+    monkeypatch.setenv("MAXXING_BROWSER_WAIT", "1")
+    monkeypatch.setattr(browser_mcp, "MIN_WAIT_S", 3)
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    t0 = time.time()
+    assert browser_mcp.wait("Sign in", "sign_in") == {"status": "none"}
+    assert time.time() - t0 < 2 and list(cwd.iterdir()) == []
+
+
 def test_a_request_is_announced_once_and_resolved(client, topic, mx):
     from maxxing import browser, feed
     from maxxing.browser import asks

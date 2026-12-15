@@ -126,9 +126,10 @@ def ask_content(reason: str, what: str, folder: Path | None = None) -> list[dict
 
 def wait(reason: str, what: str, folder: Path | None = None) -> dict:
     """Write the request and wait for its answer (the request as decided)."""
-    folder = folder or Path(os.environ.get("MAXXING_BROWSER_ASKS") or "")
-    if not str(folder):
-        return {"status": "none"}
+    if folder is None:
+        if not os.environ.get("MAXXING_BROWSER_ASKS"):     # asking is off (str(Path("")) is ".": test the variable)
+            return {"status": "none"}
+        folder = Path(os.environ["MAXXING_BROWSER_ASKS"])
     try:
         wait = max(MIN_WAIT_S, float(os.environ.get("MAXXING_BROWSER_WAIT") or DEFAULT_WAIT_S))
     except ValueError:
@@ -266,11 +267,10 @@ def main() -> None:
             handle(json.loads(line))
         except ValueError:
             out({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
-    folder = Path(os.environ.get("MAXXING_BROWSER_ASKS") or "")
     with _mine_lock:
         mine = set(_mine)
-    if mine and str(folder):
-        expire(folder, ids=mine)
+    if mine and os.environ.get("MAXXING_BROWSER_ASKS"):
+        expire(Path(os.environ["MAXXING_BROWSER_ASKS"]), ids=mine)
 
 
 if __name__ == "__main__":
