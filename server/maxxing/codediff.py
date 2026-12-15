@@ -457,7 +457,13 @@ def repo_head(repo: Path, counts: bool = True) -> dict:
 def dirty(repo: Path) -> int:
     """How many files differ from HEAD (staged, unstaged or untracked): what a commit would take."""
     out = _run(repo, "status", "--porcelain", "-z", "--untracked-files=all", check=False).stdout
-    return sum(1 for e in out.split("\0") if len(e) > 3 and e[2] == " ")
+    n, entries = 0, iter(out.split("\0"))
+    for e in entries:
+        if len(e) > 3 and e[2] == " ":
+            n += 1
+            if "R" in e[:2] or "C" in e[:2]:                    # a rename or copy: its old name follows, not a file
+                next(entries, None)
+    return n
 
 
 def default_base(repo: Path) -> str | None:
