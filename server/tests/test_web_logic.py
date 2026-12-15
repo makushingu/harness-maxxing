@@ -2280,3 +2280,8 @@ def test_a_refused_push_still_shows_the_commit_that_was_made():
     run = _fn(_src("features", "code", "ChangesPane.tsx"), "const run = async (what: Act", "const deliver = ")
     catch = run[run.index("} catch (e) {"):]
     assert "refresh()" in catch[:catch.index("return false")]
+
+
+def test_closed_pull_requests_stay_reachable_on_a_narrow_screen():
+    body = _fn(_src("features", "git", "GitPage.tsx"), "function PullList(", "\nfunction ")
+    assert "return null" not in body.split("return (")[0] and "{quiet ? null : pulls.isLoading" in body

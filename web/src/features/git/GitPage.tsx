@@ -529,7 +529,8 @@ function PullList({ repo, wide }: { repo: string; wide: boolean }) {
   const [filter, setFilter] = React.useState<PullFilter>('open')
   const pulls = useGitPulls(repo, filter === 'closed' ? 'closed' : 'open')
   const list = (pulls.data ?? []).filter((p) => filter !== 'mine' || p.review_me)
-  if (!wide && filter === 'open' && !pulls.data?.length) return null
+  // narrow and nothing open: the title and the filter only (Closed stays one click away)
+  const quiet = !wide && filter === 'open' && !pulls.data?.length
   return (
     <div className="grid gap-2 rounded-xl border bg-card p-3" data-testid="git-pulls">
       <div className="flex flex-wrap items-center gap-2">
@@ -549,7 +550,7 @@ function PullList({ repo, wide }: { repo: string; wide: boolean }) {
           ]}
         />
       </div>
-      {pulls.isLoading ? (
+      {quiet ? null : pulls.isLoading ? (
         <Skeleton className="h-10" />
       ) : pulls.error ? (
         <p className="text-xs text-destructive">{errorMessage(pulls.error)}</p>
