@@ -154,11 +154,15 @@ export function AgentSettings({ agent: a, section }: { agent: AgentDetail; secti
     const id = setTimeout(() => document.getElementById(`ag-sec-${section}`)?.scrollIntoView({ block: 'start' }), 250)
     return () => clearTimeout(id)
   }, [section])
+  // bumped by every edit: one made while a save is on its way keeps the form dirty (else the saved values replace it)
+  const rev = React.useRef(0)
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => {
     setD((x) => ({ ...x, [k]: v }))
     setDirty(true)
+    rev.current++
   }
-  const save = () =>
+  const save = () => {
+    const sent = rev.current
     saver.mutate(
       {
         path: a.path,
@@ -173,11 +177,12 @@ export function AgentSettings({ agent: a, section }: { agent: AgentDetail; secti
         rules: d.rules.filter((r) => r.match.trim()).map((r) => ({ tool: r.tool, match: r.match.trim(), reason: r.reason.trim() })),
       },
       {
-        onSuccess: () => (setDirty(false), toast.success(t('agents.settings.saved'))),
+        onSuccess: () => (rev.current === sent && setDirty(false), toast.success(t('agents.settings.saved'))),
         // a refused rule is shown under the rules; anything else as a toast
         onError: (e) => !(isApiError(e) && e.code === 'bad_rule') && toast.error(errorMessage(e)),
       },
     )
+  }
   const ruleError = saver.error && isApiError(saver.error) && saver.error.code === 'bad_rule' ? errorMessage(saver.error) : null
   const titles: Record<SectionId, string> = {
     essential: t('agents.settings.sec.essential'),
