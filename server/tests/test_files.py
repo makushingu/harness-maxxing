@@ -482,3 +482,11 @@ def test_two_saves_of_one_version_at_once_give_one_409(mx, monkeypatch):
     with pytest.raises(HTTPException) as e:
         files._write(p, "stale", m)
     assert e.value.status_code == 409 and not p.exists()
+
+
+def test_two_names_shown_the_same_are_a_409_not_a_guess(client, mx):
+    """`caf\\xe9.txt` (Latin-1) and a literal `caf\\ufffd.txt` side by side: the path the UI sends back is ambiguous."""
+    open(os.fsencode(str(mx["files"])) + b"/caf\xe9.txt", "wb").close()
+    (mx["files"] / "caf�.txt").write_text("literal")
+    r = client.get("/api/files/read", params={"path": str(mx["files"] / "caf�.txt")})
+    assert r.status_code == 409 and r.json()["error"] == "ambiguous"

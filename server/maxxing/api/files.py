@@ -118,17 +118,20 @@ def confined(path: str, within: list[str]) -> Path:
 
 
 def _unshow(raw: Path) -> Path:
-    """Undo _shown() for a path the UI sends back: a part with U+FFFD that does not exist is the one name of its
-    folder shown that way (else unchanged, so a 404)."""
-    if "\ufffd" not in str(raw) or os.path.lexists(raw):
+    """Undo _shown() for a path the UI sends back: a part with U+FFFD is the one name of its folder shown that way
+    (else unchanged, so a 404). Two names shown the same (a Latin-1 `caf\xe9` next to a literal `caf\ufffd`): 409,
+    never a guess."""
+    if "\ufffd" not in str(raw):
         return raw
     cur = Path(raw.anchor)
     for part in raw.parts[1:]:
-        if "\ufffd" in part and not os.path.lexists(cur / part):
+        if "\ufffd" in part:
             try:
                 hits = [n for n in os.listdir(cur) if not n.isascii() and _shown(n) == part]
             except (OSError, ValueError):
                 return raw
+            if len(hits) > 1:
+                raise _err(409, "ambiguous", "Two names in this folder look the same: rename one in a terminal")
             if len(hits) != 1:
                 return raw
             part = hits[0]
