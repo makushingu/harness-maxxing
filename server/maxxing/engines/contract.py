@@ -635,9 +635,13 @@ class Engine:
     def can_price(self, model: str) -> bool:
         """Can the cost of a turn on `model` be known (a budget needs it)? The default: the engine reports or
         estimates a cost (CAPS `cost`). An engine that estimates it from a price list says no for a model it has
-        no price for, or a sign-in paid by the month."""
+        no price for, or a sign-in paid by the month. An estimated cost needs a list price for `model` (a model
+        without one would count 0 dollars, so a budget would never stop it)."""
         from maxxing import engines
-        return engines.caps(self.id)["cost"] in ("reported", "estimated")
+        kind = engines.caps(self.id)["cost"]
+        if kind == "estimated":                 # a million tokens each way: a cheap model never rounds to 0
+            return self.estimate_cost(model, {"input": 1_000_000, "output": 1_000_000}) > 0
+        return kind == "reported"
 
     def mcp_tools(self, server: str) -> str:
         """How the model of this engine sees the tools of an MCP server, for the notes Harness adds to a turn's

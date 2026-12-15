@@ -72,3 +72,16 @@ def test_a_codex_catalogue_whose_data_is_not_a_list_is_no_list(mx, monkeypatch):
     monkeypatch.setattr(codex, "_prices_failed", {"at": 0.0})
     assert codex.prices() == {}
     assert codex._prices_failed["at"] > 0                      # noqa: SLF001 - not asked again on every event
+
+
+def test_a_budget_is_refused_on_a_model_without_a_list_price(mx, monkeypatch):
+    """An engine that estimates its cost from the list prices counted 0 dollars for a model the catalogue does not
+    have, so an agent's budget never stopped it: the budget is refused for that model, as on Codex."""
+    from maxxing import engines
+    monkeypatch.setattr(pricelist, "URL", _catalogue(mx))
+    monkeypatch.setattr(pricelist, "_mem", {"at": 0.0, "models": None, "failed": 0.0})
+    for eid in ("qwen", "grok", "vibe", "copilot", "deepseek-harness"):
+        why = engines.unsupported(eid, agent=True, budget=True, model="openrouter/x/unpriced")
+        assert "cannot put a price" in why, eid
+        assert engines.unsupported(eid, agent=True, budget=True, model="openrouter/openai/gpt-6.2-sol") == "", eid
+    assert "cannot put a price" in engines.unsupported("antigravity", agent=True, budget=True, model="gemini/x-9")
