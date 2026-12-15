@@ -65,7 +65,7 @@ def test_a_cancelled_install_creates_nothing_on_windows():
     """Answering no to "Continue the installation?" exited 0: install.ps1 then wrote its file and the start-up task."""
     sh_main = INSTALL.read_text().split("\nmain() {", 1)[1]
     assert 'Stopped - nothing was changed."; exit 3' in sh_main
-    before_task = PS1.split("wsl-install.json")[0]
+    before_task = PS1.split("Save-InstallInfo $CreatedByUs")[0]
     assert "if ($LASTEXITCODE -eq 3) {" in before_task and "exit 0" in before_task.split("$LASTEXITCODE -eq 3")[1]
 
 
@@ -95,3 +95,9 @@ def test_the_last_screen_shows_the_port_the_installer_chose(tmp_path):
     f.write_text('{\n  "workspace": "/root/maxxing",\n  "bind": "127.0.0.1",\n  "port": 8790,\n  "x": {"port": 1}\n}\n')
     out = subprocess.run(["grep", "-oE", pattern, str(f)], capture_output=True, text=True).stdout
     assert out.strip() == '"port": 8790' and re.search(r'(\d+)', out).group(1) == "8790"
+
+
+def test_a_distribution_we_made_is_remembered_before_anything_can_fail():
+    made = PS1.split('Ok "$Distro installed"', 1)[0]
+    assert made.rstrip().endswith("Save-InstallInfo $true")
+    assert PS1.index("Save-InstallInfo $true") < PS1.index("the installer stopped")

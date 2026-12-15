@@ -54,6 +54,21 @@ function As-Root($command) {
     return $LASTEXITCODE
 }
 
+# what uninstall.ps1 needs to know: the distribution, and whether this script created it (a distribution that was already
+# here is never offered for removal). Written as soon as the distribution is made: a run that fails after it, then a
+# second run that finds it there, must still remember it is ours
+function Save-InstallInfo($made) {
+    try {
+        $dir = Join-Path $env:LOCALAPPDATA "HarnessMaxxing"
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $file = Join-Path $dir "wsl-install.json"
+        if ((Test-Path $file) -and -not $made) {
+            try { $prev = Get-Content $file -Raw | ConvertFrom-Json; if ($prev.distro -eq $Distro -and $prev.created) { $made = $true } } catch { }
+        }
+        (@{ distro = $Distro; created = $made } | ConvertTo-Json) | Set-Content -Path $file -Encoding UTF8
+    } catch { }
+}
+
 Write-Host ""
 Write-Host "  Harness Maxxing - installation on Windows (WSL 2)" -ForegroundColor Cyan
 Write-Host ""
@@ -92,6 +107,7 @@ if (-not (Distro-Exists)) {
         if (Get-Command $launcher -ErrorAction SilentlyContinue) { & $launcher install --root }
     }
     if (-not (Distro-Exists)) { Stop-Install "$Distro is downloaded but not registered: start it once from the Start menu, then run this command again." }
+    Save-InstallInfo $true
     Ok "$Distro installed"
 } else {
     Ok "$Distro is already here: Harness Maxxing is installed into it"
@@ -138,18 +154,7 @@ if ($LASTEXITCODE -ne 0) {
     Stop-Install "the installer stopped (see above). Fix it, then run this command again: every step keeps what is already done."
 }
 
-# what uninstall.ps1 needs to know: the distribution, and whether this script created it (a distribution that was already
-# here is never offered for removal)
-try {
-    $dir = Join-Path $env:LOCALAPPDATA "HarnessMaxxing"
-    New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    $file = Join-Path $dir "wsl-install.json"
-    $made = $CreatedByUs
-    if ((Test-Path $file) -and -not $CreatedByUs) {
-        try { $prev = Get-Content $file -Raw | ConvertFrom-Json; if ($prev.distro -eq $Distro -and $prev.created) { $made = $true } } catch { }
-    }
-    (@{ distro = $Distro; created = $made } | ConvertTo-Json) | Set-Content -Path $file -Encoding UTF8
-} catch { }
+Save-InstallInfo $CreatedByUs
 
 # ---- 5. start with Windows, keep running ------------------------------------------------------
 if ($env:HM_KEEPALIVE -ne "0") {
