@@ -240,6 +240,18 @@ def test_logs_small_output_unchanged(kuma_app):
     assert kuma_app.get("/api/infra/apps/kuma/logs").json()["logs"] == "web-1 | listening\n"
 
 
+def test_app_page_never_overwrites_or_deletes_an_extension_of_the_owner(fake_docker, fake_caddy):
+    docker.app_add("kuma", GOOD, host="kuma.example.com")
+    ext = extensions.root() / "app-kuma"
+    ext.mkdir(parents=True)
+    (ext / "manifest.json").write_text('{"id": "app-kuma", "name": "mine", "type": "page"}')
+    (ext / "page.js").write_text("// my own page\n")
+    with pytest.raises(ActionError) as e:
+        docker.page_create("kuma")
+    assert e.value.code == "page_exists" and (ext / "page.js").read_text() == "// my own page\n"
+    docker.page_remove("kuma")
+    assert (ext / "page.js").read_text() == "// my own page\n"
+
 
 def test_an_app_secret_never_replaces_the_key_of_another_app(fake_docker, fake_caddy):
     docker.app_add("my-app", GOOD, secrets_=["PASSWORD"])
@@ -248,7 +260,6 @@ def test_an_app_secret_never_replaces_the_key_of_another_app(fake_docker, fake_c
         docker.app_add("my", GOOD.replace("3001:3001", "3002:3002"), secrets_=["APP_PASSWORD"])
     assert e.value.code == "secret_exists"
     assert vault.get("APP_MY_APP_PASSWORD") == first and not (docker.apps_dir() / "my").exists()
-
 
 
 def test_a_late_purge_leaves_a_new_site_of_the_same_name(fake_docker, fake_caddy):

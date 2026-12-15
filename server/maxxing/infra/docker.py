@@ -632,6 +632,15 @@ export function mount(el, ctx) {
 """
 
 
+def _page_is_ours(d: Path) -> bool:
+    """The folder holds the page written by page_create (its page.js starts with our header line)."""
+    try:
+        with open(d / "page.js", encoding="utf-8", errors="replace") as f:
+            return f.readline().startswith(PAGE_JS.split("%", 1)[0])
+    except OSError:
+        return False
+
+
 def page_create(name: str) -> dict:
     """A page of Harness (extension app-<name>) showing the app in an iframe, and the app's site told that Harness
     may show it (frame-ancestors: only the Harness address)."""
@@ -639,6 +648,10 @@ def page_create(name: str) -> dict:
     meta = _need(name)
     if not meta.get("url"):
         raise ActionError("the app has no address: add it with --host first", "no_url")
+    d = _ext_dir(name)
+    if d.exists() and not _page_is_ours(d):
+        raise ActionError(f"an extension {d.name} already exists and was not made by `maxxing infra app page`",
+                          "page_exists")
     hh = _harness_host()
     notes = []
     if hh:
@@ -646,7 +659,6 @@ def page_create(name: str) -> dict:
         if _site(meta["url"]) != _site(f"https://{hh}"):
             notes.append("the app and Harness are not on the same domain: a sign-in inside the page may be refused "
                          "by the browser (use the Open in a tab button)")
-    d = _ext_dir(name)
     d.mkdir(parents=True, exist_ok=True)
     (d / "manifest.json").write_text(json.dumps({"id": d.name, "name": name, "type": "page", "icon": "app-window",
                                                  "version": "1.0.0", "api": 1}, indent=2))
@@ -660,7 +672,8 @@ def page_create(name: str) -> dict:
 def page_remove(name: str) -> dict:
     from . import caddy
     meta = _need(name)
-    shutil.rmtree(_ext_dir(name), ignore_errors=True)
+    if _page_is_ours(_ext_dir(name)):                   # an extension app-<name> of the owner's own stays
+        shutil.rmtree(_ext_dir(name), ignore_errors=True)
     if meta.get("url"):
         try:
             caddy.set_frame_parent(name, None)
