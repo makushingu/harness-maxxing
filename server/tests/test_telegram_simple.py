@@ -412,3 +412,32 @@ async def test_stop_replying_to_a_deleted_session_never_stops_the_last_one(api, 
     tg.message("/stop", **_reply_to(ans, answer_mid))
     await wait_for(lambda: any("no longer exists" in (p.get("text") or "") for p in tg.sent()), what="gone")
     assert svc.stopped == [] and svc.sessions[new]["state"] == "running"
+
+
+async def test_continue_goes_to_the_session_the_button_named(api, tg, svc):
+    """"↩ Continue <A>" offered, then a reply continues session B (now the last one): the tap still sends the waiting
+    message to A, the session it named."""
+    await _link_simple(api, tg)
+    b_sid, _ = await _start(tg, svc, "Thing B")
+    svc.finish(b_sid, "answer B")
+    await wait_for(lambda: any(p.get("text") == "answer B" for p in tg.sent()), what="answer B")
+    ans_b = _bot("answer B", tg)
+    b_mid = max(int(k.split(":")[1]) for k, v in gateway._msgs_all().items() if v.get("sid") == b_sid)
+    tg.message("Thing A")
+    await wait_for(lambda: sum("Where should" in (p.get("text") or "") for p in tg.sent()) == 2, what="where? 2")
+    tg.callback(f"w:0:{gateway._path_hash(TOPIC)}")
+    await wait_for(lambda: any(m["text"] == "Thing A" for m in svc.sent), what="sent A")
+    a_sid = next(m["sid"] for m in svc.sent if m["text"] == "Thing A")
+    svc.finish(a_sid, "answer A")
+    await wait_for(lambda: any(p.get("text") == "answer A" for p in tg.sent()), what="answer A")
+    n = len(tg.sent())
+    tg.message("for A")                                 # not a reply: "where?" with "↩ Continue Thing A"
+    await wait_for(lambda: any("Where should" in (p.get("text") or "") for p in tg.sent()[n:]), what="where? 3")
+    where = next(p for p in tg.sent()[n:] if "Where should" in (p.get("text") or ""))
+    first = where["reply_markup"]["inline_keyboard"][0][0]
+    assert "Continue" in first["text"]
+    tg.message("for B", **_reply_to(ans_b, b_mid))       # B is now the last session written to
+    await wait_for(lambda: any(m["text"] == "for B" for m in svc.sent), what="sent B")
+    tg.callback(first["callback_data"])
+    await wait_for(lambda: any(m["text"] == "for A" for m in svc.sent), what="continued")
+    assert next(m["sid"] for m in svc.sent if m["text"] == "for A") == a_sid

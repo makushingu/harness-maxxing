@@ -1807,6 +1807,8 @@ class Gateway:
         if last:
             title = " ".join((last.get("title") or _w("untitled")).split())[:40]
             rows.insert(0, [(_w("where_last", title=title), f"w:{key}:s")])
+            if key in self._new:
+                self._new[key]["last"] = last["id"]     # the session the button names (the last one may change)
         if not more and len(order) > len(shown):
             rows.append([(_w("more"), f"w:{key}:+")])
         return rows
@@ -2743,8 +2745,9 @@ class Gateway:
         if h == "+":
             await self._edit_markup(msg, keyboard(await self._where_rows(key, more=True)))
             return ""
-        if h == "s":                                       # "↩ Continue" the last session
-            last = await self._recent_session()
+        if h == "s":                                       # "↩ Continue" the session the button named
+            named = self._new[key].get("last")
+            last = await self._open_session(named) if named else await self._recent_session()
             if last is None:
                 return _w("cb_session_gone")
             self.spawn(self._start_new(key, last.get("path") or ROOT, sid=last["id"]), "new-session")
