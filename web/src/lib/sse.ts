@@ -165,11 +165,12 @@ export function useGlobalBus(enabled: boolean): SSEStatus {
     },
     {
       enabled,
-      // We may have missed invalidations while disconnected: refresh what the bus covers (mounted queries only).
-      // A blip shorter than RECONNECT_REFRESH_MS (proxy idle timeout, server reload) is not worth a refetch storm.
+      // We may have missed invalidations while disconnected (the bus replays nothing): refresh what the bus covers
+      // (mounted queries only). A blip shorter than RECONNECT_REFRESH_MS (proxy idle timeout, server reload) is not
+      // worth a refetch storm: only the data that never refreshes on its own (LIVE_KEYS) and the group conversations.
       onReconnect: (downMs) => {
         checkForUpdate() // the server restarted, maybe updated: the new build then loads by itself
-        if (downMs >= RECONNECT_REFRESH_MS) invalidate([...Object.values(BUS_KEYS).flat(), ...BUS_TURN_KEYS])
+        invalidate([...(downMs >= RECONNECT_REFRESH_MS ? [...Object.values(BUS_KEYS).flat(), ...BUS_TURN_KEYS] : LIVE_KEYS), ['agent-groups', 'messages']])
       },
     },
   )
