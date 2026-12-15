@@ -5250,6 +5250,8 @@ export const fr: Record<keyof typeof en, string> = {
   'pr.close': "Fermer la pull request",
   'pr.closeConfirm': "Fermer #{n} sans fusionner ?",
   'pr.commented': "Commentaire envoyé",
+  'pr.draftsMoved': "La pull request a bougé depuis ces commentaires de ligne : leurs lignes ont pu changer. Les envoyer quand même ?",
+  'pr.sendAnyway': "Envoyer quand même",
   'pr.approved': "Approuvée",
   'pr.changesAsked': "Changements demandés",
   'pr.merged': "Fusionnée",

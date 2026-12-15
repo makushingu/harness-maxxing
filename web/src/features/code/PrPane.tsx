@@ -30,14 +30,17 @@ import { GatePanel } from './Gate'
 type Props = { path: string; index: number; count: number; fullscreen: boolean; canFull: boolean; onFull: () => void; swipe: React.HTMLAttributes<HTMLDivElement> }
 
 
-// Line comments written in the Files tab wait here (per pull request) until the review is sent.
-const useDrafts = create<{ by: Record<string, DraftComment[]>; add: (k: string, c: DraftComment) => void; drop: (k: string, i: number) => void; clear: (k: string) => void }>((set) => ({
+// Line comments written in the Files tab wait here (per pull request) until the review is sent. `sha`: the head
+// commit they were written on (the pull request may move before the review is sent).
+type Draft = DraftComment & { sha?: string }
+const useDrafts = create<{ by: Record<string, Draft[]>; add: (k: string, c: Draft) => void; drop: (k: string, i: number) => void; sent: (k: string, gone: Draft[]) => void }>((set) => ({
   by: {},
   add: (k, c) => set((s) => ({ by: { ...s.by, [k]: [...(s.by[k] ?? []), c] } })),
   drop: (k, i) => set((s) => ({ by: { ...s.by, [k]: (s.by[k] ?? []).filter((_, j) => j !== i) } })),
-  clear: (k) => set((s) => ({ by: { ...s.by, [k]: [] } })),
+  // only the comments the review took: one added while it was being sent stays
+  sent: (k, gone) => set((s) => ({ by: { ...s.by, [k]: (s.by[k] ?? []).filter((d) => !gone.includes(d)) } })),
 }))
-const NO_DRAFTS: DraftComment[] = []
+const NO_DRAFTS: Draft[] = []
 
 // Text written on GitHub (by anyone): pictures wait for a click, and code blocks stay code - no ```pr-review, ```git or
 // ```infra block turns into a live card here.
@@ -399,7 +402,7 @@ function PrFileBody({ pr, file }: { pr: Pull; file: PrFile }) {
     const { last } = selected(rows, sel)
     const line = last?.n ?? last?.o
     if (line == null) return
-    useDrafts.getState().add(key, { path: file.path, line, side: last?.n != null ? 'RIGHT' : 'LEFT', body: text.trim() })
+    useDrafts.getState().add(key, { path: file.path, line, side: last?.n != null ? 'RIGHT' : 'LEFT', body: text.trim(), sha: pr.head_sha })
     setText('')
     setSel(null)
   }
@@ -505,14 +508,19 @@ function ActionBar({ pr }: { pr: Pull }) {
     }
   }
   const review = async (event: ReviewEvent) => {
+    const body = text.trim()
+    const keep = (cur: string) => (cur.trim() === body ? '' : cur) // a text typed while it was sent stays
     if (event === 'COMMENT' && !drafts.length) {
-      if (await run('comment', () => prApi.comment(pr.full, pr.number, text.trim()), t('pr.commented'))) setText('')
+      if (await run('comment', () => prApi.comment(pr.full, pr.number, body), t('pr.commented'))) setText(keep)
       return
     }
-    const ok = await run(event, () => prApi.review(pr.full, pr.number, event, text.trim(), drafts, pr.head_sha), event === 'APPROVE' ? t('pr.approved') : event === 'REQUEST_CHANGES' ? t('pr.changesAsked') : t('pr.commented'))
+    // comments written on an older commit: their lines may not be the same any more
+    if (drafts.some((d) => d.sha && d.sha !== pr.head_sha) && !(await confirm({ title: t('pr.draftsMoved'), confirmText: t('pr.sendAnyway') }))) return
+    const sent = drafts
+    const ok = await run(event, () => prApi.review(pr.full, pr.number, event, body, sent.map(({ sha: _, ...d }) => d), pr.head_sha), event === 'APPROVE' ? t('pr.approved') : event === 'REQUEST_CHANGES' ? t('pr.changesAsked') : t('pr.commented'))
     if (ok) {
-      setText('')
-      useDrafts.getState().clear(key)
+      setText(keep)
+      useDrafts.getState().sent(key, sent)
     }
   }
   const failed = checksState(pr.checks) === 'failed'

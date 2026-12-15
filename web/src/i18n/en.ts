@@ -5280,6 +5280,8 @@ export const en = {
   'pr.close': "Close the pull request",
   'pr.closeConfirm': "Close #{n} without merging?",
   'pr.commented': "Comment sent",
+  'pr.draftsMoved': "The pull request moved since these line comments were written: their lines may have changed. Send them anyway?",
+  'pr.sendAnyway': "Send anyway",
   'pr.approved': "Approved",
   'pr.changesAsked': "Changes requested",
   'pr.merged': "Merged",

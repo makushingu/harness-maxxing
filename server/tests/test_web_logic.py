@@ -2262,3 +2262,15 @@ def test_more_than_20_undos_are_sent_in_batches(tmp_path):
 
 def test_a_line_comment_being_written_does_not_follow_the_next_file():
     assert "<PrFileBody key={file.path} " in _src("features", "code", "PrPane.tsx")
+
+
+def test_review_drafts_written_on_an_older_commit_ask_first():
+    src = _src("features", "code", "PrPane.tsx")
+    assert "body: text.trim(), sha: pr.head_sha })" in src
+    review = _fn(src, "const review = async", "const failed = ")
+    assert review.index("d.sha && d.sha !== pr.head_sha") < review.index("prApi.review(")
+
+
+def test_a_sent_review_keeps_the_comments_added_meanwhile():
+    review = _fn(_src("features", "code", "PrPane.tsx"), "const review = async", "const failed = ")
+    assert "useDrafts.getState().sent(key, sent)" in review and ".clear(key)" not in review and "setText(keep)" in review
