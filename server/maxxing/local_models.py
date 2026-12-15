@@ -24,6 +24,7 @@ import logging
 import os
 import platform
 import secrets as _rand
+import re
 import shutil
 import threading
 import time
@@ -126,8 +127,8 @@ def _load() -> dict:
     data["keys"] = [k for k in keys if isinstance(k, dict) and isinstance(k.get("id"), str)] \
         if isinstance(keys, list) else []
     for k in data["keys"]:
-        if not isinstance(k.get("hash"), str):
-            k["hash"] = ""
+        if not isinstance(k.get("hash"), str) or not re.fullmatch(r"[0-9a-f]{64}", k["hash"]):
+            k["hash"] = ""                   # a hash typed by hand (non-ASCII...) never makes a check fail
     return data
 
 

@@ -616,7 +616,7 @@ def test_a_damaged_keys_file_is_kept_before_it_is_written_again(on):
 
 
 @pytest.mark.parametrize("keys", [None, "x", [{"name": "no id"}, 3, None], [{"id": "d1", "default": True}],
-                                  [{"id": "d1", "default": True, "hash": 7}]])
+                                  [{"id": "d1", "default": True, "hash": 7}], [{"id": "d1", "default": True, "hash": "é" * 64}]])
 def test_an_odd_keys_entry_never_breaks_the_page_or_the_gateway(on, keys):
     path = config.STATE / "local_models.json"
     path.write_text(json.dumps({"keys": keys}))
