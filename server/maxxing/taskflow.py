@@ -556,7 +556,6 @@ def split_start(tid: str) -> dict:
 
 def split_settle() -> None:
     from .api import tasks as board
-    from .sessions import store
     try:
         tasks = board.load(copy_=False)["tasks"]
     except board.CorruptFile:
@@ -565,26 +564,36 @@ def split_settle() -> None:
         sp = t.get("split")
         if not isinstance(sp, dict) or sp.get("state") != "running":
             continue
-        if not sp.get("session") and time.time() - float(sp.get("at") or 0) < 180:
-            continue                                 # split_start is creating its session
-        meta = store.read(str(sp.get("session") or ""))
-        if meta and store.runner_alive(meta["id"], meta) and meta.get("state") == "running":
-            continue
-        if meta and not meta.get("turns") and not meta.get("error") and time.time() - float(sp.get("at") or 0) < 180:
-            continue                                 # its first turn has not started yet
-        from .gate import _last_answer
-        items = split_items(_last_answer(meta["id"]) or "") if meta else None
-        done = ({**sp, "state": "ready", "items": items} if items else
-                {**sp, "state": "failed", "why": "the session ended without a ```tasks block" if meta
-                 else "the session was deleted"})
+        try:
+            _settle_split(t["id"], sp)
+        except Exception:                            # noqa: BLE001 - one damaged split never blocks the others
+            log.exception("split of task %s not read", t.get("id"))
 
-        def change(tasks: list[dict], tid=t["id"], sp=sp, done=done) -> bool:
-            x = next((x for x in tasks if x["id"] == tid), None)
-            if x is None or x.get("split") != sp:    # dropped or started again while the answer was read
-                return False
-            x["split"] = done
-            return True
-        _edit(change)
+
+def _settle_split(tid: str, sp: dict) -> None:
+    from .api import tasks as board
+    from .sessions import store
+    at = board._num(sp.get("at"), 0)                 # a hand-edited date ("yesterday"): long past
+    if not sp.get("session") and time.time() - at < 180:
+        return                                       # split_start is creating its session
+    meta = store.read(str(sp.get("session") or ""))
+    if meta and store.runner_alive(meta["id"], meta) and meta.get("state") == "running":
+        return
+    if meta and not meta.get("turns") and not meta.get("error") and time.time() - at < 180:
+        return                                       # its first turn has not started yet
+    from .gate import _last_answer
+    items = split_items(_last_answer(meta["id"]) or "") if meta else None
+    done = ({**sp, "state": "ready", "items": items} if items else
+            {**sp, "state": "failed", "why": "the session ended without a ```tasks block" if meta
+             else "the session was deleted"})
+
+    def change(tasks: list[dict]) -> bool:
+        x = next((x for x in tasks if x["id"] == tid), None)
+        if x is None or x.get("split") != sp:        # dropped or started again while the answer was read
+            return False
+        x["split"] = done
+        return True
+    _edit(change)
 
 
 def split_accept(tid: str) -> list[dict]:

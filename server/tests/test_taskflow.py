@@ -689,3 +689,20 @@ def test_splitting_a_task_whose_topic_is_gone_is_a_400_not_a_500(client):
     r = client.post("/api/tasks/t1/split")
     assert r.status_code == 400 and "bad_path" in r.text, r.text
     assert not _task(client, "t1").get("split")
+
+
+def test_a_damaged_split_date_does_not_block_the_other_splits(mx, monkeypatch):
+    from maxxing import gate
+    from maxxing.api import tasks as board
+    monkeypatch.setattr(taskflow, "_split_sids", {})
+    data = board.load()
+    for tid, sp in (("a", {"state": "running", "session": None, "at": "yesterday"}),
+                    ("b", {"state": "running", "session": "sb", "at": 1})):
+        data["tasks"].append(board._norm_task({"id": tid, "title": tid, "status": "todo", "created": 1, "updated": 1,
+                                               "split": sp}))
+    board.save(data)
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid, "turns": [1], "state": "idle"} if sid == "sb" else None)
+    monkeypatch.setattr(store, "runner_alive", lambda *a: False)
+    monkeypatch.setattr(gate, "_last_answer", lambda sid: '```tasks\n{"tasks": [{"title": "A"}]}\n```')
+    taskflow.split_settle()
+    assert {t["id"]: t["split"]["state"] for t in board.load()["tasks"]} == {"a": "failed", "b": "ready"}
