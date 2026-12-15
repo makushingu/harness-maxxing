@@ -1906,7 +1906,7 @@ def post(path: str, kind: str, text: str, *, cap: int = TEXT_MAX, **extra: Any) 
             fh.write(_utf8(json.dumps(msg, ensure_ascii=False)) + "\n")   # a lone surrogate must not lose the result
         size = f.stat().st_size
         if size > max(THREAD_KEEP * 2 * 1024, _trimmed.get(str(f), 0) + THREAD_KEEP * 1024):
-            lines = _kept_lines(f.read_text(errors="replace").splitlines())
+            lines = _kept_lines([ln for ln in f.read_text(errors="replace").split("\n") if ln])
             tmp = f.with_suffix(".tmp")
             tmp.write_text("\n".join(lines) + "\n")
             tmp.replace(f)
@@ -1962,7 +1962,7 @@ def _thread_all(path: str) -> list[dict]:
         hit = _threads.get(str(f))
         if hit and hit[0] == sig:
             return hit[1]
-        lines = f.read_text(errors="replace").splitlines()
+        lines = f.read_text(errors="replace").split("\n")   # not splitlines: U+2028 stays inside a message
     except OSError:
         return []
     out = [m for _, m in _parsed(lines)]
@@ -2914,7 +2914,7 @@ def _set_msg(path: str, mid: str, **fields: Any) -> None:
     f = _state_file(path, "jsonl")
     with _lock:
         try:
-            lines = f.read_text(errors="replace").splitlines()
+            lines = [ln for ln in f.read_text(errors="replace").split("\n") if ln]   # only \n ends a line
         except OSError:
             return
         for i in range(len(lines) - 1, -1, -1):

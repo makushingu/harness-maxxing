@@ -602,7 +602,7 @@ def call_dir(hid: str, cid: str) -> Path:
 
 def _records(hid: str) -> list[dict]:
     try:
-        lines = _calls_file(hid).read_text(encoding="utf-8").splitlines()
+        lines = _calls_file(hid).read_text(encoding="utf-8").split("\n")   # only \n ends a record (U+2028 may be inside)
     except OSError:
         return []
     out = []

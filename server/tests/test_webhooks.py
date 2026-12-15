@@ -494,3 +494,18 @@ def test_a_worker_that_cannot_start_gives_its_slot_back(mx, monkeypatch):
     with pytest.raises(RuntimeError):
         webhooks.receive(_tok(h), "POST", {"content-type": "application/json"}, {}, b'{"a":1}')
     assert d.running.get(h["id"], 0) == 0 and not d.done
+
+
+def test_a_record_holding_a_line_separator_is_not_lost(mx):
+    """JSON lines are written with ensure_ascii=False: U+2028 / U+2029 stay raw inside a line, and only \\n ends one
+    (str.splitlines() cut the record in two and both halves were dropped)."""
+    from maxxing import agents, crons
+    h = webhooks.create({"name": "s", "trigger": {"kind": "in", "unsigned": True}, "action": {"kind": "store"}})
+    webhooks._add_record(h["id"], {"id": "c1", "at": 1, "summary": "a\u2028b"})
+    assert [r["summary"] for r in webhooks._records(h["id"])] == ["a\u2028b"]
+    path = "projects/acme/topics/blog/agents/writer"
+    agents.post(path, "note", "one\u2029two")
+    assert [m["text"] for m in agents.thread(path)] == ["one\u2029two"]
+    crons.deleted_path().write_text(json.dumps({"at": 1, "job": {"id": "c_1", "name": "x\u2028y"}},
+                                               ensure_ascii=False) + "\n", encoding="utf-8")
+    assert [d["job"]["name"] for d in crons.deleted_jobs()] == ["x\u2028y"]

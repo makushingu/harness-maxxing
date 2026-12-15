@@ -621,7 +621,7 @@ def feed_action(value: str, action: str, by: str, ev: dict) -> None:
 def deleted_jobs() -> list[dict]:
     """The archived jobs, most recent first ({at, reason, job})."""
     try:
-        lines = deleted_path().read_text(encoding="utf-8").splitlines()
+        lines = deleted_path().read_text(encoding="utf-8").split("\n")   # only \n ends a line (not U+2028)
     except OSError:
         return []
     out = []
