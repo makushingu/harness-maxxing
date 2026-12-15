@@ -60,6 +60,7 @@ import { AnswerContext, AnswerText, Markdown } from './answer'
 import { ReviewCard } from './review'
 import { FoldedAnswer, PageFallback, RunLink, SideSheet, When, useBack, useBoxInput, useFold, useLatest, useMarkSeen } from './chat'
 import { useSessionLog } from '@/pages/sessions/log'
+import { startUpload } from '@/pages/sessions/uploads'
 
 /** The memory is the agent's own writing: no picture of this site loads without a click (Markdown localImage). */
 const clickToLoad = () => null
@@ -1073,6 +1074,8 @@ function Composer({ agent: a, replyTo, onCancelReply, onSend, ref }: { agent: Ag
   const onVoiceMessage = (file: File) => {
     if (busy) return void files.add([file])
     const reply = replyTo?.id
+    // not sent: back attached, or in the draft when the page was left meanwhile (shown when it comes back)
+    const keepVoice = () => (alive.current ? files.add([file]) : startUpload(key, a.path, file, Math.random().toString(36).slice(2)))
     onSend?.()
     setVoiceUp(true)
     uploadAttachment(a.path, file)
@@ -1080,12 +1083,12 @@ function Composer({ agent: a, replyTo, onCancelReply, onSend, ref }: { agent: Ag
       .then(
         (r) => {
           if (!r.started) {
-            if (alive.current) files.add([file])
+            keepVoice()
             toast.error(t('agents.run.notStarted'), reasonText(t, r.reason))
           } else if (alive.current && reply) onCancelReply()
         },
         (e) => {
-          if (alive.current) files.add([file])
+          keepVoice()
           toast.error(errorMessage(e))
         },
       )

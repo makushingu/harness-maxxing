@@ -501,7 +501,10 @@ export const Composer = React.forwardRef<ComposerHandle, {
     chain.current = chain.current.then(async () => {
       const ok = await sendVoice(file).catch(() => false)
       if (--inflight.current === 0 && mounted.current) setSending(false)
-      if (!ok && mounted.current) addFiles([file])
+      if (ok) return
+      // the box went away meanwhile (another session): the recording goes to its draft, shown when it comes back
+      if (mounted.current) addFiles([file])
+      else startUpload(draftKey, topicPath, file, Math.random().toString(36).slice(2))
     })
   }
 
