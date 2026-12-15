@@ -316,7 +316,7 @@ def _clean_action(a: Any, trigger: dict) -> dict:
             raise _bad("invalid", "action.body: raw, json or a template (10000 characters at most)")
         if body == "raw" and trigger["kind"] != "in":
             body = "json"
-        return {"kind": "call", "url": url, "method": _choice((a.get("method") or "POST").upper(), CALL_METHODS, "POST", "action.method"),
+        return {"kind": "call", "url": url, "method": _choice((_text(a.get("method"), 50, "action.method") or "POST").upper(), CALL_METHODS, "POST", "action.method"),
                 "headers": _clean_headers(a.get("headers")), "body": body, "sign": bool(a.get("sign")),
                 "retries": _int(a.get("retries"), 0, MAX_RETRIES, 2, "action.retries"),
                 "timeout_s": _int(a.get("timeout_s"), 1, 60, CALL_TIMEOUT, "action.timeout_s")}

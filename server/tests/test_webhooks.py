@@ -535,3 +535,10 @@ def test_a_shell_action_whose_folder_is_gone_fails_instead_of_running_elsewhere(
     r = _done(h["id"], client.post(f"/api/hooks/{_tok(h)}", json={}).json()["call"])
     assert r["status"] == "failed" and "folder not found" in (r.get("error") or ""), r
     assert not out.exists()
+
+
+def test_a_method_that_is_not_text_is_a_client_error(client):
+    """`"method": 1` answered 500 (int has no .upper()): now a 400 that names the field."""
+    r = client.post("/api/webhooks", json={"name": "m", "trigger": {"kind": "in", "unsigned": True},
+                                           "action": {"kind": "call", "url": "https://example.com/x", "method": 1}})
+    assert r.status_code == 400 and "action.method" in r.text, r.text
