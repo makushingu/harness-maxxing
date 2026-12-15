@@ -31,6 +31,12 @@ export default function TeamPage() {
   const compact = useCompact()
   const chatId = params.get('chat') || team?.chats[0]?.id || null
   const open = (id: string | null) => setParams(id ? { chat: id } : {}, { replace: true })
+  // The newest chat, picked once: written in the URL, it stays open when a message makes another chat the newest
+  // (the box, its files and an edit in progress would go with it, and that chat would be marked read by itself).
+  const picked = !params.get('chat') && chatId
+  React.useEffect(() => {
+    if (picked) open(picked)
+  }, [picked]) // eslint-disable-line react-hooks/exhaustive-deps -- open: a new function each render
   // A chat that is not in the loaded list (left, deleted, an old link): the page keeps its header, title and menu
   const known = !chatId || !team || team.chats.some((c) => c.id === chatId)
   const unread = unreadOf(team)
