@@ -139,6 +139,16 @@ def test_an_adapting_session_that_cannot_start_is_said(fake, mx, monkeypatch):
     assert au.tick(fake["spawn"], now=1000.0 + au.ADAPT_RETRY_S + 86400) == "adapting"
 
 
+def test_an_adapting_session_whose_turn_failed_to_start_is_tried_again(fake, mx, monkeypatch):
+    """create_session swallows a spawn failure and returns the session in error: that is a failure too, and the
+    same target is tried again after the delay instead of never."""
+    monkeypatch.setattr(au, "start_assist", lambda rep: {"id": "s1", "state": "error", "error": "Could not start"})
+    fake["rep"] = {**fake["rep"], "customs": [{"id": "c1", "status": "conflict"}]}
+    assert au.tick(fake["spawn"], now=1000.0) == "failed"
+    monkeypatch.setattr(au, "start_assist", lambda rep: fake["assisted"].append(rep) or {"id": "s2"})
+    assert au.tick(fake["spawn"], now=1000.0 + au.ADAPT_RETRY_S + 86400) == "adapting"
+
+
 def test_somebody_arrives_before_the_adapting_session(fake, monkeypatch):
     fake["rep"] = {**fake["rep"], "customs": [{"id": "c1", "status": "conflict"}]}
     calls = iter([None, "a turn is running"])

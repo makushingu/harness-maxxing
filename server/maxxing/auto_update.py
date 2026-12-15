@@ -166,6 +166,8 @@ def _adapt(assist, now: float, d: dict, rep: dict, tried: dict) -> tuple[str, st
     config.write_json(state_file(), d, mode=0o600)
     try:
         s = assist(rep)
+        if (s or {}).get("state") == "error":        # created, but its turn could not start (create_session says so)
+            raise RuntimeError((s or {}).get("error") or "its turn could not start")
     except Exception as e:  # noqa: BLE001 - not started: said under the switch, tried again later (never a loop)
         log.warning("automatic update: the adapting session for %s could not start: %s", version, e)
         # never started: only the delay is kept, this same target is tried again after ADAPT_RETRY_S
