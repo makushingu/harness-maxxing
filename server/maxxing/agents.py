@@ -1838,6 +1838,10 @@ def remap(old_prefix: str, new_prefix: str) -> None:
     for f in d.iterdir():
         if f.name.startswith(old_k + "__"):
             f.rename(d / (new_k + f.name[len(old_k):]))
+    with _lock:                                  # a retry after the usage limit waits under the new path
+        for p in [p for p in _limit_waiting if p.startswith(old_prefix + "/")]:
+            _limit_waiting.discard(p)
+            _limit_waiting.add(new_prefix + p[len(old_prefix):])
     # what follows the moved agents: events waiting in the grouping delay (or busy), the "agent" triggers waiting for
     # them, their cron jobs (topic crons do not, yet), agent groups (members' paths, a project's room files), change
     # requests waiting for the owner

@@ -184,6 +184,17 @@ def test_agent_limit_retry_is_left_to_the_cron_and_follows_the_setting(client, t
     assert "limit_retry" not in agents._read_state(A)
 
 
+def test_agent_limit_retry_follows_a_renamed_topic(client, topic):
+    """The topic is renamed while the agent waits for the reset: its retry waits under the new path."""
+    _agent(client)
+    agents._plan_limit_retry(A, "s_x", False, LIMIT, "", {})
+    assert A in agents._limit_waiting
+    assert client.patch("/api/workspace/projects/acme/topics/blog", json={"name": "news"}).status_code == 200
+    moved = A.replace("/blog/", "/news/")
+    assert A not in agents._limit_waiting and moved in agents._limit_waiting
+    assert agents._read_state(moved).get("limit_retry")
+
+
 def test_agent_limit_retry_drops_a_damaged_entry(client, topic):
     _agent(client)
     st = agents._read_state(A)
