@@ -1,8 +1,9 @@
 /** What the composer keeps in localStorage (pages/sessions/store.ts): the draft under `mx-draft:<key>`, its quotes,
- *  attachments and sends in flight under `mx-draft:<key>:quotes|:atts|:out`, the last prefill under `mx-prefilled:<key>`.
+ *  attachments, sends in flight, quote notes and folded quotes under `mx-draft:<key>:quotes|:atts|:out|:qnotes|:qfold`,
+ *  the last prefill under `mx-prefilled:<key>`.
  *  Kept here, out of the sessions page, so signing out can clear it without loading that page. */
 const PREFIXES = ['mx-draft:', 'mx-prefilled:', 'mx-mail-']
-const PARTS = ['', ':quotes', ':atts', ':out']
+const PARTS = ['', ':quotes', ':atts', ':out', ':qnotes', ':qfold']
 
 /** Signing out: no unsent text or attachment path of any session, nor mail being written, stays in this browser. */
 export function forgetAllDrafts() {
