@@ -7,7 +7,7 @@ import { Button, Sensitive, Spinner, Tooltip, toast } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { useMentionTargets } from '@/lib/queries'
 import { errorMessage } from '@/lib/api'
-import { DRAFT_EVENT, FILES_EVENT, takeFiles, leftOutbox, loadAtts, loadDraft, loadQuoteNotes, loadQuotes, loadQuotesFolded, onSeed, outboxAdd, outboxDone, outboxMove, registerComposer, saveAtts, saveDraft, saveQuoteNotes, saveQuotes, saveQuotesFolded, takeSeed, useSessionsUI, type DraftAtt, type OutboxEntry, type Pending, type Seed } from './store'
+import { DRAFT_EVENT, FILES_EVENT, takeFiles, leftOutbox, loadAtts, loadDraft, loadQuoteNotes, loadQuotes, loadQuotesFolded, onSeed, outboxAdd, outboxDone, outboxMove, outboxRestored, registerComposer, saveAtts, saveDraft, saveQuoteNotes, saveQuotes, saveQuotesFolded, takeSeed, useSessionsUI, type DraftAtt, type OutboxEntry, type Pending, type Seed } from './store'
 import { busyEnd, busyStart } from '@/lib/busy'
 import { joinDraft, onAppendDraft } from '@/lib/drafts'
 import { cancelUpload, moveUploads, onUploads, startUpload, uploadsOf } from './uploads'
@@ -312,7 +312,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
       .then((lost) => {
         if (off || !lost) return // null: could not tell, they stay stored
         // already back in the draft (refused, then the page went away before its entry was removed)
-        const back = lost.filter((e) => !(e.body && live.current.text.includes(e.body)))
+        const back = lost.filter((e) => !e.restored)
         try {
           for (const e of [...back].reverse()) bringBack({ text: e.body, quotes: e.quotes, notes: e.notes, attachments: e.attachments })
         } finally {
@@ -458,6 +458,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
         // If the column was closed meanwhile, keep the text in its persisted draft.
         const restore = (cur: string) => [body, cur].filter(Boolean).join('\n\n')
         const back = (cur: string[]) => [...kept, ...cur.filter((q) => !kept.includes(q))]
+        for (const k of new Set([k0, live.current.draftKey])) outboxRestored(k, outId, !mounted.current)
         if (mounted.current) {
           setPrompt(restore)
           setPicked((cur) => [...keptPicked, ...cur])

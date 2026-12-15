@@ -695,7 +695,7 @@ export function saveAtts(k: string, atts: DraftAtt[]) {
  * back into the composer. */
 /** `tagged`: its id was sent with it (`client_id`), the server keeps it; older entries are checked on their text. */
 /** `page`: the page load that sent it (an open tab's sends are not left over, see `leftOutbox`). */
-export type OutboxEntry = { id: string; at: number; text: string; body: string; quotes: string[]; notes?: Record<string, string>; attachments: string[]; tagged?: boolean; page?: string }
+export type OutboxEntry = { id: string; at: number; text: string; body: string; quotes: string[]; notes?: Record<string, string>; attachments: string[]; tagged?: boolean; page?: string; /** refused, already back in the draft: not brought back again */ restored?: boolean }
 const outboxKey = (k: string) => `${draftKey(k)}:out`
 function readOutbox(k: string): OutboxEntry[] {
   try {
@@ -715,6 +715,7 @@ function readOutbox(k: string): OutboxEntry[] {
         attachments: strings(e.attachments),
         ...(e.tagged === true ? { tagged: true } : {}),
         ...(typeof e.page === 'string' ? { page: e.page } : {}),
+        ...(e.restored === true ? { restored: true } : {}),
       }))
   } catch {
     return []
@@ -751,6 +752,12 @@ if (typeof window !== 'undefined') {
 export function outboxDone(k: string, id: string) {
   if (leaving) return
   writeOutbox(k, readOutbox(k).filter((e) => e.id !== id))
+}
+/** The send was refused and its message is back in the draft (`stored`: in the stored draft already, else in the box,
+ *  stored with it unless the page goes away now): a load before the entry is removed does not bring it back twice. */
+export function outboxRestored(k: string, id: string, stored = false) {
+  if (leaving && !stored) return
+  writeOutbox(k, readOutbox(k).map((e) => (e.id === id ? { ...e, restored: true } : e)))
 }
 /** Moves the entries of draft `from` to draft `to` (a new column became a session). */
 export function outboxMove(from: string, to: string) {
