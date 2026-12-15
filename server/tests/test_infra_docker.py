@@ -268,3 +268,16 @@ def test_a_late_purge_leaves_a_new_site_of_the_same_name(fake_docker, fake_caddy
     caddy.add_site("demo", port=4000, host="demo.example.com")
     docker.app_remove("demo", purge=True)
     assert (fake_caddy / "sites" / "demo.caddy").exists()
+
+
+def test_app_remove_reports_a_site_that_could_not_be_removed(fake_docker, fake_caddy, monkeypatch):
+    docker.app_add("kuma", GOOD, host="kuma.example.com")
+
+    def broken(name):
+        raise caddy.CaddyError("caddy refused the new config")
+    monkeypatch.setattr(caddy, "remove_site", broken)
+    with pytest.raises(ActionError) as e:
+        docker.app_remove("kuma", purge=True)
+    assert e.value.code == "site_failed"
+    assert (docker.apps_dir() / "kuma").exists() and "app:local:kuma" in registry.resources()
+    assert docker._meta("kuma")["url"] == "https://kuma.example.com/"

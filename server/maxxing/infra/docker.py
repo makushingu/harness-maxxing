@@ -586,8 +586,9 @@ def app_remove(name: str, purge: bool = False) -> dict:
     if meta.get("url"):
         try:
             caddy.remove_site(name)
-        except caddy.CaddyError:
-            pass
+        except caddy.CaddyError as e:
+            if e.code != "not_found":                   # the address still points at the stopped app: keep it known
+                raise ActionError(f"the app is stopped but its address could not be removed: {e}", "site_failed") from e
         meta["url"] = None                              # a later --purge must not remove a new site of that name
         _save_meta(name, meta)
     registry.forget(f"app:local:{name}")
