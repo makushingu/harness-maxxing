@@ -671,6 +671,17 @@ def test_postmaster_and_abuse_stay_when_their_mailbox_goes(ms):
     assert not any(x.startswith("postmaster@example.com ") for x in _etc("aliases").splitlines())                       # no mailbox left: nowhere to send it
 
 
+def test_an_alias_through_postmaster_stays_when_its_mailbox_goes(ms):
+    mailserver.install("example.com")
+    store.add_mailbox("ann@example.com", "a-long-password")
+    store.add_mailbox("bob@example.com", "a-long-password")
+    store.set_alias("support@example.com", ["postmaster@example.com"])
+    store.remove_mailbox("ann@example.com")
+    aliases = {a["source"]: a["targets"] for a in store.list_aliases()}
+    assert aliases["postmaster@example.com"] == ["bob@example.com"]
+    assert aliases["support@example.com"] == ["postmaster@example.com"]                 # postmaster@ came back first
+
+
 def test_the_status_runs_no_program_and_no_schema_twice(ms, monkeypatch):
     mailserver.install("example.com")
     mailserver.add_domain("example.org")

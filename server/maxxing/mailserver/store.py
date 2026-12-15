@@ -428,7 +428,10 @@ def _drop_dangling(c: sqlite3.Connection, gone: str) -> None:
             left = [t for t in targets if not dangling(t)]
             if not left:
                 c.execute("DELETE FROM aliases WHERE source=?", (src,))
-                removed.add(src)
+                if src.partition("@")[0] in RESERVED:
+                    _reserved(c, src.rpartition("@")[2])  # back at once, to another mailbox: support@ -> postmaster@ stays
+                if not c.execute("SELECT 1 FROM aliases WHERE source=?", (src,)).fetchone():
+                    removed.add(src)
                 changed = True
             elif len(left) != len(targets):
                 c.execute("UPDATE aliases SET targets=? WHERE source=?", (",".join(left), src))
