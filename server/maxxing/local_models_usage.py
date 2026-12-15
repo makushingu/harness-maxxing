@@ -10,12 +10,13 @@ aloud: tts.py, wherever they are called from).
   counts one output token per chunk that carries text (what Ollama and llama.cpp send). `ms`: from the request to the
   last byte; `gen_ms` the same for the answers that had output tokens (the speed: out / gen_ms). `audio_s`: seconds heard (dictation) or spoken (voice). `chars`: characters read aloud.
 - Counted in memory, written at most every FLUSH_S seconds (a timer writes what the last call left), before every
-  read (summary()) and when the gateway shuts down.
+  read (summary()), when the gateway shuts down and when the process exits.
 - `via` comes from a context variable the gateway sets for the request (to_thread copies it): everything else is
   Harness.
 """
 from __future__ import annotations
 
+import atexit
 import contextvars
 import fcntl
 import json
@@ -132,6 +133,9 @@ def flush() -> None:
                     c = _pending.setdefault(day, {}).setdefault(k, dict.fromkeys(FIELDS, 0))
                     for f in FIELDS:
                         c[f] += add[f]
+
+
+atexit.register(flush)                       # a short-lived process (CLI, voice job) never waits for the timer
 
 
 def _merge(pending: dict) -> None:

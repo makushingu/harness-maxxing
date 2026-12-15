@@ -206,3 +206,15 @@ def test_an_absurd_token_count_does_not_break_the_usage_tab(engine):
     lmu._path().write_text(json.dumps(data))
     lmu.record("qwen3:4b", tokens_in=1e308, who="key:k1")
     assert engine.get("/api/local-models/usage").status_code == 200
+
+
+def test_a_short_lived_process_writes_its_count_when_it_exits(engine):
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    code = "from maxxing import local_models_usage as lmu; lmu.record('harness/whisper-small', audio_s=3.0, ms=10)"
+    p = subprocess.run([sys.executable, "-c", code], env=dict(os.environ), capture_output=True, text=True,
+                       cwd=Path(__file__).resolve().parents[1], timeout=60)
+    assert p.returncode == 0, p.stderr[-500:]
+    assert lmu.summary(1)["total"]["req"] == 1
