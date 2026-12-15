@@ -81,6 +81,8 @@ type request struct {
 	Data     string `json:"data"`
 	Truncate bool   `json:"truncate"`
 	Job      string `json:"job"`
+	Part     string `json:"part"` // file_write: written beside the file under this name, put in its place by Done
+	Done     bool   `json:"done"`
 
 	// blobs_have / bundle_build (bundle.go): files by SHA-256, rel -> SHA-256, the folder of the job to fill
 	Hashes []string          `json:"hashes"`

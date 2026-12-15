@@ -326,3 +326,31 @@ func TestDenyActsOnTheServerOfTheRunningApp(t *testing.T) {
 		t.Fatal("deny did not reach the server of the running app")
 	}
 }
+
+// A copy with a part never touches the file until its last chunk: cut in the middle, the old file stays whole.
+func TestFileWriteWithAPartReplacesTheFileOnlyAtTheEnd(t *testing.T) {
+	a := bundleAgent(t)
+	dest := filepath.Join(t.TempDir(), "notes.txt")
+	os.WriteFile(dest, []byte("old content"), 0o755)
+	put := func(off int64, data string, done bool) {
+		t.Helper()
+		_, err := a.serveFile(request{T: "file_write", Path: dest, Offset: off, Truncate: off == 0, Part: "p1", Done: done,
+			Data: base64.StdEncoding.EncodeToString([]byte(data))})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(0, "new ", false)
+	if b, _ := os.ReadFile(dest); string(b) != "old content" {
+		t.Fatalf("file changed before the end of the copy: %q", b)
+	}
+	put(4, "text", true)
+	b, _ := os.ReadFile(dest)
+	st, _ := os.Stat(dest)
+	if string(b) != "new text" || (runtime.GOOS != "windows" && st.Mode().Perm() != 0o755) {
+		t.Fatalf("after the copy: %q %v", b, st.Mode())
+	}
+	if left, _ := filepath.Glob(filepath.Join(filepath.Dir(dest), ".*.part")); len(left) != 0 {
+		t.Fatalf("part left: %v", left)
+	}
+}

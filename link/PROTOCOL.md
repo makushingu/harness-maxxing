@@ -169,7 +169,9 @@ answered on the connection it came on, only once the device is accepted (`refuse
 - `{"t":"file_info","id","path"}` -> `{exists, path, dir, size, mtime}`; `{"t":"file_read","id","path","offset","len"}`
   -> `{data (base64, at most 4 MB), size, mtime (ns), eof}` (a size or mtime that changes between chunks: the
   server drops the copy); `{"t":"file_write","id","path","offset","data","truncate"}` ->
-  `{size, path}` (folders created). Without `job`: `terminal`, any path (`~`, relative = home). With `"job":"<id>"`
+  `{size, path}` (folders created). With `"part":"<id>"` the chunks go to `.<name>.<id>.part` beside the
+  file, renamed over it by the chunk with `"done":true`: a copy cut in the middle leaves the file as it was (an
+  older app ignores `part` and writes the file itself). Without `job`: `terminal`, any path (`~`, relative = home). With `"job":"<id>"`
   (`compute` or `terminal`): a path inside that job's folder only (no `..`, absolute path, link out of it; writing a
   hidden file, `package.json`, `node_modules` or `remotion.config.*` there -> `bad_request`).
 - `{"t":"job","id","job","kind","args","version","timeout"}` (`compute`) -> `{code, out, err, ms}`. In the job's folder

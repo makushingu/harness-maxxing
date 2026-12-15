@@ -147,12 +147,24 @@ func (a *agent) serveFile(r request) (map[string]any, error) {
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return nil, fileErr(err)
 		}
+		// with a part, the chunks go to a file beside it, renamed over it by the last one: a copy cut in the middle
+		// leaves the file as it was
+		dest := p
+		if r.Part != "" {
+			if !jobIDRe.MatchString(r.Part) {
+				return nil, badRequest("part: letters, digits, - and _ only (at most 64)")
+			}
+			if real, err := filepath.EvalSymlinks(p); err == nil && r.Job == "" {
+				dest = real // a link is written through, as without a part
+			}
+			p = filepath.Join(filepath.Dir(dest), "."+filepath.Base(dest)+"."+r.Part+".part")
+		}
 		flags := os.O_CREATE | os.O_WRONLY
 		if r.Truncate {
 			flags |= os.O_TRUNC
 		}
 		if r.Offset == 0 && r.Truncate && r.Job == "" {
-			a.say(lAction, "Receive file "+shortText(p, shownText)+" from Harness")
+			a.say(lAction, "Receive file "+shortText(dest, shownText)+" from Harness")
 		}
 		f, err := os.OpenFile(p, flags, 0o644)
 		if err != nil {
@@ -165,7 +177,16 @@ func (a *agent) serveFile(r request) (map[string]any, error) {
 		if err := f.Close(); err != nil {
 			return nil, fileErr(err)
 		}
-		return map[string]any{"size": r.Offset + int64(len(data)), "path": p}, nil
+		if r.Part != "" && r.Done {
+			if st, err := os.Stat(dest); err == nil {
+				os.Chmod(p, st.Mode().Perm()) // a script replaced stays executable
+			}
+			if err := os.Rename(p, dest); err != nil {
+				os.Remove(p)
+				return nil, fileErr(err)
+			}
+		}
+		return map[string]any{"size": r.Offset + int64(len(data)), "path": dest}, nil
 	}
 	return nil, badRequest("unknown file request")
 }

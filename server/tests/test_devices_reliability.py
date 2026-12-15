@@ -442,3 +442,16 @@ def test_a_file_replaced_on_the_device_during_a_copy_is_not_kept(monkeypatch, tm
     with pytest.raises(tools.Refused, match="changed"):
         asyncio.run(tools._terminal("d", {"name": "PC", "os": "linux"}, "get_file", {"src": "~/r", "dest": "r.txt"}, ""))
     assert list(tmp_path.iterdir()) == []
+
+
+def test_send_file_writes_beside_the_file_and_replaces_it_at_the_end(monkeypatch, tmp_path):
+    """Every chunk goes to the same part on the device; only the last one puts it in place (a cut copy keeps the file)."""
+    src = tmp_path / "big.bin"
+    src.write_bytes(b"y" * (tools.FILE_CHUNK + 10))
+    fake = _FileHub([])
+    monkeypatch.setattr(tools, "hub", lambda: fake)
+    monkeypatch.setattr(tools, "server_path", lambda turn, raw: tmp_path / raw)
+    asyncio.run(tools._terminal("d", {"name": "PC", "os": "linux"}, "send_file", {"src": "big.bin", "dest": "~/b"}, ""))
+    parts = {m["part"] for m in fake.sent}
+    assert len(fake.sent) == 2 and len(parts) == 1 and parts != {""}
+    assert [m["done"] for m in fake.sent] == [False, True]

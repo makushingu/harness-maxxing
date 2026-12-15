@@ -665,11 +665,13 @@ async def _terminal(did: str, dev: dict, name: str, args: dict, turn_path: str) 
         if size > FILE_MAX:
             raise Refused("That file is too large (4 GB at most).")
         off = 0
+        part = secrets.token_hex(6)          # written beside dest, put in its place by the last chunk (`done`)
         with p.open("rb") as f:
             while True:
                 chunk = await asyncio.to_thread(f.read, FILE_CHUNK)
                 r = await _file_req(did, {"t": "file_write", "path": dest, "offset": off, "truncate": off == 0,
-                                          "data": base64.b64encode(chunk).decode()})
+                                          "data": base64.b64encode(chunk).decode(), "part": part,
+                                          "done": len(chunk) < FILE_CHUNK})
                 off += len(chunk)
                 if len(chunk) < FILE_CHUNK:
                     break
