@@ -177,6 +177,11 @@ def test_video_render_picks_fm_or_remotion(mx, monkeypatch, tmp_path):
     (remo / "index.html").write_text("")
     (remo / "package.json").write_text('{"dependencies": {"remotion": "4"}}')
     assert cmd_video.is_remotion(remo)
+    film2 = tmp_path / "film2"                           # a Frame Maxxing film that only says the word
+    film2.mkdir()
+    (film2 / "index.html").write_text("<html></html>")
+    (film2 / "package.json").write_text('{"description": "made without remotion"}')
+    assert not cmd_video.is_remotion(film2)
     assert cmd_video.render(remo) == 0 and seen[-1] == ([seen[-1][0][0], "remotion", "render", "src/index.jsx", "Intro",
                                                        "out/video.mp4"], remo)
 

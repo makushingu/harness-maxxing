@@ -8,6 +8,7 @@ render is posted to the feed (`maxxing video rendered`, fm's FM_ON_RENDER). The 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shlex
 import shutil
@@ -92,12 +93,16 @@ def status() -> dict:
 
 def is_remotion(project: Path) -> bool:
     """A Remotion project (`maxxing video new --remotion`, or one made before Frame Maxxing): its package.json
-    names remotion, or it has the src/index.* entry of the template."""
+    depends on remotion (the word elsewhere, a description, is not enough), or it has the src/index.* entry of
+    the template."""
     try:
-        if "remotion" in (project / "package.json").read_text(errors="replace"):
+        pkg = json.loads((project / "package.json").read_text(errors="replace"))
+    except (OSError, ValueError):
+        pkg = None
+    for k in ("dependencies", "devDependencies"):
+        deps = pkg.get(k) if isinstance(pkg, dict) else None
+        if isinstance(deps, dict) and any(d == "remotion" or str(d).startswith("@remotion/") for d in deps):
             return True
-    except OSError:
-        pass
     return any((project / e).is_file() for e in ("src/index.jsx", "src/index.tsx", "src/index.ts", "src/index.js"))
 
 
