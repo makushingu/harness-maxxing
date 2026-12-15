@@ -521,3 +521,18 @@ def test_a_copy_with_only_test_caches_left_is_merged_and_removed(client, code):
     assert r.status_code == 200, r.text
     assert not folder.exists()
     (clone / "notes.txt").write_text("x")                                # real work is still refused elsewhere
+
+
+def test_the_claude_conversation_follows_the_session_out_of_its_copy(mx, monkeypatch, tmp_path):
+    """The copy goes away: each thread of the session is moved back to the topic folder by its engine's driver
+    (a bare thread id was given before, and the move failed in silence)."""
+    from maxxing import engines
+    moved = []
+
+    class Drv:
+        def move_thread(self, csid, old, new):
+            moved.append((csid, old, new))
+    monkeypatch.setattr(engines, "driver", lambda eng: Drv())
+    monkeypatch.setattr(engines, "known", lambda eng: True)
+    worktrees._follow_transcript({"id": "s1", "csid": "c1", "path": "projects/acme/topics/blog"}, tmp_path / "copy")
+    assert [m[0] for m in moved] == ["c1"] and moved[0][1] == str(tmp_path / "copy")

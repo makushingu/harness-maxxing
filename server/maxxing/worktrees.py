@@ -691,7 +691,7 @@ def _follow_transcript(meta: dict, folder: Path) -> None:
     """The session goes back to its topic folder: its Claude conversation follows (`--resume` by cwd)."""
     from .sessions import service
     try:
-        service._move_transcript(meta.get("csid") or meta["id"], folder, workspace.root() / (meta.get("path") or ""))
+        service._move_transcript(service._threads_of(meta, meta["id"]), folder, workspace.root() / (meta.get("path") or ""))
     except Exception:  # noqa: BLE001 - best effort: the runner starts a new thread otherwise
         log.info("transcript of %s not moved", meta.get("id"))
 
