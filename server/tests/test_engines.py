@@ -613,6 +613,37 @@ def test_an_unreadable_codex_record_then_resume_does_not_bill_the_whole_thread(c
     assert t.usage["input"] + t.usage["cache_read"] == 100, t.usage
 
 
+def test_the_first_poll_of_a_big_codex_rollout_reads_only_its_end(cx_rollout, monkeypatch):
+    from maxxing.engines import codex
+    seen = []
+    monkeypatch.setattr(codex, "record_rate_limits", seen.append)
+
+    def tokens(total_in, rl):
+        ev = json.loads(_cx_tokens(total_in))
+        ev["payload"]["rate_limits"] = rl
+        return json.dumps(ev) + "\n"
+    filler = json.dumps({"type": "response_item", "payload": {"type": "message", "content": "x" * 4000}}) + "\n"
+    ctx = json.dumps({"type": "turn_context", "payload": {"model": "gpt-6-luna"}}) + "\n"
+    with open(cx_rollout, "w") as f:                  # ~3 MB of earlier turns, then this one (over two blocks)
+        f.write(json.dumps({"type": "turn_context", "payload": {"model": "gpt-6.2-sol"}}) + "\n")
+        for i in range(700):
+            f.write(filler + (tokens(i * 100, {"old": i}) if i % 7 == 0 else ""))
+        f.write(ctx + filler * 80 + tokens(5_000_000, {"new": 1}) + filler + '{"type": "event_msg", "pay')
+    r = codex.Rollout(CX_THREAD)
+    r.poll()
+    assert seen == [{"new": 1}]                       # the earlier records are never parsed
+    assert r.pos == cx_rollout.stat().st_size - len('{"type": "event_msg", "pay')
+    monkeypatch.setattr(codex, "TAIL_FROM", 1 << 40)  # a full read gives the same figures
+    full = codex.Rollout(CX_THREAD)
+    full.poll()
+    assert (r.model, r.total, r.last, r.window) == (full.model, full.total, full.last, full.window)
+    assert r.model == "gpt-6-luna" and r.total["input_tokens"] == 5_000_000 and r.window == 258_400
+    with open(cx_rollout, "a") as f:                  # then it goes on from there
+        f.write('load": {}}\n' + tokens(5_000_100, {"new": 2}))
+    r.poll()
+    assert r.total["input_tokens"] == 5_000_100 and seen[-1] == {"new": 2}
+
+
 def test_codex_without_a_model_is_priced_at_its_default(client, topic, cx, mx):
     _openai()
     s = client.post("/api/sessions", json={"path": topic, "message": "hi"}).json()

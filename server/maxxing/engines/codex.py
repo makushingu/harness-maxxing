@@ -325,6 +325,10 @@ def token_usage(u: dict) -> dict:
     return contract.usage(u["input_tokens"] - cached, u["output_tokens"], cached, 0)
 
 
+TAIL_FROM = 1 << 20                                         # a rollout bigger than this is first read from its end
+TAIL_BLOCK = 256 << 10
+
+
 class Rollout:
     """Tail of `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*-<thread>.jsonl`: the model of the turn (`turn_context`),
     the thread's token totals, the last model call's tokens (its context) and the context window (`token_count`)."""
@@ -346,6 +350,8 @@ class Rollout:
                 self.path = hits[-1]
             try:
                 with open(self.path, "rb") as f:
+                    if self.pos == 0:                      # each turn is a new process: not the whole thread again
+                        self.pos = self._start(f)
                     f.seek(self.pos)
                     data = f.read()
             except OSError:
@@ -359,6 +365,51 @@ class Rollout:
                     self._read(line)
                 except Exception:  # noqa: BLE001 - a damaged record (too deeply nested...): skipped, never the turn
                     continue
+
+    def _start(self, f) -> int:
+        """Where a first read starts. Codex's totals are cumulative: a big record is read from its last whole
+        `token_count` and `turn_context` lines (the same figures as a full read; `calls` counts from there)."""
+        size = f.seek(0, os.SEEK_END)
+        if size <= TAIL_FROM:
+            return 0
+        pos, pending, tail, seen = size, b"", True, {}
+        while pos > 0:
+            step = min(TAIL_BLOCK, pos)
+            pos -= step
+            f.seek(pos)
+            pending = f.read(step) + pending
+            if tail:                                       # the last bytes, after the last newline: not a line yet
+                nl = pending.rfind(b"\n")
+                if nl < 0:
+                    pending = b""
+                    continue
+                pending, tail = pending[:nl + 1], False
+            head, sep, body = pending.partition(b"\n") if pos > 0 else (b"", b"", pending)
+            end = pos + len(head) + len(sep) + len(body)
+            for line in reversed(body.splitlines(keepends=True)):
+                end -= len(line)
+                if b'"token_count"' in line or b'"turn_context"' in line:
+                    for kind in self._kind(line) - seen.keys():
+                        seen[kind] = end                   # the last line of each kind
+            if len(seen) == 2:
+                return min(seen.values())
+            pending = head + sep                           # a line that starts before `pos`
+        return 0
+
+    @staticmethod
+    def _kind(line: bytes) -> set[str]:
+        try:
+            ev = json.loads(line)
+            p = ev.get("payload") or {}
+            if ev.get("type") == "turn_context" and p.get("model"):
+                return {"turn_context"}
+            info = p.get("info")
+            if p.get("type") == "token_count" and isinstance(info, dict) and isinstance(
+                    info.get("total_token_usage") or info.get("thread_token_usage"), dict):
+                return {"token_count"}
+        except Exception:  # noqa: BLE001 - a damaged record: not a starting point
+            pass
+        return set()
 
     def _read(self, line: bytes) -> None:
         ev = json.loads(line)
