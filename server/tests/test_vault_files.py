@@ -115,6 +115,20 @@ def test_crash_leftovers_are_swept_but_never_a_stored_file(mx):
     assert sorted(p.name for p in d.iterdir()) == ["OTHER_FILE", "REAL_FILE", "sub"]
 
 
+def test_a_put_killed_before_the_rename_keeps_the_new_bytes(mx):
+    """Killed between the metadata save and the rename: the next sweep puts the staged bytes in place."""
+    vault_files.put("CRASH_FILE", b"old bytes")
+    files = config.load_secrets()["vault_files"]
+    tmp = vault_files._stage("CRASH_FILE", b"new bytes")
+    files["CRASH_FILE"] = dict(files["CRASH_FILE"], size=9, sha256=hashlib.sha256(b"new bytes").hexdigest())
+    config.set_secret("vault_files", files)                      # the process dies here, before os.replace
+    past = __import__("time").time() - vault_files.STALE_TMP_S - 60
+    os.utime(tmp, (past, past))
+    vault_files.put("OTHER_FILE", b"x")
+    assert vault_files.read("CRASH_FILE") == b"new bytes"
+    assert sorted(p.name for p in (mx["state"] / "secret-files").iterdir()) == ["CRASH_FILE", "OTHER_FILE"]
+
+
 def test_filename_is_display_only_and_sanitized(mx):
     vault_files.put("F_ONE", b"x", filename="../../etc/pass\x00wd\n")
     vault_files.put("F_TWO", b"x", filename="C:\\Users\\me\\key.jks")
@@ -574,10 +588,7 @@ def test_a_rotation_killed_before_the_rename_never_exposes_the_old_secret(mx):
     os.waitpid(pid, 0)
     assert "SVC_JSON" not in vault_files.exposed_files_env()     # the path would serve the old bytes
     assert vault_files.path_of("SVC_JSON") is None and vault_files.list_files() == []
-    with pytest.raises(vault.VaultError) as e:               # a metadata-only put asks for the content again
-        vault_files.put("SVC_JSON", note="edited")
-    assert e.value.code == "file_required" and vault_files.path_of("SVC_JSON") is None
-    vault_files.put("SVC_JSON", b"new-secret", expose=True)  # putting the content again repairs it
+    vault_files.put("SVC_JSON", note="edited")               # the next put renames the staged new bytes in place
     assert vault_files.read("SVC_JSON") == b"new-secret"
     assert vault_files.exposed_files_env() == {"SVC_JSON": str(vault_files.files_dir() / "SVC_JSON")}
 

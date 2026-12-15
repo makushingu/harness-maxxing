@@ -115,6 +115,28 @@ def _stage(name: str, data: bytes) -> Path:
     return Path(tmp)
 
 
+def _recover(name: str, entry: dict, entries: list[Path]) -> bool:
+    """A put killed between saving the metadata and the rename left the new bytes in `.NAME.*.tmp`: when one holds
+    the entry's sha256, rename it over NAME (what the put would have done). -> True when done."""
+    want = entry.get("sha256")
+    if not isinstance(want, str):
+        return False
+    for p in entries:
+        if not (p.name.startswith(f".{name}.") and p.name.endswith(".tmp")):
+            continue
+        try:
+            if p.is_symlink() or not p.is_file() or p.stat().st_size > MAX_SIZE:
+                continue
+            if hashlib.sha256(p.read_bytes()).hexdigest() != want:
+                continue
+            os.replace(p, files_dir() / name)
+        except OSError:
+            continue
+        entries.remove(p)
+        return True
+    return False
+
+
 def _sweep(files: dict, s: dict) -> None:
     """Under config._lock: remove what a crash left in the folder - temp files older than STALE_TMP_S and files with
     no metadata entry. A file that has an entry is never touched; folders are left alone. Never raises.
@@ -130,6 +152,8 @@ def _sweep(files: dict, s: dict) -> None:
     present = {p.name for p in entries}
     for k in [k for k in files if k not in present or not isinstance(files[k], dict) or not NAME_RE.match(k)
               or _check(k, files[k])[1]]:
+        if isinstance(files[k], dict) and NAME_RE.match(k) and _recover(k, files[k], entries):
+            continue                                        # the staged new bytes take their name: nothing lost
         files.pop(k)                                        # its bytes, stale, are then removed below
     now = time.time()
     for p in entries:
