@@ -132,6 +132,9 @@ function subscribe(id: string, fn: () => void) {
   }
 }
 
+/** A message that started a turn (one added to a running turn is part of that turn: its changes, its revert). */
+const startsTurn = (it: Item): it is Extract<Item, { kind: 'user' }> => it.kind === 'user' && !it.ev.injected
+
 /** Fold raw events into items (returns a new state; untouched items keep their identity). */
 function fold(st: LogState, evs: SessionEvent[], next: number, sid: string, keyPrefix = 'e', settlePending = true): LogState {
   if (!evs.length) return next === st.next ? st : { ...st, next }
@@ -272,7 +275,7 @@ function fold(st: LogState, evs: SessionEvent[], next: number, sid: string, keyP
           if (it.kind === 'result' && !placed) {
             items[i] = { ...it, changes: ev }
             placed = true
-          } else if (it.kind === 'user') {
+          } else if (startsTurn(it)) {
             items[i] = { ...it, changed: ev.n }
             break
           }
@@ -394,7 +397,7 @@ function foldBefore(st: LogState, evs: SessionEvent[], start: number, moreBefore
     const ch = tail[0].ev
     for (let i = head.length - 1; i >= 0; i--) {
       const it = head[i]
-      if (it.kind === 'user') break
+      if (startsTurn(it)) break
       if (it.kind === 'result') {
         head[i] = { ...it, changes: ch }
         tail = tail.slice(1)
@@ -405,20 +408,20 @@ function foldBefore(st: LogState, evs: SessionEvent[], start: number, moreBefore
   // The changes of a turn whose message is on the older page (on a result, or a card of their own when the turn
   // has no result, as fold leaves them): that message offers "Revert to before this message".
   let changed: number | undefined
-  for (let i = head.length - 1; i >= 0 && head[i].kind !== 'user' && changed == null; i--) {
+  for (let i = head.length - 1; i >= 0 && !startsTurn(head[i]) && changed == null; i--) {
     const it = head[i]
     if (it.kind === 'result' && it.changes) changed = it.changes.n
     else if (it.kind === 'changes') changed = it.ev.n
   }
   for (const it of tail) {
-    if (changed != null || it.kind === 'user') break
+    if (changed != null || startsTurn(it)) break
     if (it.kind === 'result' && it.changes) changed = it.changes.n
     else if (it.kind === 'changes') changed = it.ev.n
   }
   if (changed != null) {
     for (let i = head.length - 1; i >= 0; i--) {
       const u = head[i]
-      if (u.kind !== 'user') continue
+      if (u.kind !== 'user' || u.ev.injected) continue
       if (u.changed !== changed) head[i] = { ...u, changed }
       break
     }

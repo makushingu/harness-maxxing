@@ -688,6 +688,40 @@ def test_a_stopped_harness_turn_leaves_the_turn_before_it_clean(tmp_path):
     assert out == [[False], [True]]
 
 
+def _log_ts(tmp_path, script, swap=None):
+    """Run `script` against web/src/pages/sessions/log.ts with its imports stubbed; `fold` and `foldBefore` exported."""
+    stub = "const noop = () => {}\n"
+    base = {
+        "import { useQueryClient, type QueryClient } from '@tanstack/react-query'": "type QueryClient = unknown",
+        "import { fetchBefore, fetchTail, liveStreams, qk, setLogProbe, takeEarlyTail, TAIL_EVENTS, useSetSessionCache } "
+        "from '@/lib/queries'": stub + "const setLogProbe = noop\nconst takeEarlyTail = () => null\nconst TAIL_EVENTS = 100\n"
+        "const fetchTail = (...a) => globalThis.fetchTail(...a)",
+        "import { refreshFileStamps } from '@/lib/queries/files'": "",
+        "import { errorMessage } from '@/lib/api'": "const errorMessage = String",
+        "import { useEventSource } from '@/lib/sse'": "",
+        "import { usePending } from './store'": "const usePending = { getState: () => ({ settle: noop }) }",
+        "import { turnMs } from './turnTime'": "const turnMs = () => 0",
+        "function fold(": "export function fold(",
+        "function foldBefore(": "export function foldBefore(",
+    }
+    return _run_ts_stubbed(tmp_path, WEB / "pages" / "sessions" / "log.ts", script, swap={**base, **(swap or {})})
+
+
+def test_revert_is_offered_on_the_message_that_started_the_turn_not_on_one_added_to_it(tmp_path):
+    """The runner takes its snapshot before the turn: a message added to it (injected) cannot be reverted to, in
+    one page or across two."""
+    out = _log_ts(tmp_path, """
+      const a = { type: 'user', text: 'A', source: 'web', at: 1 }
+      const b = { type: 'user', text: 'B', source: 'web', at: 2, injected: true }
+      const end = [{ type: 'result', ok: true, at: 3 }, { type: 'changes', n: 4, repos: [], at: 4 }]
+      const marks = (st) => st.items.filter((it) => it.kind === 'user').map((it) => [it.ev.text, it.changed ?? null])
+      const ready = { ...m.getLog('x'), status: 'ready' }
+      const one = m.fold(ready, [a, b, ...end], 4, 'x', 'e', false)
+      const newer = m.fold(ready, end, 4, 'x', 'e', false)
+      return [marks(one), marks(m.foldBefore(newer, [a, b], 0, false, 'x'))]""")
+    assert out == [[["A", 4], ["B", None]], [["A", 4], ["B", None]]]
+
+
 def test_the_space_office_pauses_what_cannot_be_seen():
     """Each desk runs about ten endless animations: a bay far from the screen pauses them, and past CALM_ABOVE agents
     only the desks of agents at work or waiting keep theirs."""
