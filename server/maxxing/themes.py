@@ -370,6 +370,9 @@ _CSS_BANNED = [
      "no ::before nor ::after on the page itself (&, html, body, :root): nothing may cover the app"),
     (re.compile(r"[<\\]"), "no < and no backslash"),
     (re.compile(r"\b(?:if|attr)\s*\(", re.I), "no if() nor attr()"),
+    # a list-item marker shows its string on any element: a box over the app with a fake message, no pseudo-element
+    (re.compile(r"(?<![\w-])list-style(?:-type)?\s*:[^;{}]*?(?:[\"']|var\s*\()", re.I),
+     "no text (a string or var()) in list-style: nothing may write a message over the app"),
     (re.compile(r"z-index\s*:(?!\s*(?:-?\d|auto|inherit|initial|unset|revert)\s*(?:!important\s*)?(?:[;}]|$))",
                 re.I | re.M), "z-index: a single digit at most (nothing may cover the app)"),
 ]
@@ -445,8 +448,8 @@ def _css(v: Any, warn: list[str]) -> str | None:
             return None
     if _moves_a_pseudo_element(bare):
         warn.append("css: no position other than static, offset (inset, top...), transform, z-index, grid cell, "
-                    "negative margin nor text (content) on a pseudo-element (::before, ::after, ::backdrop...: nothing may "
-                    "cover the app), ignored")
+                    "negative margin, text (content) nor size of 100px or more (width, height, padding, zoom) on a "
+                    "pseudo-element (::before, ::after, ::backdrop...: nothing may cover the app), ignored")
         return None
     return bare.strip() or None
 
@@ -466,7 +469,11 @@ _MOVED = re.compile(
     # the app already positions some pseudo-elements (fixed or absolute): an offset stretches one over the app, a text
     # writes a fake message on it (strings reach here as "" when empty, "x" otherwise)
     r"|(?:inset(?:-[a-z-]+)?|top|right|bottom|left)\s*:(?!\s*auto\s*(?:!important\s*)?(?:;|$))"
-    r"|content\s*:(?!\s*(?:none|normal|\"\")\s*(?:!important\s*)?(?:;|$)))", re.I)
+    r"|content\s*:(?!\s*(?:none|normal|\"\")\s*(?:!important\s*)?(?:;|$))"
+    # ...and a size grows one over the app: only small pixel sizes (under 100px), no %, em, viewport unit nor var()
+    r"|(?:(?:min-)?(?:width|height|inline-size|block-size)|padding(?:-[a-z-]+)?)\s*:"
+    r"(?!(?:\s*(?:auto|0|\d{0,2}(?:\.\d+)?px)(?=[\s;!]|$))+\s*(?:!important\s*)?(?:;|$))"
+    r"|zoom\s*:(?!\s*(?:normal|reset|1|0?\.\d+)\s*(?:!important\s*)?(?:;|$)))", re.I)
 
 
 def _moves_a_pseudo_element(css: str) -> bool:
@@ -624,7 +631,10 @@ def _load_key(d: Path) -> tuple | None:
         files = tuple(sorted((e.name, e.is_symlink(), e.stat(follow_symlinks=False).st_size,
                               e.stat(follow_symlinks=False).st_mtime_ns) for e in os.scandir(d)))
         f = d / "theme.json"
-        body = hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() and not f.is_symlink() else ""
+        body = ""
+        if f.is_file() and not f.is_symlink():
+            # too big for load() anyway: its size and time (in files) say enough, never read it whole for that
+            body = "over" if f.stat().st_size > MAX_JSON else hashlib.sha256(f.read_bytes()).hexdigest()
         ino = d.stat().st_ino           # an install swaps in a new folder with the same names, sizes and times
     except OSError:
         return None
@@ -797,6 +807,19 @@ def _drop_stale_stages(tid: str, keep: Path) -> None:
             pass
 
 
+def _exchange(a: Path, b: Path) -> bool:
+    """Swaps two paths in one step (Linux renameat2 RENAME_EXCHANGE): never a moment without the installed theme for
+    a browser that reads it. False when the system cannot (another OS, an old libc or file system): nothing moved."""
+    import ctypes
+    try:
+        fn = ctypes.CDLL(None, use_errno=True).renameat2
+    except (OSError, AttributeError):
+        return False
+    fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    at_fdcwd, rename_exchange = -100, 2
+    return fn(at_fdcwd, os.fsencode(a), at_fdcwd, os.fsencode(b), rename_exchange) == 0
+
+
 def install(src: Path, force: bool = False) -> tuple[dict, list[str]]:
     """Copies a checked theme folder into <workspace>/themes/<id>/: theme.json, its images, README and LICENSE only."""
     src = src.expanduser().resolve()
@@ -833,14 +856,17 @@ def install(src: Path, force: bool = False) -> tuple[dict, list[str]]:
         if dest.exists() and not force:     # another install may have finished since the check above
             raise ThemeError(f"a theme {t['id']} is already installed (--force replaces it)")
         old = stage / "old"
-        if dest.exists():
-            dest.rename(old)            # never a moment without the theme for a browser that lists it
-        try:
-            tmp.rename(dest)
-        except BaseException:
-            if old.exists() and not dest.exists():
-                old.rename(dest)        # the finally empties the stage: put the installed theme back first
-            raise
+        if dest.exists() and _exchange(tmp, dest):
+            pass                        # one atomic swap: the old theme went to the stage, emptied by the finally
+        else:
+            if dest.exists():
+                dest.rename(old)        # no atomic swap here: a short moment without the folder
+            try:
+                tmp.rename(dest)
+            except BaseException:
+                if old.exists() and not dest.exists():
+                    old.rename(dest)    # the finally empties the stage: put the installed theme back first
+                raise
         t2, warn2, _ = load(dest)
     finally:
         fcntl.flock(fd, fcntl.LOCK_UN)
@@ -865,7 +891,7 @@ def verify(tid: str) -> dict:
 
 def remove(tid: str) -> bool:
     d = root() / tid
-    if not ID_RE.fullmatch(tid) or not d.is_dir():
+    if not ID_RE.fullmatch(tid) or not d.is_dir() or d.is_symlink():  # a link is not ours: never delete its target
         return False
     shutil.rmtree(d)
     return True

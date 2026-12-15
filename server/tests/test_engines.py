@@ -694,6 +694,94 @@ def test_a_resumed_codex_rollout_never_shows_its_old_quotas_as_current(tmp_path,
     assert [w["pct"] for w in lim["windows"]] == [90.0] and lim["seen_at"] < 1_800_000_000
 
 
+def _cx_run(tmp_path, monkeypatch, servers=None, instr=""):
+    """A Codex helper run whose profile is written in tmp_path, without Settings or the topic's files."""
+    from maxxing.engines import codex, contract as C, helper
+    monkeypatch.setattr(codex, "codex_home", lambda: tmp_path)
+    monkeypatch.setattr(codex, "env_for", lambda e: {})
+    monkeypatch.setattr(helper, "servers_of", lambda r: servers or {})
+    monkeypatch.setattr(codex, "instructions", lambda r: instr)
+    spec = C.TurnSpec(session="s", cwd=str(tmp_path), thread="t", instructions=instr)
+    return helper.Run(eng=codex, spec=spec, cwd=str(tmp_path), tid="t", model="")
+
+
+def test_a_folder_or_a_link_planted_at_the_codex_profile_never_blocks_the_thread(tmp_path, monkeypatch):
+    from maxxing.engines import codex
+    run = _cx_run(tmp_path, monkeypatch, instr="be brief")
+    f = tmp_path / "mx-t.config.toml"
+    victim = tmp_path / "victim"
+    victim.write_text("keep")
+    f.mkdir()                                         # planted by a walled turn (CODEX_HOME is writable)
+    os.symlink(victim, f / "inside")
+    codex.setup(run)
+    assert f.is_file() and "be brief" in f.read_text() and victim.read_text() == "keep"
+    f.unlink()
+    os.symlink(victim, f)
+    codex.setup(run)
+    assert not f.is_symlink() and "be brief" in f.read_text() and victim.read_text() == "keep"
+
+
+def test_a_lone_surrogate_in_the_instructions_still_writes_a_valid_codex_profile(tmp_path, monkeypatch):
+    import tomllib
+    from maxxing.engines import codex
+    run = _cx_run(tmp_path, monkeypatch, instr="hi \ud800 there",     # a lone surrogate from a JSON request
+                  servers={"a\udfff": {"type": "remote", "url": "https://x/\ud800"}})
+    codex.setup(run)
+    d = tomllib.loads((tmp_path / "mx-t.config.toml").read_text())
+    assert d["developer_instructions"] == "hi \ufffd there"
+
+
+def test_remote_mcp_headers_that_are_not_a_mapping_are_ignored_by_codex(tmp_path, monkeypatch):
+    import tomllib
+    from maxxing.engines import codex
+    run = _cx_run(tmp_path, monkeypatch, servers={
+        "x": {"type": "remote", "url": "https://a/mcp", "headers": ["Authorization: Bearer k"]}})
+    text, secrets = codex.profile(run, "")
+    assert tomllib.loads(text)["mcp_servers"]["x"] == {"url": "https://a/mcp"} and secrets == {}
+
+
+def test_a_fifo_or_a_link_planted_in_codex_sessions_is_never_read(cx_rollout, monkeypatch):
+    import threading
+    from maxxing.engines import codex
+    cx_rollout.write_text(_cx_tokens(1_000))
+    later = cx_rollout.parent.parent.parent.parent / "9999/12/31"   # sessions/ is writable by a walled turn
+    later.mkdir(parents=True)
+    fifo = later / f"rollout-9999-12-31T00-00-00-{CX_THREAD}.jsonl"
+    os.mkfifo(fifo)
+    r = codex.Rollout(CX_THREAD)
+    t = threading.Thread(target=r.poll, daemon=True)
+    t.start()
+    t.join(5)
+    hung = t.is_alive()
+    if hung:                                          # unblock it: a writer opens then closes
+        os.close(os.open(fifo, os.O_WRONLY | os.O_NONBLOCK))
+        t.join(5)
+    assert not hung, "poll blocked on a FIFO"
+    assert r.path == cx_rollout and r.total["input_tokens"] == 1_000
+    fifo.unlink()
+    os.symlink("/dev/zero", fifo)                     # a link to an endless file: not followed
+    monkeypatch.setattr(codex, "READ_MAX", 1 << 16)
+    z = codex.Rollout(CX_THREAD)
+    z.poll()
+    assert z.path == cx_rollout and z.total["input_tokens"] == 1_000
+    z.path = fifo                                     # swapped after it was chosen: still not read
+    z.poll()
+    assert z.pos <= cx_rollout.stat().st_size
+
+
+def test_a_codex_rollout_is_read_in_bounded_steps(cx_rollout, monkeypatch):
+    from maxxing.engines import codex
+    monkeypatch.setattr(codex, "READ_MAX", 4096)
+    monkeypatch.setattr(codex, "TAIL_FROM", 1 << 40)
+    filler = json.dumps({"type": "response_item", "payload": {"content": "x" * 1000}}) + "\n"
+    cx_rollout.write_text(filler * 10 + _cx_tokens(500) + "y" * 10_000 + "\n" + _cx_tokens(700))
+    r = codex.Rollout(CX_THREAD)
+    for _ in range(20):
+        r.poll()
+        assert r.pos <= cx_rollout.stat().st_size
+    assert r.pos == cx_rollout.stat().st_size and r.total["input_tokens"] == 700
+
+
 def test_codex_without_a_model_is_priced_at_its_default(client, topic, cx, mx):
     _openai()
     s = client.post("/api/sessions", json={"path": topic, "message": "hi"}).json()
@@ -933,6 +1021,91 @@ def test_codex_sign_in_by_code(cx, mx, monkeypatch):
     p.wait(10)
     codex.mark_signed_out("401 Unauthorized: refresh token expired")      # a turn refused for the sign-in
     assert not codex.signed_in()
+
+
+def _fake_bin(d: Path, body: str) -> tuple[str, Path]:
+    """A shell script that logs its arguments then runs `body`: (its path, its log)."""
+    log, b = d / "calls.log", d / "fakebin"
+    b.write_text(f'#!/bin/sh\necho "$*" >> {log}\n' + body)
+    b.chmod(0o755)
+    return str(b), log
+
+
+def _spawns(log: Path, word: str) -> int:
+    return sum(word in ln for ln in log.read_text().splitlines()) if log.exists() else 0
+
+
+@pytest.mark.parametrize("cache", ["[]", '{"pin": "P", "at": 1e18, "models": [1]}', '{"pin": "P", "at": [1]}'])
+def test_a_damaged_codex_models_cache_asks_codex_again(mx, monkeypatch, tmp_path, cache):
+    from maxxing.engines import codex
+    b, _ = _fake_bin(tmp_path, """echo '{"models": [{"slug": "gpt-x", "visibility": "list"}]}'\n""")
+    monkeypatch.setenv("MAXXING_CODEX_BIN", b)
+    monkeypatch.setattr(codex, "_models", {"at": 0.0, "list": []})
+    codex.home().mkdir(parents=True, exist_ok=True)
+    (codex.home() / "models.json").write_text(cache.replace('"P"', json.dumps(codex.PIN)))
+    assert codex.models() == ["gpt-x"] and codex.default_model() == "gpt-x"
+    assert codex.context_window("gpt-x") == codex.WINDOW
+
+
+@pytest.mark.parametrize("auth,err", [('{"tokens": {"refresh_token": "r"}}', "[]"),
+                                      ('{"tokens": {"refresh_token": "r"}}', '{"auth_mtime": [1]}'), ("[]", None)])
+def test_a_damaged_codex_sign_in_file_never_breaks_the_engines_page(mx, monkeypatch, tmp_path, auth, err):
+    from maxxing.engines import codex
+    b, _ = _fake_bin(tmp_path, "exit 0\n")
+    monkeypatch.setenv("MAXXING_CODEX_BIN", b)
+    monkeypatch.setattr(codex, "_status", {"key": None, "ok": False})
+    codex.codex_home().mkdir(parents=True, exist_ok=True)
+    (codex.codex_home() / "auth.json").write_text(auth)
+    if err is not None:
+        (codex.home() / "auth-error.json").write_text(err)
+    assert codex.signed_in() is (err is not None)          # a readable sign-in is kept, a damaged one is not
+    assert isinstance(codex.info({}), dict)                 # GET /api/engines
+
+
+@pytest.mark.parametrize("out", ["not-json", '{"models": []}', "[]"])
+def test_a_codex_model_list_that_gave_nothing_is_not_asked_again_at_every_call(mx, monkeypatch, tmp_path, out):
+    from maxxing.engines import codex
+    b, log = _fake_bin(tmp_path, f"echo '{out}'\n")
+    monkeypatch.setenv("MAXXING_CODEX_BIN", b)
+    monkeypatch.setattr(codex, "_models", {"at": 0.0, "list": []})
+    (codex.home() / "models.json").unlink(missing_ok=True)
+    for _ in range(5):
+        assert codex.models() == [] and codex.default_model() == "" and codex.context_window("x") == codex.WINDOW
+    assert _spawns(log, "debug models") == 1
+    monkeypatch.setattr(codex, "MODELS_RETRY_S", 0)                 # the delay is over: asked again
+    codex.models()
+    assert _spawns(log, "debug models") == 2
+
+
+def test_the_engines_page_asks_each_engine_for_its_version_once_until_it_changes(mx, monkeypatch, tmp_path):
+    from maxxing.engines import codex, opencode
+    (tmp_path / "c").mkdir(), (tmp_path / "o").mkdir()
+    cb, clog = _fake_bin(tmp_path / "c", 'echo "codex-cli 0.172.0"\n')
+    ob, olog = _fake_bin(tmp_path / "o", 'echo "opencode v2.4.2"\n')
+    monkeypatch.setenv("MAXXING_CODEX_BIN", cb)
+    monkeypatch.setenv("MAXXING_OPENCODE_BIN", ob)
+    for _ in range(5):
+        assert codex.info({})["installed"] == "0.172.0" and opencode.info({}, set())["installed"] == "2.4.2"
+    assert (_spawns(clog, "--version"), _spawns(olog, "--version")) == (1, 1)
+    Path(cb).write_text(Path(cb).read_text().replace("0.172.0", "0.173.10"))      # updated: asked again
+    assert codex.info({})["installed"] == "0.173.10" and _spawns(clog, "--version") == 2
+
+
+def test_an_odd_opencode_event_keeps_the_turn_and_says_what_opencode_said():
+    from maxxing.engines import opencode
+    t = object.__new__(opencode.Turn)
+    t.thread, t.step, t.errors, t.model, t.cost, t.budget, t.over_budget = "s", [], [], "m", 0.0, None, False
+    t.usage = {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
+    t.flush = lambda *a, **k: None
+    t.on({"type": "error", "error": "rate limited"})                       # a string, not an object
+    assert t.errors == ["rate limited"] and "rate limited" in t.step[-1]["text"]
+    t.on({"type": "error", "error": {"name": "APIError", "data": "overloaded"}})
+    assert t.errors[-1] == "APIError: APIError"
+    for part in ("oops", ["x"], {"text": 3}, {"tokens": "x"}, {"tokens": {"output": "x", "cache": 1}, "cost": "n/a"}):
+        t.on({"type": "text", "part": part})
+        t.on({"type": "step_finish", "part": part})
+    t.on({"type": "step_finish", "part": {"tokens": {"input": 5, "output": 2, "reasoning": 1}, "cost": 0.25}})
+    assert t.usage["input"] == 5 and t.usage["output"] == 3 and t.cost == 0.25
 
 
 @needs_bwrap

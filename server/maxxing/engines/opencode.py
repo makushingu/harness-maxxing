@@ -25,6 +25,7 @@ half (start command, message loop, process, interrupt, budget, the driver) is en
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import signal
@@ -261,28 +262,35 @@ class Turn(helper.Turn):
 
     def on(self, ev: dict) -> None:
         self.thread = self.thread or ev.get("sessionID")
-        t, part = ev.get("type"), ev.get("part") or {}
-        if t == "text" and (part.get("text") or "").strip():
+        t, part = ev.get("type"), ev.get("part")
+        part = part if isinstance(part, dict) else {}          # (a damaged event never ends the turn)
+        if t == "text" and isinstance(part.get("text"), str) and part["text"].strip():
             self.step.append(contract.ev("assistant", text=part["text"]))
             self.text = part["text"]
-        elif t == "reasoning" and (part.get("text") or "").strip():
+        elif t == "reasoning" and isinstance(part.get("text"), str) and part["text"].strip():
             self.step.append(contract.ev("thinking", text=part["text"]))
         elif t == "tool_use":
             self.step += tool_events(part, self.servers)
         elif t == "step_finish":
             self.finished = True
-            tok = part.get("tokens") or {}
-            cache = tok.get("cache") or {}
+            tok = part.get("tokens") if isinstance(part.get("tokens"), dict) else {}
+            cache = tok.get("cache") if isinstance(tok.get("cache"), dict) else {}
             # OpenCode 2.x reports the reasoning apart from `output` (and prices both): added
-            u = contract.usage(tok.get("input"), int(tok.get("output") or 0) + int(tok.get("reasoning") or 0),
+            u = contract.usage(tok.get("input"), contract._int(tok.get("output")) + contract._int(tok.get("reasoning")),
                                cache.get("read"), cache.get("write"))
             for k, v in u.items():
                 self.usage[k] += v
             self.flush(contract.ev("usage", model=self.model, **u))
-            self.spend(self.cost + float(part.get("cost") or 0))
+            try:
+                cost = float(part.get("cost") or 0)
+            except (TypeError, ValueError):
+                cost = 0.0
+            self.spend(self.cost + (cost if math.isfinite(cost) else 0.0))
         elif t == "error":
-            e = ev.get("error") or {}
-            msg = str(e.get("message") or (e.get("data") or {}).get("message") or e.get("name") or "OpenCode error")
+            e = ev.get("error")
+            e = e if isinstance(e, dict) else {"message": str(e or "")}     # ("error": "rate limited")
+            data = e.get("data") if isinstance(e.get("data"), dict) else {}
+            msg = str(e.get("message") or data.get("message") or e.get("name") or "OpenCode error")
             kind = str(e.get("type") or e.get("name") or "")
             self.errors.append(f"{kind}: {msg}" if kind else msg)
             self.step.append(contract.ev("assistant", text=f"API Error ({kind or 'opencode'}): {msg[:1500]}",

@@ -29,7 +29,9 @@ import json
 import math
 import os
 import re
+import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -209,8 +211,12 @@ def instructions(run: "helper.Run") -> str:
 
 
 def _toml(v) -> str:
-    """A TOML value: a JSON string / list of strings is valid TOML once DEL is escaped too."""
-    return json.dumps(v, ensure_ascii=False).replace("\x7f", "\\u007f")
+    """A TOML value: a JSON string / list of strings is valid TOML once DEL is escaped too (and a lone surrogate,
+    which no UTF-8 file can hold, replaced)."""
+    return _SURROGATE.sub("\ufffd", json.dumps(v, ensure_ascii=False)).replace("\x7f", "\\u007f")
+
+
+_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 def _key(*parts: str) -> str:
@@ -244,7 +250,8 @@ def profile(run: "helper.Run", model: str) -> tuple[str, dict[str, str]]:
         if s.get("type") == "remote":
             lines.append(f"{_key('mcp_servers', k, 'url')} = {_toml(s['url'])}")
             names = {}
-            for i, (h, v) in enumerate((s.get("headers") or {}).items()):
+            headers = s.get("headers")
+            for i, (h, v) in enumerate((headers if isinstance(headers, dict) else {}).items()):  # a list: ignored
                 var = f"MX_MCP_{n}_H{i}"
                 secrets[var], names[h] = str(v), var
             if names:
@@ -281,7 +288,10 @@ def setup(run: "helper.Run") -> dict[str, str]:
         except OSError:
             pass
     f = h / f"{profile_name(run.tid)}.config.toml"
-    f.unlink(missing_ok=True)       # a link left there by a walled turn (CODEX_HOME is writable in it) is not followed
+    if f.is_dir() and not f.is_symlink():                  # a folder left there by a walled turn: its links are removed, never followed
+        shutil.rmtree(f)
+    else:
+        f.unlink(missing_ok=True)   # a link left there by a walled turn (CODEX_HOME is writable in it) is not followed
     fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, "w") as fh:
         fh.write(text)
@@ -329,6 +339,14 @@ def token_usage(u: dict) -> dict:
 
 TAIL_FROM = 1 << 20                                         # a rollout bigger than this is first read from its end
 TAIL_BLOCK = 256 << 10
+READ_MAX = 16 << 20                                         # bytes read by one poll
+
+
+def _regular(p: Path) -> bool:
+    try:
+        return stat.S_ISREG(p.lstat().st_mode)
+    except OSError:
+        return False
 
 
 def _when(ev: dict) -> float | None:
@@ -360,17 +378,24 @@ class Rollout:
     def poll(self) -> None:
         with self.lock:
             if self.path is None:
-                hits = sorted(codex_home().glob(f"sessions/*/*/*/rollout-*-{self.thread}.jsonl"))
+                hits = [p for p in sorted(codex_home().glob(f"sessions/*/*/*/rollout-*-{self.thread}.jsonl"))
+                        if _regular(p)]                    # sessions/ is writable by a walled turn: no FIFO, no link
                 if not hits:
                     return
                 self.path = hits[-1]
             try:
-                with open(self.path, "rb") as f:
+                fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+                with open(fd, "rb") as f:
+                    if not stat.S_ISREG(os.fstat(fd).st_mode):  # swapped since: never a device or a pipe
+                        return
                     if self.pos == 0:                      # each turn is a new process: not the whole thread again
                         self.pos = self._start(f)
                     f.seek(self.pos)
-                    data = f.read()
+                    data = f.read(READ_MAX)                # the rest at the next poll
             except OSError:
+                return
+            if len(data) == READ_MAX and b"\n" not in data:  # one line bigger than a read: skipped, not stuck on
+                self.pos += len(data)
                 return
             end = data.rfind(b"\n") + 1                    # only whole lines
             self.pos += end
@@ -815,7 +840,8 @@ def version() -> str | None:
     return helper.version_of(binary())
 
 
-_models: dict = {"at": 0.0, "list": []}
+_models: dict = {"at": 0.0, "list": [], "failed": None, "failed_at": 0.0}
+MODELS_RETRY_S = 300                    # after `codex debug models` gave nothing (it takes up to 60 s)
 
 
 def catalogue(max_age_s: float = 86400) -> list[dict]:
@@ -826,23 +852,29 @@ def catalogue(max_age_s: float = 86400) -> list[dict]:
     f = home() / "models.json"
     try:
         hit = json.loads(f.read_text())
-        if hit.get("pin") == PIN and time.time() - float(hit.get("at") or 0) < max_age_s and hit.get("models"):
-            _models.update(at=time.time(), list=hit["models"])
-            return list(hit["models"])
-    except (OSError, ValueError):
+        kept = hit.get("models") if isinstance(hit, dict) else None
+        if (isinstance(kept, list) and kept and all(isinstance(m, dict) and m.get("slug") for m in kept)
+                and hit.get("pin") == PIN and time.time() - float(hit.get("at") or 0) < max_age_s):
+            _models.update(at=time.time(), list=kept)
+            return list(kept)
+    except (OSError, ValueError, TypeError):     # a damaged file: Codex is asked again
         pass
     b = binary()
     if not b:
         return []
+    if _models.get("failed") == (b, PIN) and time.time() - _models.get("failed_at", 0.0) < MODELS_RETRY_S:
+        return []                                   # it gave nothing a moment ago: not asked at every call
     try:
         out = subprocess.run([b, "debug", "models"], capture_output=True, text=True, timeout=60,
                              env=env_for(dict(os.environ))).stdout
         data = json.loads(out or "{}")
     except (OSError, subprocess.SubprocessError, ValueError):
-        return []
+        data = {}
+    listed = data.get("models") if isinstance(data, dict) else None
     got = [{"slug": str(m["slug"]), "visibility": m.get("visibility"), "priority": m.get("priority"),
             "context_window": m.get("context_window")}
-           for m in data.get("models") or [] if isinstance(m, dict) and m.get("slug")]
+           for m in (listed if isinstance(listed, list) else []) if isinstance(m, dict) and m.get("slug")]
+    _models.update(failed=None if got else (b, PIN), failed_at=time.time())
     if got:
         _models.update(at=time.time(), list=got)
         try:
@@ -903,11 +935,13 @@ def signed_in() -> bool:
         data = json.loads(f.read_text())
     except (OSError, ValueError):
         return False
+    if not isinstance(data, dict):                  # a damaged auth.json: no sign-in in it
+        return False
     try:
         bad = json.loads((home() / "auth-error.json").read_text())
-        if float(bad.get("auth_mtime") or 0) == st.st_mtime:
+        if isinstance(bad, dict) and float(bad.get("auth_mtime") or 0) == st.st_mtime:
             return False
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError):        # a damaged note of a refused sign-in: ignored
         pass
     tokens = data.get("tokens") if isinstance(data.get("tokens"), dict) else {}
     if not (data.get("OPENAI_API_KEY") or tokens.get("refresh_token") or tokens.get("access_token")):

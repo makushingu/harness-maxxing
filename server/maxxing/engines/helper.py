@@ -833,16 +833,31 @@ def npm_install(eng, pkg: str, version: str) -> tuple[bool, str]:
     return True, version
 
 
+_versions: dict[tuple, str] = {}
+
+
 def version_of(binary: str | None) -> str | None:
-    """`<binary> --version` -> its x.y.z."""
+    """`<binary> --version` -> its x.y.z, kept until the file changes (the engines page asks at each visit)."""
     if not binary:
         return None
+    try:
+        st = os.stat(binary)
+        key = (binary, st.st_ino, st.st_mtime_ns, st.st_size)
+    except OSError:
+        key = None
+    if key and key in _versions:
+        return _versions[key]
     try:
         out = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None
     m = re.search(r"(\d+\.\d+\.\d+\S*)", out)
-    return m.group(1).rstrip(".,;:") if m else (out or None)     # ("... CLI 1.2.3." ends a sentence)
+    got = m.group(1).rstrip(".,;:") if m else (out or None)     # ("... CLI 1.2.3." ends a sentence)
+    if key and got:                                               # a failure is asked again next time
+        if len(_versions) > 64:
+            _versions.clear()
+        _versions[key] = got
+    return got
 
 
 def thread_home(run: Run) -> Path:
