@@ -588,6 +588,8 @@ def app_remove(name: str, purge: bool = False) -> dict:
             caddy.remove_site(name)
         except caddy.CaddyError:
             pass
+        meta["url"] = None                              # a later --purge must not remove a new site of that name
+        _save_meta(name, meta)
     registry.forget(f"app:local:{name}")
     d = apps_dir() / name
     if purge:

@@ -248,3 +248,12 @@ def test_an_app_secret_never_replaces_the_key_of_another_app(fake_docker, fake_c
         docker.app_add("my", GOOD.replace("3001:3001", "3002:3002"), secrets_=["APP_PASSWORD"])
     assert e.value.code == "secret_exists"
     assert vault.get("APP_MY_APP_PASSWORD") == first and not (docker.apps_dir() / "my").exists()
+
+
+
+def test_a_late_purge_leaves_a_new_site_of_the_same_name(fake_docker, fake_caddy):
+    docker.app_add("demo", GOOD, host="demo.example.com")
+    docker.app_remove("demo")
+    caddy.add_site("demo", port=4000, host="demo.example.com")
+    docker.app_remove("demo", purge=True)
+    assert (fake_caddy / "sites" / "demo.caddy").exists()
