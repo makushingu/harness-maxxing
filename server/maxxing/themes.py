@@ -868,7 +868,7 @@ def verify(tid: str) -> dict:
 
 def remove(tid: str) -> bool:
     d = root() / tid
-    if not ID_RE.fullmatch(tid) or not d.is_dir():
+    if not ID_RE.fullmatch(tid) or not d.is_dir() or d.is_symlink():  # a link is not ours: never delete its target
         return False
     shutil.rmtree(d)
     return True

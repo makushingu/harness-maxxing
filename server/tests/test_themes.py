@@ -553,3 +553,11 @@ def test_a_huge_theme_json_is_refused_without_being_read(tmp_path, monkeypatch):
     themes._LOADED.clear()
     t, _, err = themes.load(d)
     assert t is None and "over 64 KB" in err
+
+
+def test_removing_a_linked_theme_folder_says_no_and_keeps_its_target(mx, tmp_path):
+    elsewhere = _theme(tmp_path / "elsewhere", "cd", {"name": "C"})
+    (mx["ws"] / "themes").mkdir(parents=True, exist_ok=True)
+    (mx["ws"] / "themes" / "cd").symlink_to(elsewhere)
+    assert themes.remove("cd") is False
+    assert (elsewhere / "theme.json").is_file() and (mx["ws"] / "themes" / "cd").is_symlink()
