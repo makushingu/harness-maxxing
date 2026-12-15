@@ -562,7 +562,11 @@ def split_start(tid: str) -> dict:
             else:
                 t["split"] = split
             return True
-        return _edit(change)
+        try:
+            return _edit(change, strict=True)
+        except board.CorruptFile:               # not read: split_settle writes the session once it is repaired
+            ours[:] = [True]
+            return False
     try:
         reserved = _edit(reserve, strict=True)
     except board.CorruptFile as e:
