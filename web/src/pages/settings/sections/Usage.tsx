@@ -120,7 +120,8 @@ function BudgetCard() {
   const saved = settings?.daily_budget_usd ?? 0
   const [text, setText] = React.useState<string | null>(null)       // null: not being typed, the saved amount shows
   const commit = () => {
-    const n = text === null || text.trim() === '' ? 0 : Number(text.replace(',', '.'))
+    if (text === null) return     // left without typing: keep the saved amount
+    const n = text.trim() === '' ? 0 : Number(text.replace(',', '.'))
     setText(null)
     if (!Number.isFinite(n) || n < 0 || n > 100000 || Math.round(n * 100) / 100 === saved) return
     save.mutate({ daily_budget_usd: Math.round(n * 100) / 100 }, { onSettled: () => void qc.invalidateQueries({ queryKey: qk.stats.budget }) })
@@ -174,7 +175,8 @@ function AlertsCard() {
   const saved = s?.alert_turn_usd ?? 0
   const [text, setText] = React.useState<string | null>(null)
   const commit = () => {
-    const n = text === null || text.trim() === '' ? 0 : Number(text.replace(',', '.'))
+    if (text === null) return     // left without typing: keep the saved amount
+    const n = text.trim() === '' ? 0 : Number(text.replace(',', '.'))
     setText(null)
     if (!Number.isFinite(n) || n < 0 || n > 100000 || Math.round(n * 100) / 100 === saved) return
     save.mutate({ alert_turn_usd: Math.round(n * 100) / 100 })
