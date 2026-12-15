@@ -356,28 +356,31 @@ class Rollout:
                 if b'"token_count"' not in line and b'"turn_context"' not in line:
                     continue
                 try:
-                    ev = json.loads(line)
-                except ValueError:
+                    self._read(line)
+                except Exception:  # noqa: BLE001 - a damaged record (too deeply nested...): skipped, never the turn
                     continue
-                if not isinstance(ev, dict) or not isinstance(p := ev.get("payload") or {}, dict):
-                    continue                               # a damaged or unknown record: skipped
-                if p.get("type") == "token_count" and p.get("rate_limits"):
-                    record_rate_limits(p["rate_limits"])      # the plan's windows (Settings -> Usage, dashboard)
-                if ev.get("type") == "turn_context" and p.get("model"):
-                    self.model = str(p["model"])
-                elif p.get("type") == "token_count" and isinstance(p.get("info"), dict):
-                    info = p["info"]
-                    tot = info.get("total_token_usage") or info.get("thread_token_usage")
-                    if isinstance(tot, dict):
-                        self.total = _tokens(tot)
-                    if isinstance(info.get("last_token_usage"), dict):
-                        self.last = _tokens(info["last_token_usage"])
-                        self.calls += 1
-                    if info.get("model_context_window"):
-                        try:
-                            self.window = int(info["model_context_window"])
-                        except (TypeError, ValueError, OverflowError):
-                            pass
+
+    def _read(self, line: bytes) -> None:
+        ev = json.loads(line)
+        if not isinstance(ev, dict) or not isinstance(p := ev.get("payload") or {}, dict):
+            return                                         # a damaged or unknown record: skipped
+        if p.get("type") == "token_count" and p.get("rate_limits"):
+            record_rate_limits(p["rate_limits"])          # the plan's windows (Settings -> Usage, dashboard)
+        if ev.get("type") == "turn_context" and p.get("model"):
+            self.model = str(p["model"])
+        elif p.get("type") == "token_count" and isinstance(p.get("info"), dict):
+            info = p["info"]
+            tot = info.get("total_token_usage") or info.get("thread_token_usage")
+            if isinstance(tot, dict):
+                self.total = _tokens(tot)
+            if isinstance(info.get("last_token_usage"), dict):
+                self.last = _tokens(info["last_token_usage"])
+                self.calls += 1
+            if info.get("model_context_window"):
+                try:
+                    self.window = int(info["model_context_window"])
+                except (TypeError, ValueError, OverflowError):
+                    pass
 
 
 _rollouts: dict[str, Rollout] = {}
@@ -522,7 +525,10 @@ class Turn(helper.Turn):
         with self.acct:
             r = self.record
             if r is not None:
-                r.poll()
+                try:
+                    r.poll()
+                except Exception:  # noqa: BLE001 - the record unreadable: the figures so far, never the turn
+                    pass
                 self.real_model = r.model or self.real_model
                 self.window = r.window or self.window
             if r is not None and r.total is not None:
@@ -543,11 +549,13 @@ class Turn(helper.Turn):
     def on(self, ev: dict) -> None:
         t = ev.get("type")
         if t == "thread.started":
+            new = not self.thread
             self.thread = self.thread or ev.get("thread_id")
             if self.thread and self.record is None and not self.spec.ephemeral:
-                self._watch(self.thread)                    # a new thread: nothing before this turn
-                self.before = _zero()
-                self.said_calls = 0
+                self._watch(self.thread)                    # a resumed thread (said again): its totals so far
+                if new:                                     # a new thread: nothing before this turn
+                    self.before = _zero()
+                    self.said_calls = 0
         elif t in ("item.started", "item.updated"):
             item = ev.get("item") or {}
             if item.get("type") in LIVE and item.get("id") and str(item["id"]) not in self.opened:

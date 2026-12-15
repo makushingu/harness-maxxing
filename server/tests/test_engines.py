@@ -552,6 +552,67 @@ def test_a_damaged_codex_rollout_line_never_breaks_the_next_turn(client, topic, 
     assert len([e for e in _only_harness_events(s["id"]) if e["type"] == "result"]) == 2
 
 
+CX_THREAD = "0199aaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+CX_DEEP = '{"type":"event_msg","payload":{"type":"token_count","x":' + "[" * 200_000 + "]" * 200_000 + "}}\n"
+
+
+def _cx_tokens(total_in: int, last_in: int = 100) -> str:
+    tot = {"input_tokens": total_in, "cached_input_tokens": 0, "output_tokens": 0}
+    return json.dumps({"type": "event_msg", "payload": {"type": "token_count", "info": {
+        "total_token_usage": tot, "last_token_usage": dict(tot, input_tokens=last_in),
+        "model_context_window": 258_400}}}) + "\n"
+
+
+@pytest.fixture
+def cx_rollout(tmp_path, monkeypatch):
+    """A Codex rollout file of the thread CX_THREAD, read without starting Codex."""
+    from maxxing.engines import codex
+    monkeypatch.setattr(codex, "codex_home", lambda: tmp_path)
+    monkeypatch.setattr(codex, "record_rate_limits", lambda rl: None)
+    monkeypatch.setattr(codex, "_rollouts", {})
+    d = tmp_path / "sessions/2026/12/15"
+    d.mkdir(parents=True)
+    return d / f"rollout-2026-12-15T00-00-00-{CX_THREAD}.jsonl"
+
+
+def test_a_deeply_nested_codex_rollout_record_does_not_escape_poll(cx_rollout):
+    from maxxing.engines import codex
+    cx_rollout.write_text(_cx_tokens(1_000_000) + CX_DEEP + _cx_tokens(1_000_100))
+    r = codex.Rollout(CX_THREAD)
+    r.poll()                                          # a RecursionError is not a ValueError
+    assert r.total["input_tokens"] == 1_000_100 and r.window == 258_400
+
+
+def test_an_unreadable_codex_record_then_resume_does_not_bill_the_whole_thread(cx_rollout, monkeypatch):
+    import threading
+    import types
+    from maxxing.engines import codex
+    cx_rollout.write_text(_cx_tokens(1_000_000) + CX_DEEP)  # earlier turns: 1M input tokens in the thread
+    t = object.__new__(codex.Turn)
+    t.thread, t.record, t.before, t.said_calls = CX_THREAD, None, codex._zero(), 0
+    t.spec = types.SimpleNamespace(ephemeral=False)
+    t.acct, t.reported, t.ncalls = threading.Lock(), None, 0
+    t.real_model, t.window, t.ctx, t.spent = "gpt-6-luna", 0, {}, []
+    t.spend = t.spent.append
+    fails, read = [OSError("busy")], codex.rollout
+
+    def rollout(thread):                              # the record cannot be read before Codex starts...
+        if fails:
+            raise fails.pop()
+        return read(thread)
+    monkeypatch.setattr(codex, "rollout", rollout)
+    try:                                              # what run_cli does
+        t._watch(CX_THREAD)
+    except Exception:
+        t.record = None
+    assert t.record is None
+    t.on({"type": "thread.started", "thread_id": CX_THREAD})    # ...then `codex exec resume` says it again
+    with open(cx_rollout, "a") as f:
+        f.write(CX_DEEP + _cx_tokens(1_000_100))      # this turn: 100 input tokens
+    t.account()                                       # never raises
+    assert t.usage["input"] + t.usage["cache_read"] == 100, t.usage
+
+
 def test_codex_without_a_model_is_priced_at_its_default(client, topic, cx, mx):
     _openai()
     s = client.post("/api/sessions", json={"path": topic, "message": "hi"}).json()
