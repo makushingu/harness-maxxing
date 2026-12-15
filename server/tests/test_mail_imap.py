@@ -742,3 +742,20 @@ def test_samples_read_before_a_check_are_not_kept_after_it(mx, monkeypatch):
     monkeypatch.setattr(store, "conn", racing)
     assert store.auth_samples("a")[0][0] == "mx.old"
     assert store.auth_samples("a")[0][0] == "mx.new"
+
+
+def test_excerpts_read_a_uid_that_comes_after_the_body(monkeypatch):
+    import contextlib
+    raw = b"Subject: hi\r\nContent-Type: text/plain\r\n\r\nthe body of the mail\r\n"
+
+    class M:
+        def uid(self, *a):                # some servers send UID after the literal, as FLAGS
+            return "OK", [(b"1 (BODY[]<0> {%d}" % len(raw), raw), b" UID 7)"]
+
+    @contextlib.contextmanager
+    def fake(acc):
+        yield M()
+    monkeypatch.setattr(imap, "session", fake)
+    monkeypatch.setattr(imap, "_select", lambda m, folder, readonly=False: None)
+    out = imap.excerpts({}, "INBOX", [7])
+    assert "the body of the mail" in out[7]["text"]

@@ -1250,10 +1250,14 @@ def excerpts(acc: dict, folder: str, uids: list[int], limit: int = EXCERPT_BYTES
         typ, data = m.uid("FETCH", ",".join(map(str, uids)), f"(UID BODY.PEEK[]<0.{int(limit)}>)")
         _ok(typ, data, "FETCH")
     out: dict[int, dict] = {}
-    for item in data:
+    for i, item in enumerate(data):
         if not isinstance(item, tuple):
             continue
-        u = _UID.search(item[0])
+        meta = item[0]
+        nxt = data[i + 1] if i + 1 < len(data) else None
+        if isinstance(nxt, bytes):
+            meta += nxt                                # the UID sometimes comes after the literal
+        u = _UID.search(meta)
         if not u or int(u.group(1)) not in uids:
             continue
         try:
