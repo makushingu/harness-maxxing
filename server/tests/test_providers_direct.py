@@ -226,3 +226,18 @@ def test_an_odd_cost_in_the_direct_catalogue_keeps_the_other_models(fresh, monke
     monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: io.BytesIO(body))
     got = pricelist.direct()["mistral"]
     assert got["mistral-large"]["prompt"] == 2e-6 and got["odd"]["prompt"] == 0.0
+
+
+def _serve(fresh, monkeypatch, catalogue: dict) -> None:
+    import io
+    import urllib.request
+    monkeypatch.setattr(pricelist, "_file", lambda: fresh["tmp"] / "prices" / "openrouter.json")
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: io.BytesIO(json.dumps(catalogue).encode()))
+
+
+def test_a_free_cache_read_is_not_billed_at_the_input_price(fresh, monkeypatch):
+    """models.dev writes a free cache read as the number 0: it was taken for "no cache price" (the input price)."""
+    _serve(fresh, monkeypatch, {"mistral": {"models": {
+        "m": {"name": "M", "tool_call": True, "cost": {"input": 2, "output": 6, "cache_read": 0}}}}})
+    assert pricelist.direct()["mistral"]["m"]["cache_read"] == 0.0
+    assert pricelist.cost_of("mistral/m", {"cache_read": 1_000_000}) == 0.0

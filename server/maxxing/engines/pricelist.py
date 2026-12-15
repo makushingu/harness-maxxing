@@ -138,7 +138,8 @@ def direct() -> dict[str, dict[str, dict]]:
                         models[str(mid)] = {
                             "name": str(m.get("name") or mid)[:120],
                             "prompt": float(c.get("input") or 0) / 1e6, "completion": float(c.get("output") or 0) / 1e6,
-                            "cache_read": float(c.get("cache_read") or c.get("input") or 0) / 1e6}
+                            "cache_read": float(c["cache_read"] if c.get("cache_read") is not None    # 0 = free
+                                                else c.get("input") or 0) / 1e6}
                     except (TypeError, ValueError):
                         continue
                 new[pid] = models
