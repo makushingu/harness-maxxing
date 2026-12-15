@@ -1382,3 +1382,14 @@ def test_a_notice_about_an_agent_is_not_a_red_alert(client, topic):
     feed.post("Writer: the run failed", "Boom", "error", "agents", ref=f"agent:{A}#failed", agent=A,
               actions=[{"id": "open", "label": "Open"}], notify=False)
     assert client.get(url).json()["alerts"] == 1
+
+
+def test_a_run_that_failed_to_start_holds_no_budget(mx):
+    """spawn.start failed: the session is in error with its message still queued; its hold no longer makes the
+    agent busy (nothing runs until the owner acts)."""
+    from maxxing.sessions import store
+    meta = store.new_meta(A, "run")
+    meta.update(state="error", queue=[{"text": "go", "attachments": []}], error="Could not start the turn")
+    store.create(meta)
+    st = {"held": {meta["id"]: {"usd": 4.0, "at": 0}}}
+    assert agents._held(st) == 0 and st["held"] == {}

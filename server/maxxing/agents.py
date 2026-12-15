@@ -2492,7 +2492,8 @@ def _held(st: dict, but: str | None = None) -> float:
         if not store.is_valid_id(sid):
             continue
         m = store.read_cached(sid)
-        live = (m.get("state") == "running" or bool(m.get("queue"))) if m else \
+        # a session in error (its runner failed to start) keeps its queue but runs nothing until the owner acts
+        live = (m.get("state") == "running" or (bool(m.get("queue")) and m.get("state") != "error")) if m else \
             time.time() - float((h or {}).get("at") or 0) < HOLD_START_S
         if live:
             keep[sid] = h
