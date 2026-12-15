@@ -52,7 +52,7 @@ import time
 import uuid
 from dataclasses import dataclass, field, replace as _replace
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 
 if __package__ in (None, ""):                       # path invocation
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -154,40 +154,52 @@ class Attempt:
 
 class _Stdin:
     """Claude's stdin, written by one thread in order (a big message never blocks the runner). A write error
-    (Claude gone) closes it."""
+    (Claude gone) closes it; `on_fail` of what was not written (that one and those after it) is then called, from
+    the writer thread."""
 
     def __init__(self, stream) -> None:
         self.stream = stream
         self.closed = False
-        self.q: queue.Queue[str | None] = queue.Queue()
+        self.q: queue.Queue[tuple[str, Callable[[], None] | None] | None] = queue.Queue()
+        self._lock = threading.Lock()
         threading.Thread(target=self._run, daemon=True).start()
 
-    def send(self, data: str) -> bool:
-        if self.closed:
-            return False
-        self.q.put(data)
-        return True
+    def send(self, data: str, on_fail: Callable[[], None] | None = None) -> bool:
+        with self._lock:
+            if self.closed:
+                return False
+            self.q.put((data, on_fail))
+            return True
 
     def close(self) -> None:
-        if not self.closed:
-            self.closed = True
-            self.q.put(None)
+        with self._lock:
+            if not self.closed:
+                self.closed = True
+                self.q.put(None)
 
     def _run(self) -> None:
         while True:
-            data = self.q.get()
+            item = self.q.get()
             try:
-                if data is None:
+                if item is None:
                     self.stream.close()
                     return
-                self.stream.write(data)
+                self.stream.write(item[0])
                 self.stream.flush()
             except (OSError, ValueError):
-                self.closed = True
+                with self._lock:
+                    self.closed = True
+                    lost = [item] + [self.q.get_nowait() for _ in range(self.q.qsize())]
                 try:
                     self.stream.close()
                 except (OSError, ValueError):
                     pass
+                for it in lost:
+                    if it is not None and it[1] is not None:
+                        try:
+                            it[1]()
+                        except Exception:  # noqa: BLE001 - the others are still put back
+                            pass
                 return
 
 
@@ -1282,7 +1294,7 @@ class Runner:
                   and not pr.turn_done and not self.steer_pending and not self.stop_flag.is_set()
                   and (self.current or {}).get("kind") not in ("compact", "handoff", "seed"))
             if ok:
-                ok = pr.stdin.send(self.driver.encode_message(build_prompt(head)))
+                ok = pr.stdin.send(self.driver.encode_message(build_prompt(head)), lambda: self._inject_lost(head))
             if not ok:
                 head.pop("inject", None)               # runs after the turn instead
                 m["queue"] = q
@@ -1303,6 +1315,15 @@ class Runner:
                                         "source": head.get("source") or "web", "kind": "user", "injected": True,
                                         **({"client_ids": head["client_ids"]} if head.get("client_ids") else {}),
                                         **_sender(head), **_mentions_shown(head), "at": time.time()})
+
+    def _inject_lost(self, head: dict) -> None:
+        """An injected message Claude's stdin could not take (closed just after the checks): back at the head of the
+        queue, run after the turn (writer thread)."""
+        item = {k: v for k, v in head.items() if k != "inject"}
+        with store.edit(self.sid) as m:
+            m["queue"] = [item] + list(m.get("queue") or [])
+            m["updated"] = time.time()
+        self.note("Your message could not be added to the running turn: it will be sent when the turn ends.")
 
     def _steer_as_inject(self) -> bool:
         """A sub-agent is at work: an interrupt would throw its work away. The steered message is added to the turn

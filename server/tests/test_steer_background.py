@@ -310,7 +310,7 @@ def _steer_runner(monkeypatch, head: dict):
             return None
     st = runner_mod._Stdin.__new__(runner_mod._Stdin)
     st.closed = False
-    st.send = lambda line: sent.append(line) or True     # type: ignore[method-assign]
+    st.send = lambda line, *a: sent.append(line) or True     # type: ignore[method-assign]
     pr = runner_mod._Proc(p=P(), stdin=st, lines=iter(()), err_chunks=[], t_err=None)  # type: ignore[arg-type]
     pr.agents = {"t1"}
     return r, pr, meta, sent
@@ -341,3 +341,26 @@ def test_a_message_added_to_the_turn_waits_for_the_sub_agent_result(monkeypatch)
     pr.agents.clear()                                                                 # the sub-agent's result came
     r._inject_step(pr)
     assert len(sent) == 1 and not r.inject_pending and meta["queue"] == []
+
+
+def test_a_message_added_to_the_turn_that_stdin_cannot_take_goes_back_in_the_queue(monkeypatch):
+    """Claude closes its stdin right after the checks: the injected message is put back to run after the turn,
+    never only shown in the log and lost."""
+    r, pr, meta, sent = _steer_runner(monkeypatch, {"text": "and also X", "inject": "turn1"})
+    r.steer_pending = False
+    pr.agents.clear()
+    monkeypatch.setattr(runner_mod.store, "append_log", lambda *a, **k: None)
+
+    class Gone:
+        def write(self, data):
+            raise BrokenPipeError(32, "Broken pipe")
+
+        def flush(self):
+            pass
+
+        def close(self):
+            pass
+    pr.stdin = runner_mod._Stdin(Gone())
+    r._inject_step(pr)
+    wait_for(lambda: meta["queue"], timeout=5)
+    assert meta["queue"] == [{"text": "and also X"}]
