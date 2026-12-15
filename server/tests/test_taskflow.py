@@ -756,3 +756,30 @@ def test_a_merge_while_the_board_is_damaged_is_written_once_it_is_back(mx, monke
     taskflow.scan()
     t = board.load()["tasks"][0]
     assert t["status"] == "done" and t["work"]["merged"] == {"local": True}
+
+
+def test_a_chain_session_never_linked_is_said_when_its_task_leaves_the_chain(mx, monkeypatch):
+    from maxxing import feed
+    from maxxing.api import tasks as board
+    _chained(board, "b")
+    said = []
+    monkeypatch.setattr(taskflow, "_unlinked", {})
+    monkeypatch.setattr(feed, "system", lambda title, body, *a, **k: said.append((title, body, *a)))
+    monkeypatch.setattr(store, "read", lambda sid: {"id": sid})
+    monkeypatch.setattr(taskflow, "_start", lambda task, by: "chain-sid")
+    real, busy = board.save, {"on": True}
+
+    def save(data):
+        if busy["on"]:
+            raise board._Changed()
+        return real(data)
+    monkeypatch.setattr(board, "save", save)
+    assert taskflow.advance() == []
+    assert taskflow._unlinked == {"b": "chain-sid"}
+    busy["on"] = False
+    data = board.load()
+    data["tasks"] = [t for t in data["tasks"] if t["id"] != "b"]    # deleted before its session was linked
+    board.save(data)
+    taskflow.advance()
+    assert taskflow._unlinked == {}
+    assert any("chain-sid" in " ".join(map(str, s)) for s in said), said

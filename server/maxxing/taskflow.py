@@ -193,7 +193,11 @@ def _advance(now: float | None) -> list[str]:
             stalled.append((t, waits))
     started = []
     for gone in set(_unlinked) - {t["id"] for t in ready}:
-        _unlinked.pop(gone, None)                    # no longer waiting in its chain: its session is not reused
+        sid = _unlinked.pop(gone, None)              # no longer waiting in its chain: its session is not reused
+        title = by[gone]["title"][:80] if gone in by else gone
+        feed.system(f"Task not linked: {title}", "Its session started but the task left its chain (deleted or "
+                    "started by hand) before it could be linked: the session runs without a task.", "warning",
+                    "tasks", f"/sessions?session={sid}")
     for t in ready:
         sid = _unlinked.pop(t["id"], None)           # started by an earlier round, tasks.json not written then
         if sid is None:
