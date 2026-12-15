@@ -302,5 +302,12 @@ def test_an_attachment_name_held_by_a_dangling_link_is_not_used(tmp_path):
 def test_a_tab_before_backticks_inside_a_block_does_not_close_it():
     """A tab is 4 columns (CommonMark): a tab + ``` line is code, not the closer - it closed the block, the rest
     came out as text and an orphan fence was left open."""
+def test_two_attachments_of_the_same_name_at_once_get_two_names(tmp_path):
+    folder = tmp_path / "attachments"
+    a = mcore._unique(folder / "report.pdf")
+    b = mcore._unique(folder / "report.pdf")             # the first one is not written yet
+    assert a != b and a.exists() and b.name == "report-2.pdf"
+
+
     out = mfmt.convert("```\n\t```\nx\n```", "markdown")
     assert out.count("\n```") == 1 and out.startswith("```\n\t`") and out.endswith("\nx\n```")
