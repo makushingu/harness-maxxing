@@ -40,6 +40,8 @@ topic, sandboxed agents, the small calls.
 
 - **Estimated cost**: Mistral Vibe says the tokens of a turn, not dollars. Harness prices them at the list prices of
   the provider's catalogue; a model without a list price shows no cost, and a budget is then refused.
+  It says what a turn used only when the turn ends: a budget is checked then and cannot stop a turn in the middle
+  (a turn that went past it is said).
 - **No thinking shown**: the default model does not think aloud.
 - When the provider never answers a request, Vibe waits up to 12 minutes before it says so: stop the turn and send the
   message again.

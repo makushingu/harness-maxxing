@@ -361,11 +361,16 @@ class Turn(helper.Turn):
         self._priced()
 
     def total(self, u: dict) -> None:
-        """The whole turn's tokens (contract.usage), for an agent that tells them once at the end."""
+        """The whole turn's tokens (contract.usage), for an agent that tells them once at the end: a budget is checked
+        then, the turn could not be cut sooner (said when it went past it)."""
         if any(u.values()):
             self.counted = True
             self.usage = dict(u)
+            was = self.over_budget
             self._priced()
+            if self.over_budget and not was:
+                helper.emit(contract.ev("note", level="warn", text=f"{self.eng.LABEL} says what a turn used only "
+                                        "when it ends: this turn went past its budget before it could be stopped."))
 
     def _priced(self) -> None:
         cost = self.price()

@@ -43,6 +43,8 @@ topic, sandboxed agents, the small calls, thinking.
 - **Estimated cost**: Antigravity says the tokens of a turn, not dollars. Harness prices them at the list price of the
   same Gemini model in OpenRouter's catalogue; a model named differently there (Gemini 3.1 Pro) shows no cost, and a
   budget is then refused.
+  It says what a turn used only when the turn ends: a budget is checked then and cannot stop a turn in the middle
+  (a turn that went past it is said).
 - It has a scheduler of its own and a remote-control mode, with no documented way to switch them off: use Harness's
   scheduled jobs.
 - Refused with the reason, never run on another engine: plan mode, the Ask me mode and an agent's approvals, Add to

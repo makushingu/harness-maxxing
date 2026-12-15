@@ -44,6 +44,8 @@ topic, sandboxed agents, the small calls, thinking with the models that think.
 
 - **Estimated cost**: Copilot CLI says the tokens of a turn, not dollars. Harness prices them at the list prices of
   the provider's catalogue; a model without a list price shows no cost, and a budget is then refused.
+  It says what a turn used only when the turn ends: a budget is checked then and cannot stop a turn in the middle
+  (a turn that went past it is said).
 - It writes two small identifier files in the server user's home folder (`.state/gh`, `.cache/Microsoft`).
 - Refused with the reason, never run on another engine: plan mode, the Ask me mode and an agent's approvals, Add to
   task, side questions, an agent's own rules. Pictures attached to a message are given as file paths. It cannot ask

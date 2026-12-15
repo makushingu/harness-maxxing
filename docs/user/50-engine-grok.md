@@ -42,6 +42,8 @@ topic, sandboxed agents, the small calls.
 
 - **Estimated cost**: Grok Build says the tokens of a turn, not dollars. Harness prices them at the list prices of
   the provider's catalogue; a model without a list price shows no cost, and a budget is then refused.
+  It says what a turn used only when the turn ends: a budget is checked then and cannot stop a turn in the middle
+  (a turn that went past it is said).
 - Each new session carries about 15,000 tokens of Grok Build's own instructions: a short message costs more than
   with other engines.
 - **No thinking shown.** A session goes on only from the folder it was started in.

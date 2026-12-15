@@ -102,3 +102,12 @@ def test_grok_is_listed_as_beta_and_its_install_decompresses_once(mx, monkeypatc
     b.write_text("")
     assert grok.binary() == str(b)
     assert json.dumps(grok.SWITCHES)                              # nothing leaves, nothing updates
+
+
+def test_a_turn_past_its_budget_says_it_could_only_be_checked_at_its_end(mx):
+    """Grok Build says its tokens in the prompt's reply only: the budget cannot cut the turn sooner, and that is
+    said instead of passing for a turn stopped in time."""
+    evs, _, p = _run(mx, "grok", "hello", env={"XAI_API_KEY": "x"}, budget_usd=0.001)
+    res = evs[-1]
+    assert res["stop_reason"] == "budget" and res["cost_usd"] > 0.001, (evs, p.stderr)
+    assert any(e["type"] == "note" and "went past its budget" in e["text"] for e in evs), evs
