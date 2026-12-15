@@ -323,6 +323,8 @@ function PrBadge({ pr, checks, full }: { pr: { number: number; url: string; draf
 }
 
 type Act = 'commit' | 'push' | 'pr'
+/** A pull request from these branches would first push to them (the server refuses it): create a branch first. */
+const BASES = ['main', 'master']
 
 /** Commit (message proposed on demand: ✨, or a click on Commit with an empty message), push, pull request, new branch. */
 function GitActions({ sid, scope, repo, st }: { sid: string; scope: ChangesScope; repo: RepoChanges; st: NonNullable<ReturnType<typeof useRepoStatus>['data']> }) {
@@ -410,7 +412,7 @@ function GitActions({ sid, scope, repo, st }: { sid: string; scope: ChangesScope
     }
   }
   const canPush = !!st.branch && (st.ahead > 0 || !st.upstream) && st.dirty === 0
-  const canPr = !!st.github && !!st.branch && !st.pr && st.dirty === 0 && !!st.upstream && !['main', 'master'].includes(st.branch)
+  const canPr = !!st.github && !!st.branch && !st.pr && st.dirty === 0 && !!st.upstream && !BASES.includes(st.branch)
   const spin = (k: typeof busy) => (busy === k ? <Loader2 className="animate-spin" /> : null)
 
   return (
@@ -462,7 +464,7 @@ function GitActions({ sid, scope, repo, st }: { sid: string; scope: ChangesScope
               <DropdownMenuContent align="start">
                 <DropdownMenuItem onSelect={() => void commit('commit')}>{t('code.commit')}</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => void commit('push')} disabled={!st.branch}>{t('code.commitPush')}</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => void commit('pr')} disabled={!st.github || !st.branch}>{t('code.commitPr')}</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void commit('pr')} disabled={!st.github || !st.branch || BASES.includes(st.branch)}>{t('code.commitPr')}</DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => setBranching(true)}>{t('code.newBranch')}</DropdownMenuItem>
               </DropdownMenuContent>

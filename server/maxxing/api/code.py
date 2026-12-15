@@ -215,12 +215,12 @@ def _pull(body: PullIn) -> dict:
         raise GitError(400, "not_github", "this repository has no GitHub remote named origin")
     if not head.get("branch"):
         raise GitError(400, "detached", "not on a branch: create a branch first")
-    if not head.get("upstream") or head.get("ahead"):
-        head = codediff.push(r)
     base = (body.base or codediff.default_base(r) or "main").removeprefix("origin/")
-    if base == head["branch"]:
+    if base == head["branch"]:                       # checked before pushing: never a push to the base itself
         raise GitError(400, "same_branch", "create a branch first: a pull request needs another branch than "
                                            f"{base}")
+    if not head.get("upstream") or head.get("ahead"):
+        head = codediff.push(r)
     subjects = [c["subject"] for c in codediff.commits(r, f"origin/{base}")]
     title = (body.title or (subjects[-1] if len(subjects) == 1 else (subjects[0] if subjects else head["branch"])))
     text = body.body if body.body is not None else _pr_text(r, subjects)

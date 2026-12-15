@@ -490,6 +490,18 @@ def test_api_commit_push_and_pull_request(client, worked, tmp_path, monkeypatch)
         srv.close()
 
 
+def test_a_pull_request_from_the_base_branch_pushes_nothing(client, worked, tmp_path):
+    # "Commit, push and PR" on main pushed main to origin, then refused the pull request (same branch).
+    sid, folder = worked
+    bare = tmp_path / "origin.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+    _git(folder, "remote", "add", "origin", "https://github.com/acme/app.git")
+    _git(folder, "config", "remote.origin.pushurl", str(bare))
+    out = client.post("/api/code/pr", json={"repo": str(folder)})
+    assert out.status_code == 400 and out.json()["error"] == "same_branch"
+    assert not _git(bare, "for-each-ref")
+
+
 def test_api_commit_message_needs_a_change(client, worked):
     _, folder = worked
     _git(folder, "add", ".")
