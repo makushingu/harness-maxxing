@@ -140,7 +140,7 @@ function Pane({ at, path, index, count, fullscreen, canFull, onFull, swipe }: Pr
         ) : q.isError ? (
           <EmptyState icon={CircleAlert} title={errorMessage(q.error)} className="flex-1" />
         ) : at.path != null ? (
-          file ? <PrFileBody pr={pr!} file={file} /> : <EmptyState icon={FileQuestion} title={t('code.fileGone')} className="flex-1" />
+          file ? <PrFileBody key={file.path} pr={pr!} file={file} /> : <EmptyState icon={FileQuestion} title={t('code.fileGone')} className="flex-1" />
         ) : (
           <Overview pr={pr!} tab={at.tab} onTab={(tab) => show(prPath({ full: at.full, n: at.n, tab }), useFileViewer.getState().list)} onFile={(f) => show(prPath({ full: at.full, n: at.n, path: f.path }), useFileViewer.getState().list)} />
         )}

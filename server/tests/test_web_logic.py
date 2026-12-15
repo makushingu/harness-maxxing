@@ -2258,3 +2258,7 @@ def test_more_than_20_undos_are_sent_in_batches(tmp_path):
     out = _run_ts(tmp_path, CODE / "undoStack.ts", "return m.undoBatches(Array.from({length: 45}, (_, i) => i)).map((b) => b.length)")
     assert out == [20, 20, 5]
     assert "for (const part of undoBatches(repos))" in _src("features", "code", "api.ts")
+
+
+def test_a_line_comment_being_written_does_not_follow_the_next_file():
+    assert "<PrFileBody key={file.path} " in _src("features", "code", "PrPane.tsx")
