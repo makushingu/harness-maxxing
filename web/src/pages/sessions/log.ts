@@ -72,6 +72,8 @@ export type LogState = {
   /** The first `init` of these events, when it came before any turn start: a new process? (`null`: a turn
    *  start came first; `undefined`: neither yet). It answers for a turn started at the end of the page before. */
   headNew?: boolean | null
+  /** A transcript whose voice message is on an older page (attached when that page gets loaded). */
+  heardBefore?: Ev<'voice_text'>
 }
 
 const EARLIER_EVENTS = 200
@@ -150,7 +152,7 @@ function fold(st: LogState, evs: SessionEvent[], next: number, sid: string, keyP
   let ownTasks = false // copy st.tasks once, on the first change of this fold
   let taskOf = st.taskOf
   let ownTaskOf = false
-  let { count, lastModel, lastUserAt, turnOpen, cut, headNew } = st
+  let { count, lastModel, lastUserAt, turnOpen, cut, headNew, heardBefore } = st
   const setTask = (tk: Task) => {
     if (!ownTasks) {
       tasks = { ...tasks }
@@ -292,17 +294,19 @@ function fold(st: LogState, evs: SessionEvent[], next: number, sid: string, keyP
         break
       case 'voice_text': {
         // The transcript belongs to the last voice message (written by the runner right after it).
-        for (let i = items.length - 1; i >= 0; i--) {
+        let i = items.length - 1
+        for (; i >= 0; i--) {
           const it = items[i]
           if (it.kind !== 'user') continue
           if (it.ev.voice?.length && !it.heard) items[i] = { ...it, heard: ev }
           break
         }
+        if (i < 0 && !heardBefore) heardBefore = ev // its message is on an older page
         break
       }
     }
   }
-  return { ...st, items, toolIdx, orphans, hidden, tasks, taskOf, count, lastModel, lastUserAt, next, turnOpen, cut, headNew }
+  return { ...st, items, toolIdx, orphans, hidden, tasks, taskOf, count, lastModel, lastUserAt, next, turnOpen, cut, headNew, heardBefore }
 }
 
 function mergeTask(cur: Task | undefined, ev: TaskEvent): Task {
@@ -368,6 +372,15 @@ function foldBefore(st: LogState, evs: SessionEvent[], start: number, moreBefore
     return relink(r ? { ...it, result: r } : it)
   })
   for (const [id, r] of Object.entries(st.orphans)) if (!(id in older.toolIdx)) orphans[id] = r
+  // A transcript of the newer page whose voice message is on this one (fold's case 'voice_text').
+  let heardBefore = st.heardBefore
+  for (let i = heardBefore ? head.length - 1 : -1; i >= 0; i--) {
+    const u = head[i]
+    if (u.kind !== 'user') continue
+    if (u.ev.voice?.length && !u.heard) head[i] = { ...u, heard: heardBefore }
+    heardBefore = undefined
+    break
+  }
   let tail = st.items
   // The model row is only shown when the model changes: drop the first one if the older page ends on it.
   const firstInit = tail.findIndex((it) => it.kind === 'init')
@@ -441,6 +454,7 @@ function foldBefore(st: LogState, evs: SessionEvent[], start: number, moreBefore
     taskOf,
     cut: older.cut || newerTurn,
     headNew: older.headNew !== undefined ? older.headNew : st.headNew,
+    heardBefore: heardBefore ?? older.heardBefore,
     batches: st.batches + 1,
     lastModel: st.lastModel ?? older.lastModel,
     lastUserAt: st.lastUserAt ?? older.lastUserAt,

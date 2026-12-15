@@ -722,6 +722,15 @@ def test_revert_is_offered_on_the_message_that_started_the_turn_not_on_one_added
     assert out == [[["A", 4], ["B", None]], [["A", 4], ["B", None]]]
 
 
+def test_a_voice_message_on_an_older_page_gets_its_transcript(tmp_path):
+    out = _log_ts(tmp_path, """
+      const ready = { ...m.getLog('x'), status: 'ready' }
+      const newer = m.fold(ready, [{ type: 'voice_text', text: 'hello there', error: null, at: 2 }], 1, 'x', 'e', false)
+      const st = m.foldBefore(newer, [{ type: 'user', text: '', source: 'web', at: 1, voice: ['/a.webm'] }], 0, false, 'x')
+      return st.items.map((it) => it.heard?.text ?? null)""")
+    assert out == ["hello there"]
+
+
 def test_waiting_for_a_log_still_loading_waits_for_its_events(tmp_path):
     out = _log_ts(tmp_path, """
       let release
