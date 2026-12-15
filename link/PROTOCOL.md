@@ -73,7 +73,7 @@ Any other failure -> reconnect with backoff 1 s, 2 s, 4 s ... 60 s (+ up to 20 %
 ### server -> device; reply `{"t":"ok","id",...}` or `{"t":"err","id","code","message"}`
 Requests are run one at a time, in order (input never interleaves). At most 16 may wait; more -> `busy`.
 Desktop (after 0.1.1): a request is run only on the connection it came on: those still waiting when it drops are dropped,
-never run on the next one (the server retries them); one that waited more than 20 s -> `failed`, not run.
+never run on the next one (the server retries them); one that waited more than 20 s (14 s for `input`, `tap_node`, `set_text`: the server gives them up after 15 s) -> `failed`, not run.
 
 - `{"t":"shot","id","max_w":1280,"quality":70}` ->
   `{"t":"ok","id","jpeg":"<base64>","w":1280,"h":720,"sw_screen":2560,"sh_screen":1440}`.

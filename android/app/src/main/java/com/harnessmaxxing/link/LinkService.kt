@@ -316,8 +316,9 @@ class LinkService : Service() {
         // Queued on a connection that dropped: the server gave up on it (and may retry on the new
         // one), so running it now could click twice.
         if (gen != generation) return
-        if (SystemClock.elapsedRealtime() - queuedAt > STALE_MS) {
-            if (f.id != null) socket.send(Protocol.err(f.id, Protocol.Err.BUSY, "The request waited over 20 s in the queue: not run"))
+        val limit = if (f.t in SHORT_WAIT) STALE_ACT_MS else STALE_MS
+        if (SystemClock.elapsedRealtime() - queuedAt > limit) {
+            if (f.id != null) socket.send(Protocol.err(f.id, Protocol.Err.BUSY, "The request waited over ${limit / 1000} s in the queue: not run"))
             return
         }
         val reply: String? = try {
@@ -469,6 +470,9 @@ class LinkService : Service() {
         private val ACTING = setOf("input", "tap_node", "set_text", "open")
         /** A request still waiting after this long is not run (the server timed out: 15-20 s). */
         private const val STALE_MS = 20_000L
+        /** These the server gives up on after 15 s (devices/hub.py): never run later (a second tap). */
+        private val SHORT_WAIT = setOf("input", "tap_node", "set_text")
+        private const val STALE_ACT_MS = 14_000L
 
         fun start(context: Context, action: String? = null) {
             val i = Intent(context, LinkService::class.java)

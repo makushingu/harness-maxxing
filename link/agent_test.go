@@ -460,6 +460,12 @@ func TestStaleRequests(t *testing.T) {
 	if stale(queued{conn: c1, at: now.Add(-maxWaitReq - time.Second)}, c1, now) == "" {
 		t.Fatal("old request kept")
 	}
+	if stale(queued{r: request{T: "input"}, conn: c1, at: now.Add(-16 * time.Second)}, c1, now) == "" {
+		t.Fatal("click run after the server gave up on it (15 s)")
+	}
+	if stale(queued{r: request{T: "shot"}, conn: c1, at: now.Add(-16 * time.Second)}, c1, now) != "" {
+		t.Fatal("picture of 16 s dropped (the server waits 20 s)")
+	}
 
 	// queued without a connection (it died): the worker never runs it
 	be := newFakeBackend()

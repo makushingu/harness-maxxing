@@ -40,6 +40,7 @@ var (
 	dialWait    = 20 * time.Second
 	stableAfter = 30 * time.Second
 	maxWaitReq  = 20 * time.Second // a request waiting longer was given up by the server (15-20 s): not run
+	maxWaitAct  = 14 * time.Second // input, tap_node, set_text: the server gives up on them after 15 s
 	backoffBase = time.Second
 	backoffMax  = 60 * time.Second
 
@@ -185,12 +186,15 @@ type queued struct {
 	at   time.Time
 }
 
+// shortWait: requests the server gives up on after 15 s (devices/hub.py TIMEOUTS), never run later (a second click).
+var shortWait = map[string]bool{"input": true, "tap_node": true, "set_text": true}
+
 // stale says why a queued request must not run ("" = run it).
 func stale(q queued, cur *websocket.Conn, now time.Time) string {
 	switch {
 	case q.conn == nil || q.conn != cur:
 		return "its connection is gone"
-	case now.Sub(q.at) > maxWaitReq:
+	case now.Sub(q.at) > maxWaitReq, now.Sub(q.at) > maxWaitAct && shortWait[q.r.T]:
 		return "waited too long"
 	}
 	return ""
