@@ -128,9 +128,13 @@ fetch_code() {
   if [ -n "$SOURCE_DIR" ]; then
     [ -f "$SOURCE_DIR/server/pyproject.toml" ] || die "$SOURCE_DIR is not a copy of Harness Maxxing (no server/pyproject.toml)"
     mkdir -p "$INSTALL_DIR"
-    rsync -a --delete --exclude .git --exclude node_modules --exclude .venv --exclude __pycache__ "$SOURCE_DIR/" "$INSTALL_DIR/" \
-      || die "could not copy $SOURCE_DIR"
-    ok "copied from $SOURCE_DIR (no remote: updates come from a newer copy)"
+    if [ -d "$INSTALL_DIR/.git" ] && [ -n "$(git -C "$INSTALL_DIR" status --porcelain 2>/dev/null)" ]; then
+      warn "the code in $INSTALL_DIR has local changes: kept as it is (maxxing custom save, then run this again)"
+    else
+      rsync -a --delete --exclude .git --exclude node_modules --exclude .venv --exclude __pycache__ "$SOURCE_DIR/" "$INSTALL_DIR/" \
+        || die "could not copy $SOURCE_DIR"
+      ok "copied from $SOURCE_DIR (no remote: updates come from a newer copy)"
+    fi
   elif [ -d "$INSTALL_DIR/.git" ]; then
     git -C "$INSTALL_DIR" fetch --quiet origin "$BRANCH" || die "git fetch failed (network?)"
     if [ -n "$(git -C "$INSTALL_DIR" status --porcelain 2>/dev/null)" ]; then

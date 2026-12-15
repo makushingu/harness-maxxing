@@ -145,3 +145,20 @@ def test_options_of_install_sh_never_start_an_install_on_a_mac(arg, says, tmp_pa
     r = sh(f'mac_args {arg}; echo INSTALLING', tmp_path)
     assert "INSTALLING" not in r.stdout and says in r.stdout + r.stderr
     assert "INSTALLING" in sh('mac_args --yes; echo INSTALLING', tmp_path).stdout
+
+
+def test_a_copy_never_overwrites_uncommitted_changes_of_the_install(tmp_path):
+    """rsync --delete from an unpacked copy wiped the local changes of a git install without a word."""
+    src, dest = tmp_path / "src", tmp_path / "app"
+    for d in (src, dest):
+        (d / "server/maxxing").mkdir(parents=True)
+        (d / "server/pyproject.toml").write_text("[project]\n")
+        (d / "server/maxxing/deps.toml").write_text("")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(dest)]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "x"], check=True)
+    (dest / "server/mine.py").write_text("my change")
+    r = sh(f'USER_ROOT="{tmp_path}"; INSTALL_DIR="{dest}"; SOURCE_DIR="{src}"; fetch_code', tmp_path)
+    assert (dest / "server/mine.py").read_text() == "my change", r.stdout + r.stderr
+    assert "local changes" in r.stdout
