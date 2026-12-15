@@ -84,7 +84,7 @@ import { AsidePanel, useAside } from './Aside'
 import { LayoutPicker } from './LayoutPicker'
 import { MIN_W } from './layouts'
 import { EASE_OUT, reducedMotion } from '@/lib/presence'
-import { focusComposer, groupAt, MAX_STACK, outboxMove, saveDraft, saveQuotes, seedComposer, useSessionsUI, usePending, usePendingFor, type Col, type OutboxEntry, type Seed } from './store'
+import { focusComposer, groupAt, loadDraft, MAX_STACK, outboxMove, saveDraft, saveQuotes, seedComposer, useSessionsUI, usePending, usePendingFor, type Col, type OutboxEntry, type Seed } from './store'
 import { Thread, type ThreadHandle } from './Thread'
 import { Composer, type ComposerHandle } from './Composer'
 import { VoiceCall } from '@/features/voice/VoiceCall'
@@ -1369,7 +1369,10 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
       if (task) void api.post(`/api/tasks/${seg(task)}/session`, { session: s.id }).catch(() => undefined)   // the task follows this session
       seedEmptyLog(s.id)
       usePending.getState().add(s.id, pending)
-      if (!body.voice) saveDraft(`new:${col.path}`, '')
+      // what was typed while the session was being created (the next message) goes on in it
+      const next = loadDraft(`new:${col.path}`)
+      saveDraft(`new:${col.path}`, '')
+      if (next.trim()) saveDraft(s.id, next)
       becomeSession(col.key, s.id)
       requestAnimationFrame(() => focusComposer(col.key))
       return true

@@ -421,6 +421,7 @@ export const Composer = React.forwardRef<ComposerHandle, {
     const keptPicked = picked
     setPicked([])
     setPrompt('')
+    saveDraft(draftKey, '') // at once: the draft holds only what is typed next (a new session takes it over, NewSessionColumn)
     const keep = atts
     setAtts([])
     const kept = quotes
