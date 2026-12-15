@@ -163,3 +163,29 @@ def test_a_last_call_is_written_even_if_no_other_call_follows(engine, monkeypatc
     while time.monotonic() < deadline and out() != 7:
         time.sleep(0.05)
     assert out() == 7 and not lmu._pending
+
+
+def test_a_call_is_not_held_while_another_process_writes_the_file(engine, monkeypatch):
+    import fcntl
+    monkeypatch.setattr(lmu, "FLUSH_S", 3600)
+    lmu.record("qwen3:4b", tokens_out=1)
+    if lmu._timer:
+        lmu._timer.cancel()
+        lmu._timer = None
+    lk = open(lmu._path().with_suffix(".lock"), "a")      # another process (CLI, voice job) holds the file
+    fcntl.flock(lk, fcntl.LOCK_EX)
+    try:
+        writer = threading.Thread(target=lmu.flush, daemon=True)
+        writer.start()
+        time.sleep(0.3)                                   # the flush waits for the file lock
+        t0 = time.monotonic()
+        call = threading.Thread(target=lambda: lmu.record("qwen3:4b", tokens_out=2), daemon=True)
+        call.start()
+        call.join(2.0)
+        took = time.monotonic() - t0
+    finally:
+        fcntl.flock(lk, fcntl.LOCK_UN)
+        lk.close()
+    writer.join(5.0)
+    assert took < 0.2
+    assert lmu.summary(1)["total"]["out"] == 3

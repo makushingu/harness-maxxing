@@ -118,12 +118,13 @@ def flush() -> None:
             return
         pending = {d: dict(v) for d, v in _pending.items()}
         _pending.clear()
-        try:
-            with open(_path().with_suffix(".lock"), "a") as lk:   # other processes (voice jobs, CLI) count too
-                fcntl.flock(lk, fcntl.LOCK_EX)
-                _merge(pending)
-        except Exception:  # noqa: BLE001 - kept for the next try
-            log.exception("could not save the usage of the local models")
+    try:                                     # without _lock: record() runs on the event loop, never waits for the file
+        with open(_path().with_suffix(".lock"), "a") as lk:   # other processes (voice jobs, CLI) count too
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            _merge(pending)
+    except Exception:  # noqa: BLE001 - kept for the next try
+        log.exception("could not save the usage of the local models")
+        with _lock:
             for day, rows in pending.items():
                 for k, add in rows.items():
                     c = _pending.setdefault(day, {}).setdefault(k, dict.fromkeys(FIELDS, 0))
