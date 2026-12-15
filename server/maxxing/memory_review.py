@@ -426,8 +426,11 @@ def _apply(pid: str) -> str:
 
 
 def _old_line(lines: list[str], old: str) -> str:
-    """The line of the memory a replace or remove takes: the first line that contains `old`."""
-    return next((ln for ln in lines if old in ln), old)
+    """The line of the memory a replace or remove takes: the bullet that is exactly `old` (with or without its "- "),
+    else the first line that contains it. "- Deploy with make" must not take "- Deploy with make and ssh" above it."""
+    want = old.strip().removeprefix("- ").strip()
+    return next((ln for ln in lines if ln.strip().removeprefix("- ").strip() == want), None) \
+        or next((ln for ln in lines if old in ln), old)
 
 
 _DATED = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")

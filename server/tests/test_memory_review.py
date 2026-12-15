@@ -332,6 +332,15 @@ def test_the_last_bullet_of_a_memory_without_a_final_newline(mx, action):
     assert mem.read_text() == "# Memory\n\n- Keep me.\n- Old fact.\n"
 
 
+@pytest.mark.parametrize("action", ["replace", "remove"])
+@pytest.mark.parametrize("old", ["- Deploy with make", "Deploy with make"])
+def test_the_exact_bullet_is_taken_before_a_longer_one_above_it(mx, action, old):
+    mem = config.workspace() / "memory.md"
+    mem.write_text("# Memory\n\n- Deploy with make and ssh\n- Deploy with make\n")
+    assert mr.apply(_stored(action=action, old=old)) == action + "d"
+    assert mem.read_text() == "# Memory\n\n- Deploy with make and ssh\n" + (NEW if action == "replace" else "")
+
+
 def test_a_proposal_stored_while_another_is_written_is_kept(mx, monkeypatch):
     import threading
     pid, levels, other = _stored(), mr.levels, []
