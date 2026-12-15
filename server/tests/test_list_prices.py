@@ -85,3 +85,12 @@ def test_a_budget_is_refused_on_a_model_without_a_list_price(mx, monkeypatch):
         assert "cannot put a price" in why, eid
         assert engines.unsupported(eid, agent=True, budget=True, model="openrouter/openai/gpt-6.2-sol") == "", eid
     assert "cannot put a price" in engines.unsupported("antigravity", agent=True, budget=True, model="gemini/x-9")
+
+
+def test_a_cheap_codex_model_still_has_a_price_for_a_budget(mx, monkeypatch):
+    """At $0.10 and $0.20 a million tokens, one token each way rounded to 0 dollars: the model passed for one
+    without a list price and an agent's budget was refused on it."""
+    monkeypatch.setattr(codex, "_prices_mem", {"at": 1e18, "models": {"openai/gpt-cheap": {
+        "prompt": 1e-7, "completion": 2e-7, "cache_read": 1e-8}}})
+    monkeypatch.setattr(codex, "subscription_signed_in", lambda: False)
+    assert codex.Driver().can_price("gpt-cheap")

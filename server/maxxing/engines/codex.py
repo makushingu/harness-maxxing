@@ -1036,7 +1036,7 @@ class Driver(helper.HelperEngine):
             return False
         if not name.startswith("openrouter/") and subscription_signed_in():
             return False
-        return cost_of(name, {"input": 1, "output": 1}) > 0
+        return cost_of(name, {"input": 1_000_000, "output": 1_000_000}) > 0     # a cheap model never rounds to 0
 
 
 def main(argv: list[str]) -> int:
