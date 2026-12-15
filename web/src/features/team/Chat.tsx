@@ -397,6 +397,7 @@ export function ChatView({ team, chatId, onBack, compact, headerExtra, leading }
           replyTo={replyTo}
           replyName={replyTo ? nameOf(team, replyTo.author, t('team.you')) : ''}
           onCancelReply={() => setReplyTo(null)}
+          onRestoreReply={(m) => setReplyTo((cur) => cur || m)}
           editing={editing}
           onCancelEdit={() => setEditing(null)}
           onEditLast={editLast}
@@ -1023,9 +1024,10 @@ const loadTeamDraft = (chatId: string) => ls.get(teamDraftKey(chatId)) || ''
 const saveTeamDraft = (chatId: string, text: string) => (text ? ls.set(teamDraftKey(chatId), text) : ls.remove(teamDraftKey(chatId)))
 
 function Composer({
-  chatId, title, compact, onPoll, replyTo, replyName, onCancelReply, editing, onCancelEdit, onEditLast, ref,
+  chatId, title, compact, onPoll, replyTo, replyName, onCancelReply, onRestoreReply, editing, onCancelEdit, onEditLast, ref,
 }: {
   chatId: string; title: string; compact?: boolean; onPoll: () => void; replyTo: TeamMessage | null; replyName: string; onCancelReply: () => void
+  onRestoreReply: (m: TeamMessage) => void
   editing: TeamMessage | null; onCancelEdit: () => void; onEditLast: () => void; ref?: React.Ref<{ add: (files: File[]) => void }>
 }) {
   const t = useT()
@@ -1104,14 +1106,20 @@ function Composer({
     }
     if ((!v && !ready.length) || uploading) return
     const files = ready.map((p) => p.file!)
+    const sent = pending
+    const reply = replyTo
     setText('')
     setPending([])
     lastTyping.current = 0
-    // A failed send puts its text back, in the box or (the box is gone: another page) in the chat's draft.
-    send.mutateAsync({ cid: chatId, text: v, files, reply_to: replyTo?.id }).catch(() => {
+    // A failed send puts its text back, in the box or (the box is gone: another page) in the chat's draft; in the box
+    // its files and the message it answered come back too.
+    send.mutateAsync({ cid: chatId, text: v, files, reply_to: reply?.id }).catch(() => {
       const join = (cur: string) => [v, cur].filter(Boolean).join('\n\n')
-      if (alive.current) setText(join)
-      else saveTeamDraft(chatId, join(loadTeamDraft(chatId)))
+      if (alive.current) {
+        setText(join)
+        setPending((p) => [...sent, ...p])
+        if (reply) onRestoreReply(reply)
+      } else saveTeamDraft(chatId, join(loadTeamDraft(chatId)))
     })
     onCancelReply()
   }
