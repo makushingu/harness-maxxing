@@ -813,6 +813,8 @@ def update_account(aid: str) -> dict:
                     back(name, SNAPSHOT) if back is incus.restore else back(name)
                 except IncusError as e2:
                     log.write(f"[hub] {back.__name__}: {e2}\n".encode())
+            # a failed restore leaves the container running with the service stopped before the snapshot
+            incus.exec_(name, ["systemctl", "start", SERVICE], timeout=120, stdout=log)
             journal("update_failed", aid, str(e))
             return {"account": aid, "ok": False, "message": str(e)}
     _edit(aid, version=__version__)
