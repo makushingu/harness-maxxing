@@ -321,10 +321,13 @@ def check_enter(token: str) -> bool:
     """True once for a fresh token signed with this account's key."""
     doc = load()
     parts = (token or "").split(".")
-    if not doc or len(parts) != 3 or not parts[0].isdigit():
+    key = doc.get("enter_key") if doc else None
+    # an odd token or a hand-written managed.json is a refusal, never an error (the route needs no sign-in)
+    if (not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{64}", key) or len(parts) != 3
+            or not re.fullmatch(r"[0-9]{1,12}", parts[0]) or not re.fullmatch(r"[0-9a-f]{64}", parts[2])):
         return False
     body = f"{parts[0]}.{parts[1]}"
-    want = hmac.new(bytes.fromhex(doc["enter_key"]), body.encode(), hashlib.sha256).hexdigest()
+    want = hmac.new(bytes.fromhex(key), body.encode(), hashlib.sha256).hexdigest()
     now = time.time()
     if not hmac.compare_digest(want, parts[2]) or int(parts[0]) < now:
         return False

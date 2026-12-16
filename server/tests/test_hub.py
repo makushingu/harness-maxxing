@@ -394,6 +394,24 @@ def test_the_administrator_enters_once_and_the_owner_is_told(client):
     assert any("administrator" in e["title"] for e in feed.list_events()["events"])
 
 
+@pytest.mark.parametrize("tok", ["9999999999.abc." + "\u00e9" * 64, "\u00b2.abc." + "0" * 64, "9999999999.abc.zz"])
+def test_an_odd_entry_token_is_refused_not_an_error(client, tok):
+    from fastapi.testclient import TestClient
+    managed.apply(doc())
+    anon = TestClient(client.app, raise_server_exceptions=False)
+    assert anon.get("/api/managed/enter", params={"t": tok}, follow_redirects=False).status_code == 403
+    assert managed.check_enter(tok) is False
+
+
+def test_a_managed_file_without_entry_key_refuses_the_entry_link(client):
+    from fastapi.testclient import TestClient
+    config.write_json(managed.path(), {"account": "alice"}, mode=0o600)
+    anon = TestClient(client.app, raise_server_exceptions=False)
+    tok = managed.sign_enter("ab" * 32)
+    assert anon.get("/api/managed/enter", params={"t": tok}, follow_redirects=False).status_code == 403
+    assert managed.check_enter(tok) is False
+
+
 def test_brand_logo_is_served_and_scripts_are_refused(client, box):
     png = b"\x89PNG\r\n\x1a\n" + b"0" * 64
     r = client.put("/api/hub/org/logo", content=png, headers={"content-type": "image/png"})
