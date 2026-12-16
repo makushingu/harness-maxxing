@@ -2142,16 +2142,17 @@ def _goto_start(start: str | None, old: str) -> bool:
     return True
 
 
-def _back_to(old: str) -> str:
+def _back_to(old: str) -> str | None:
     """The code directory as it was before the update: the branch it was on, its commit, the uncommitted changes
     (auto-saved on the new branch after a `--branch` switch: carried back as the same customization), the web/ edits
-    set aside. -> the commit it ends on (the rollback point, moved when the auto-save was carried back)."""
+    set aside. -> the commit it ends on (the rollback point, moved when the auto-save was carried back); None (said)
+    when what ran before cannot be checked out: the code directory still holds the new version then."""
     from . import customs
     if not _goto_start(_UPDATE_CTX.get("branch"), old):
         line(FAIL, f"cannot check out what ran before ({_UPDATE_CTX.get('branch') or old[:8]}): the code directory "
                    f"was left as it is", f"inspect: git -C {config.CODE} status")
         _unstash_web()
-        return old
+        return None
     customs.git("reset", "-q", "--hard", old)
     saved = _UPDATE_CTX.pop("saved", None)
     if saved:
@@ -2180,15 +2181,25 @@ def _unstash_web() -> None:
                  f"git -C {config.CODE} stash list  (then: git stash pop)")
 
 
-def _rollback(old: str, reason: str, restart: bool, **info) -> None:
-    """Back to the code that was running before the update (customizations included)."""
+def _rollback(old: str, reason: str, restart: bool, **info) -> bool:
+    """Back to the code that was running before the update (customizations included). -> False (said, notified)
+    when the code cannot be put back: no restart then, the code directory still holds the new version."""
     from . import customs
-    old = _back_to(old)
+    back = _back_to(old)
+    if back is None:
+        customs.set_pending(reason=reason, **{"from": old}, rollback_failed=True, **info)
+        line(FAIL, f"could not roll back to {old[:8]} - the code directory still holds the new version",
+             f"free the branch, then: maxxing update --rollback  (inspect: git -C {config.CODE} worktree list)")
+        _notify(f"Harness Maxxing: the update failed ({reason}) and could not be rolled back - the code directory "
+                f"still holds the new version. Open the topic {update_topic()} and say: update")
+        return False
+    old = back
     _sync_deps()
     if restart:
         systemctl("restart", SERVICE, timeout=60)
     customs.set_pending(reason=reason, **{"from": old}, **info)
     line(WARN, f"rolled back to {old[:8]} - the previous version keeps running")
+    return True
 
 
 def _notify(text: str) -> None:
@@ -2372,7 +2383,10 @@ def _update_code(a) -> int:
                     included += 1
                     line(INFO, f"customization \"{c['title']}\" is now included in branch {branch}")
                 elif status != "ok":
-                    _back_to(old)
+                    if _back_to(old) is None:
+                        line(FAIL, f"customization \"{c['title']}\" cannot be carried to branch {branch}",
+                             out.strip()[-300:])
+                        return 1
                     line(FAIL, f"customization \"{c['title']}\" cannot be carried to branch {branch}"
                          f" - nothing changed, {__version__} keeps running", out.strip()[-300:])
                     print(f"\nFor Claude (topic {update_topic()}, skill maxxing-customize): adapt it on {branch}"
@@ -2435,7 +2449,12 @@ def _update_code(a) -> int:
             files = customs.conflicts()
             customs.git("rebase", "--abort")
             web_back = bool(_UPDATE_CTX.get("stashed"))
-            old = _back_to(old)
+            back = _back_to(old)
+            if back is None:
+                line(FAIL, "your customizations conflict with the new version",
+                     "conflicting files: " + (", ".join(files) or "?"))
+                return 1
+            old = back
             _, remote_src = _git("show", f"{pinned}:server/maxxing/__init__.py")
             info = customs.set_pending(reason="conflict", **{"from": old}, from_version=_from_version(),
                                        target=target, target_version=_version_in(remote_src) or "",
@@ -2563,9 +2582,9 @@ def _update_finish(a, old: str) -> int:
     code, out = systemctl("restart", SERVICE, timeout=60)
     if code != 0 or not _healthy(new_version):
         line(FAIL, "the new version does not start" if code == 0 else "restart failed", out.strip()[-300:])
-        _rollback(old, "health", restart=True, target=new, target_version=new_version)
-        _notify(f"Harness Maxxing {new_version} did not start and was rolled back - nothing lost. "
-                f"Open the topic {update_topic()} and say: update")
+        if _rollback(old, "health", restart=True, target=new, target_version=new_version):
+            _notify(f"Harness Maxxing {new_version} did not start and was rolled back - nothing lost. "
+                    f"Open the topic {update_topic()} and say: update")
         return 4
     line(OK, f"service {SERVICE} restarted ({new_version} answers)")
     customs.clear_pending()

@@ -672,6 +672,29 @@ def test_the_first_poll_of_a_big_codex_rollout_reads_only_its_end(cx_rollout, mo
     assert r.total["input_tokens"] == 5_000_100 and seen[-1] == {"new": 2}
 
 
+def test_the_first_read_of_a_codex_rollout_never_gathers_a_huge_line_in_memory(cx_rollout, monkeypatch):
+    """A line far bigger than a read (a huge tool output) is not concatenated block after block while the first
+    poll looks back for the last records: no quadratic time, memory bounded by READ_MAX."""
+    import tracemalloc
+    from maxxing.engines import codex
+    monkeypatch.setattr(codex, "READ_MAX", 256 << 10)
+    monkeypatch.setattr(codex, "TAIL_BLOCK", 16 << 10)
+    monkeypatch.setattr(codex, "TAIL_FROM", 64 << 10)
+    ctx = json.dumps({"type": "turn_context", "payload": {"model": "gpt-6-luna"}}) + "\n"
+    with open(cx_rollout, "w") as f:
+        f.write("{}\n" + ctx + _cx_tokens(900))
+        f.write('{"type":"response_item","payload":{"x":"' + "a" * (8 << 20) + '"}}\n')
+    tracemalloc.start()
+    try:
+        with open(cx_rollout, "rb") as f:
+            start = codex.Rollout(CX_THREAD)._start(f)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert start == 3                                  # the records before the huge line are still found
+    assert peak < 2 << 20, f"peak {peak} bytes"
+
+
 def test_a_resumed_codex_rollout_never_shows_its_old_quotas_as_current(tmp_path, monkeypatch):
     """Each turn reads its resumed rollout again: the quotas of earlier turns were written as seen now, over a
     reading taken since."""
@@ -693,6 +716,27 @@ def test_a_resumed_codex_rollout_never_shows_its_old_quotas_as_current(tmp_path,
     lim = codex.limits()
     assert [w["pct"] for w in lim["windows"]] == [90.0] and lim["seen_at"] < 1_800_000_000
 
+
+@pytest.mark.parametrize("ts", ["9999-12-31T00:00:00Z", 1e300, "inf", "nan"])
+def test_a_codex_record_dated_in_the_future_never_freezes_the_quotas(tmp_path, monkeypatch, ts):
+    """sessions/ is writable by a walled turn (and clocks drift): a reading from the future, or an Infinity / NaN
+    time, must not hide every later reading."""
+    from maxxing.engines import codex
+    monkeypatch.setattr(codex, "codex_home", lambda: tmp_path)
+    monkeypatch.setattr(codex, "home", lambda: tmp_path)
+    monkeypatch.setattr(codex, "_rollouts", {})
+    d = tmp_path / "sessions/2026/12/15"
+    d.mkdir(parents=True)
+    ev = json.loads(_cx_tokens(1000))
+    ev["payload"]["rate_limits"] = {"primary": {"used_percent": 99.0, "window_minutes": 300}}
+    line = json.dumps(ev)[:-1] + ', "timestamp": ' + (json.dumps(ts) if isinstance(ts, str) and ts[0] == "9"
+                                                     else {"inf": "Infinity", "nan": "NaN"}.get(ts, repr(ts))) + "}"
+    (d / f"rollout-2026-12-15T00-00-00-{CX_THREAD}.jsonl").write_text(line + "\n")
+    codex.Rollout(CX_THREAD).poll()
+    assert [w["pct"] for w in codex.limits()["windows"]] == [99.0]
+    codex.record_rate_limits({"primary": {"used_percent": 5.0, "window_minutes": 300}}, time.time())  # seen now
+    lim = codex.limits()
+    assert [w["pct"] for w in lim["windows"]] == [5.0] and lim["seen_at"] <= time.time()
 
 def _cx_run(tmp_path, monkeypatch, servers=None, instr=""):
     """A Codex helper run whose profile is written in tmp_path, without Settings or the topic's files."""
@@ -1106,6 +1150,11 @@ def test_an_odd_opencode_event_keeps_the_turn_and_says_what_opencode_said():
         t.on({"type": "step_finish", "part": part})
     t.on({"type": "step_finish", "part": {"tokens": {"input": 5, "output": 2, "reasoning": 1}, "cost": 0.25}})
     assert t.usage["input"] == 5 and t.usage["output"] == 3 and t.cost == 0.25
+    t.servers = set()
+    for part in ({"tool": "bash", "state": "error"}, {"tool": "bash", "state": {"input": ["ls"]}},
+                 {"tool": "github_x", "state": {"input": [["a", "b", "c"]]}}, {"tool": "todowrite", "state": [1]}):
+        t.on({"type": "tool_use", "part": part})        # a damaged tool part: shown as an empty call
+    assert [e["type"] for e in t.step[-8:]] == ["tool_use", "tool_result"] * 4
 
 
 @needs_bwrap

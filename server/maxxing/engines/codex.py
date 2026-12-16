@@ -102,6 +102,7 @@ def record_rate_limits(rl: object, at: float | None = None) -> None:
         return
     path = limits_file()
     if at is not None:
+        at = min(at, time.time())                          # a record dated in the future would hide every later one
         try:
             if float(json.loads(path.read_text()).get("at") or 0) >= at:
                 return
@@ -354,7 +355,7 @@ def _when(ev: dict) -> float | None:
     ts = ev.get("timestamp")
     try:
         if isinstance(ts, (int, float)) and not isinstance(ts, bool):
-            return float(ts)
+            return float(ts) if math.isfinite(ts) else None   # Infinity / NaN: no time
         if isinstance(ts, str) and ts:
             import datetime
             return datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
@@ -435,6 +436,8 @@ class Rollout:
             if len(seen) == 2:
                 return min(seen.values())
             pending = head + sep                           # a line that starts before `pos`
+            if len(pending) > READ_MAX:                    # bigger than a read: never a record poll() parses,
+                pending = b""                              # not gathered in memory again at each block
         return 0
 
     @staticmethod
@@ -760,9 +763,11 @@ def _prices() -> dict[str, dict]:
     f = home() / "prices.json"
     try:
         hit = json.loads(f.read_text())
+        if not isinstance(hit, dict) or not isinstance(hit.get("models") or {}, dict):
+            raise ValueError("damaged prices cache")
         if time.time() - float(hit.get("at") or 0) < PRICES_MAX_AGE:
             return hit.get("models") or {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError):       # missing, truncated, rewritten as a list...: fetched again
         hit = {}
     if time.time() - _prices_failed["at"] < PRICES_RETRY_S:    # the catalogue did not answer: never once per event
         return hit.get("models") or {}

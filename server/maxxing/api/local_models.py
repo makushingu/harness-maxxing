@@ -326,7 +326,7 @@ async def _harness_run(path: str, m: dict, form, data: dict, want: str):
             return _err(400, "invalid_request_error", "The body needs an `input` text")
         if len(text) > 4000:
             return _err(400, "invalid_request_error", "`input`: 4000 characters at most")
-        if fmt not in lm.AUDIO_TYPES:
+        if not isinstance(fmt, str) or fmt not in lm.AUDIO_TYPES:
             return _err(400, "invalid_request_error", f"response_format: {', '.join(lm.AUDIO_TYPES)}")
         try:
             speed = float(data.get("speed") or 1.0)

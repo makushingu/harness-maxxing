@@ -218,3 +218,29 @@ def test_a_short_lived_process_writes_its_count_when_it_exits(engine):
                        cwd=Path(__file__).resolve().parents[1], timeout=60)
     assert p.returncode == 0, p.stderr[-500:]
     assert lmu.summary(1)["total"]["req"] == 1
+
+
+def test_a_short_lived_process_whose_last_call_starts_a_write_does_not_lose_it(engine):
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+    code = ("import time; from maxxing import local_models_usage as lmu; "
+            "lmu._flushed = time.monotonic() - 3600; lmu.record('harness/whisper-small', ms=10)")  # due: a writer thread
+    n = 20
+    for _ in range(n):
+        p = subprocess.run([sys.executable, "-c", code], env=dict(os.environ), capture_output=True, text=True,
+                           cwd=Path(__file__).resolve().parents[1], timeout=60)
+        assert p.returncode == 0 and "Traceback" not in p.stderr, p.stderr[-500:]
+    assert lmu.summary(1)["total"]["req"] == n
+
+
+def test_a_damaged_usage_file_is_kept_before_it_is_written_over(engine):
+    p = lmu._path()
+    damaged = '{"days": {"2026-12-01": {"qwen3:4b\\tharness": {"req": 5}}}'      # cut short: the last brace is missing
+    p.write_text(damaged)
+    lmu.record("qwen3:4b", tokens_out=1)
+    lmu.flush()
+    kept = [x for x in p.parent.iterdir() if x.name.startswith(p.name + ".damaged-")]
+    assert len(kept) == 1 and kept[0].read_text() == damaged
+    assert lmu.summary(1)["total"]["out"] == 1
