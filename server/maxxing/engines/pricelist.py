@@ -38,6 +38,18 @@ def _failed(f: Path, hit: dict, mem: dict) -> None:
         pass
 
 
+def _kept(hit: dict, key: str) -> tuple[dict, float]:
+    """(the list, when it was fetched) of a kept file; a list or a date that is not readable (a file written by hand) =
+    no list, out of date."""
+    got = hit.get(key)
+    if not isinstance(got, dict):
+        return {}, 0.0
+    try:
+        return got, float(hit.get("at") or 0)
+    except (TypeError, ValueError):
+        return got, 0.0
+
+
 def _last_failure(hit: dict, mem: dict) -> float:
     try:
         return max(mem["failed"], float(hit.get("failed") or 0))
@@ -55,8 +67,8 @@ def table() -> dict[str, dict]:
         hit = hit if isinstance(hit, dict) else {}
     except (OSError, ValueError):
         hit = {}
-    got = hit.get("models") or {}
-    fresh = time.time() - float(hit.get("at") or 0) < MAX_AGE_S
+    got, at = _kept(hit, "models")
+    fresh = time.time() - at < MAX_AGE_S
     if not fresh and time.time() - _last_failure(hit, _mem) >= RETRY_S:
         try:
             import urllib.request
@@ -118,9 +130,9 @@ def direct() -> dict[str, dict[str, dict]]:
         hit = hit if isinstance(hit, dict) else {}
     except (OSError, ValueError):
         hit = {}
-    got = hit.get("providers") or {}
+    got, at = _kept(hit, "providers")
     want = _direct_ids()
-    fresh = time.time() - float(hit.get("at") or 0) < MAX_AGE_S and all(p in got for p in want)
+    fresh = time.time() - at < MAX_AGE_S and all(p in got for p in want)
     if not fresh and time.time() - _last_failure(hit, _dmem) >= RETRY_S:
         try:
             import urllib.request

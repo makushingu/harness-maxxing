@@ -3,6 +3,9 @@ cost, and one odd entry never throws the other prices away."""
 from __future__ import annotations
 
 import json
+import urllib.request
+
+import pytest
 
 from maxxing.engines import codex, pricelist
 
@@ -109,3 +112,26 @@ def test_an_empty_codex_catalogue_keeps_the_last_prices(mx, monkeypatch):
     monkeypatch.setattr(codex, "_prices_failed", {"at": 0.0})
     assert codex.prices() == old
     assert json.loads(f.read_text())["models"] == old
+
+
+BROKEN = ['{"at": "x", "models": {}}', '{"at": 9e18, "models": ["a"]}', '{"at": [1], "providers": ["mistral"]}',
+          '[1, 2]', '']
+
+
+@pytest.mark.parametrize("content", BROKEN)
+def test_a_broken_kept_price_file_is_no_list_not_an_error(mx, monkeypatch, content):
+    """A prices.json / direct.json written by hand or by another version (a date that is not a number, a list that is
+    not an object) made every cost throw instead of being unknown."""
+    monkeypatch.setattr(pricelist, "_mem", {"at": 0.0, "models": None, "failed": 0.0})
+    monkeypatch.setattr(pricelist, "_dmem", {"at": 0.0, "providers": None, "failed": 0.0})
+    f = pricelist._file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(content)
+    f.with_name("direct.json").write_text(content.replace('"models"', '"providers"'))
+
+    def offline(*a, **k):
+        raise OSError("offline")
+    monkeypatch.setattr(urllib.request, "urlopen", offline)
+    assert pricelist.cost("x/y", USAGE) == 0.0
+    assert pricelist.cost_of("openrouter/x/y", USAGE) == 0.0
+    assert pricelist.cost_of("mistral/mistral-large", USAGE) == 0.0
