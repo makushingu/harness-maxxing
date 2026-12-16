@@ -5,10 +5,26 @@ httpx logs every request URL at INFO, and Telegram puts the bot token in the URL
 and every record goes through a redaction filter as a second line of defence."""
 from __future__ import annotations
 
+import base64
 import logging
 import re
 
 _NB = r"(?<![A-Za-z0-9])"     # not \b: a key right after "_" (MY_KEY_sk-...) must still match
+
+
+def _basic(m: re.Match) -> str:
+    """Authorization: Basic <base64 of user:password>: a padded base64 that decodes to "user:pass", or a long one
+    with a digit, "+", "/" or "=" - never a plain word after "basic" ("basic auth/login failed", "basic src/main")."""
+    tok = m.group(2)
+    if len(tok) % 4 == 0:
+        try:
+            raw = base64.b64decode(tok, validate=True).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            raw = ""
+        if (":" in raw and raw.isprintable()) or (len(tok) >= 16 and re.search(r"[0-9+/=]", tok)):
+            return m.group(1) + "<redacted>"
+    return m.group(0)
+
 
 _PATTERNS = [
     (re.compile(r"/bot\d+(?::|%3A)[A-Za-z0-9_-]+", re.I), "/bot<redacted>"),        # Telegram bot token in a URL
@@ -24,12 +40,14 @@ _PATTERNS = [
     (re.compile(_NB + r"((?:AKIA|ASIA)[0-9A-Z]{4})[0-9A-Z]{12}(?![0-9A-Z])"), r"\1<redacted>"),  # AWS access keys
     (re.compile(_NB + r"([sr]k_(?:live|test)_)[A-Za-z0-9]{16,}"), r"\1<redacted>"),    # Stripe keys
     (re.compile(_NB + r"(hf_)[A-Za-z0-9]{30,}"), r"\1<redacted>"),                     # Hugging Face tokens
-    (re.compile(_NB + r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+"), "<jwt>"),  # JSON Web Tokens
-    (re.compile(r"(?i)(\bbasic\s+)(?=[A-Za-z0-9+/]*[0-9+/=])[A-Za-z0-9+/]{8,}={0,2}"), r"\1<redacted>"),  # Basic auth
+    # JSON Web Tokens; "_" and "-" are in the token's alphabet: with _NB every "-eyJ" of a long run rescans to its end
+    (re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+"), "<jwt>"),
+    (re.compile(r"(?i)(\bbasic\s+)([A-Za-z0-9+/]{8,}={0,2})"), _basic),                        # Basic auth
     # user:pass@ in a URL; the scheme is bounded: an unbounded one rescans the whole run from every "a." or "a-" in it
     (re.compile(r"(?i)(\b[a-z][a-z0-9+.-]{0,63}://[^\s:/@'\"]+:)[^\s@/'\"]+(@)"), r"\1<redacted>\2"),
-    (re.compile(r"""(?i)(["']?\b(?:password|passwd|client_secret)["']?\s*[:=]\s*["']?)[^"'\s&,}]+"""),
-     r"\1<redacted>"),                                                                 # "password": "..." / password=...
+    # "password": "..." / password=... ; never "password: <word>" (prose: "password: reset link sent")
+    (re.compile(r"""(?i)(["']?\b(?:password|passwd|client_secret)["']?\s*(?:=\s*["']?|:\s*["']))[^"'\s&,}]+"""),
+     r"\1<redacted>"),
 ]
 
 

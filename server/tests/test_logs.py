@@ -112,3 +112,27 @@ def test_url_credentials_pattern_stays_linear_on_long_dotted_runs():
     long_run = "x." * 5000 + "postgres://admin:S3cretPassw0rd@db/x"
     assert "S3cretPassw0rd" not in logs.redact(long_run)
     assert "S3cretPassw0rd" not in logs.redact("db mongodb+srv://admin:S3cretPassw0rd@db/x")
+
+
+def test_jwt_pattern_stays_linear_on_long_dash_runs():
+    import time
+    for unit in ("-eyJ", "_eyJ", "-eyJa.eyJ"):
+        text = unit * (200_000 // len(unit))     # a JWT search from every "eyJ" of the run: tens of seconds
+        t = time.perf_counter()
+        assert logs.redact(text) == text
+        assert time.perf_counter() - t < 1, unit
+    jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl"
+    assert logs.redact(f"MY_JWT={jwt}") == "MY_JWT=<jwt>"
+    assert logs.redact(f"Authorization: Bearer {jwt}") == "Authorization: Bearer <redacted>"
+
+
+def test_basic_and_password_rules_leave_plain_text_alone():
+    for plain in ("basic auth/login failed", "using basic python3 tools", "Basic2 tier", "basic src/main",
+                  "password: reset link sent to user", "ask for a password, then retry", "Password: required"):
+        assert logs.redact(plain) == plain, plain
+    assert logs.redact("Authorization: Basic dXNlcjpwYXNz") == "Authorization: Basic <redacted>"
+    assert logs.redact("authorization: basic dTpzM2NyM3QtVmFsdWVfMDEyMzQ1Njc4OQ==") == "authorization: basic <redacted>"
+    assert logs.redact('password="x"') == 'password="<redacted>"'
+    assert logs.redact("password=secret") == "password=<redacted>"
+    assert logs.redact("{'password': 'hunter2'}") == "{'password': '<redacted>'}"
+    assert logs.redact('"client_secret":"abc123"') == '"client_secret":"<redacted>"'
