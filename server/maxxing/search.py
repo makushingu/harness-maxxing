@@ -23,16 +23,21 @@ See docs/dev/API.md#search.
   the walk stops as soon as a cap is reached. Data files (.json, .csv, .xml, .svg...) are not indexed.
   Rows that no longer follow these rules are dropped by the next full pass (FILE_RULES in meta: when it
   changes, the database is VACUUMed once so it shrinks on disk).
+- Hybrid mode (off by default): with `search_embed_model` set (an embeddings model of Local models) the loop also
+  stores a vector per row in `vec` (same ids as `items`, dropped with their row), and `hybrid()` fuses the BM25
+  ranking with the cosine ranking (reciprocal rank fusion). No model, no Local models, a failing call: plain text search.
 - WAL: a refresh that changed rows ends with `wal_checkpoint(TRUNCATE)` (short busy timeout: a query
   holding a snapshot makes it a no-op until the next pass), and `journal_size_limit` caps what an
   automatic checkpoint leaves behind, so search.db-wal stays small instead of keeping its high-water mark.
 """
 from __future__ import annotations
 
+import array
 import contextlib
 import json
 import logging
 import math
+import operator
 import os
 import re
 import sqlite3
@@ -107,6 +112,10 @@ def _connect() -> sqlite3.Connection:
         CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(
             title, body, content='items', content_rowid='id',
             tokenize="unicode61 remove_diacritics 2", prefix='2 3');
+        CREATE TABLE IF NOT EXISTS vec(id INTEGER PRIMARY KEY, v BLOB NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS items_vd AFTER DELETE ON items BEGIN DELETE FROM vec WHERE id = old.id; END;
+        CREATE TRIGGER IF NOT EXISTS items_vu AFTER UPDATE OF title, body ON items BEGIN
+            DELETE FROM vec WHERE id = old.id; END;
         CREATE TRIGGER IF NOT EXISTS items_ai AFTER INSERT ON items BEGIN
             INSERT INTO fts(rowid, title, body) VALUES (new.id, new.title, new.body); END;
         CREATE TRIGGER IF NOT EXISTS items_ad AFTER DELETE ON items BEGIN
@@ -841,6 +850,137 @@ def search(q: str, kinds: list[str] | None = None, limit: int = 30,
         out.append({"kind": kind, "id": ref, "path": path, "title": title, "snippet": snip, "at": at,
                     "score": round(-score, 3)})
     return {"results": out, "took_ms": round((time.perf_counter() - t0) * 1000, 1)}
+
+
+# ---- hybrid mode: text + vectors ----------------------------------------------------------------
+EMBED_BATCH = 16                     # texts per call to the embeddings model
+EMBED_PASS = 128                     # rows embedded per background pass (newest first): the backlog drains by itself
+EMBED_MIN_CHARS = 20                 # shorter rows (title rows, "ok") carry nothing to embed
+EMBED_CHARS = 2000                   # characters of a row sent to the model
+EMBED_RETRY_S = 300                  # after a failed call, the loop leaves the model alone this long
+RRF_K = 60                           # reciprocal rank fusion: 1 / (RRF_K + rank)
+_embed_down_at = 0.0
+
+
+def embed_model() -> str:
+    """The embeddings model of Local models used by the hybrid mode ("" = off, the default)."""
+    from . import local_models
+    cfg = config.load_config()
+    model = cfg.get("search_embed_model")
+    return model.strip() if isinstance(model, str) and local_models.enabled() else ""
+
+
+def _embed(texts: list[str], model: str) -> list[list[float]] | None:
+    """Vectors from the Local models gateway of this server (the only address called), None when it cannot answer."""
+    import httpx
+    from . import local_models
+    try:
+        with httpx.Client(timeout=60, trust_env=False) as c:      # no HTTP(S)_PROXY: the key stays on this machine
+            r = c.post(f"{local_models.urls()['local_url']}/embeddings", json={"model": model, "input": texts},
+                       headers={"Authorization": f"Bearer {local_models.default_key_value()}"})
+        r.raise_for_status()
+        data = sorted(r.json()["data"], key=lambda d: d["index"])
+        vecs = [[float(x) for x in d["embedding"]] for d in data]
+        return vecs if len(vecs) == len(texts) and all(vecs) else None
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+        log.debug("embeddings unavailable: %s", e)
+        return None
+
+
+def _pack(v: list[float]) -> bytes:
+    norm = math.sqrt(sum(x * x for x in v)) or 1.0
+    return array.array("f", (x / norm for x in v)).tobytes()
+
+
+def embed_pending(limit: int = EMBED_PASS) -> int:
+    """Store the vectors of the newest rows that have none (background loop). -> rows embedded; 0 when the hybrid
+    mode is off, nothing is left, or the model did not answer (tried again after EMBED_RETRY_S)."""
+    global _embed_down_at
+    model = embed_model()
+    if not model or time.time() - _embed_down_at < EMBED_RETRY_S:
+        return 0
+    with _lock:
+        con = _db()
+        row = con.execute("SELECT v FROM meta WHERE k='embed_model'").fetchone()
+        if not row or row[0] != model:                       # another model: its vectors do not compare
+            con.execute("DELETE FROM vec")
+            con.execute("INSERT OR REPLACE INTO meta VALUES('embed_model', ?)", (model,))
+            con.commit()
+        rows = con.execute(
+            "SELECT i.id, i.title, i.body FROM items i LEFT JOIN vec ON vec.id = i.id "
+            "WHERE vec.id IS NULL AND length(i.body) >= ? ORDER BY i.id DESC LIMIT ?", (EMBED_MIN_CHARS, limit)).fetchall()
+    done = 0
+    for i in range(0, len(rows), EMBED_BATCH):
+        batch = rows[i:i + EMBED_BATCH]
+        vecs = _embed([f"{t}\n{b}"[:EMBED_CHARS] for _, t, b in batch], model)      # the model is called unlocked
+        if vecs is None:
+            _embed_down_at = time.time()
+            break
+        with _lock:
+            con = _db()
+            for (rid, _, body), v in zip(batch, vecs):       # a row rewritten meanwhile is left for the next pass
+                con.execute("INSERT OR REPLACE INTO vec SELECT id, ? FROM items WHERE id = ? AND body = ?",
+                            (_pack(v), rid, body))
+            con.commit()
+        done += len(batch)
+    return done
+
+
+def _semantic(q: str, wanted: list[str], limit: int, not_session: str, snippet: int, model: str) -> list[dict]:
+    """The rows closest in meaning to `q` (cosine), best row per session / file / task; [] when nothing can be said."""
+    from . import jarvis
+    qv = _embed([q], model)
+    if qv is None:
+        return []
+    qa = array.array("f", _pack(qv[0]))
+    with _rlock:
+        con = _reader()
+        built = con.execute("SELECT v FROM meta WHERE k='embed_model'").fetchone()
+        if not built or built[0] != model:          # vectors of another model (changed, not yet re-embedded)
+            return []
+        marks = ",".join("?" * len(wanted))
+        rows = con.execute(
+            f"SELECT i.kind, i.ref, i.path, i.title, i.at, i.body, vec.v FROM vec JOIN items i ON i.id = vec.id "
+            f"WHERE i.kind IN ({marks}) ORDER BY vec.id DESC LIMIT ?", (*wanted, RANK_MAX)).fetchall()
+    best: dict[tuple, tuple] = {}
+    for kind, ref, path, title, at, body, blob in rows:
+        v = array.array("f")
+        v.frombytes(blob)
+        if len(v) != len(qa) or (kind == "session" and ref == not_session) or jarvis.hides(path):
+            continue
+        sim = sum(map(operator.mul, qa, v))
+        if sim > 0 and ((kind, ref) not in best or sim > best[(kind, ref)][0]):
+            best[(kind, ref)] = (sim, kind, ref, path, title, at, body)
+    out = []
+    for sim, kind, ref, path, title, at, body in sorted(best.values(), key=lambda x: -x[0])[:limit]:
+        out.append({"kind": kind, "id": ref, "path": path, "title": title or "Untitled", "at": at,
+                    "snippet": _excerpt(body, q, max(4, min(64, int(snippet)))), "score": round(sim, 3)})
+    return out
+
+
+def hybrid(q: str, kinds: list[str] | None = None, limit: int = 30,
+           cancelled: Callable[[], bool] | None = None, *, loose: bool = False, not_session: str = "",
+           snippet: int = 16) -> dict:
+    """`search()` fused with the meaning-based ranking by reciprocal rank fusion. Same answer plus `mode`: "hybrid",
+    or "text" when the hybrid mode is off or the model did not answer (then it is exactly `search()`)."""
+    text = search(q, kinds, limit * 2, cancelled, loose=loose, not_session=not_session, snippet=snippet)
+    model = embed_model()
+    wanted = [k for k in (kinds or KINDS) if k in KINDS]
+    sem = _semantic(q, wanted, limit * 2, not_session, snippet, model) \
+        if model and wanted and len(q.strip()) >= 2 and not text.get("cancelled") else []
+    if not sem:
+        return {**text, "results": text["results"][:limit], "mode": "text"}
+    fused: dict[tuple, dict] = {}
+    for ranking in (text["results"], sem):
+        for rank, r in enumerate(ranking):
+            hit = fused.setdefault((r["kind"], r["id"]), {**r, "score": 0.0})
+            if "\x02" in r["snippet"] and "\x02" not in hit["snippet"]:
+                hit["snippet"] = r["snippet"]                # keep the excerpt that marks the matching words
+            hit["score"] += 1 / (RRF_K + rank + 1)
+    results = sorted(fused.values(), key=lambda r: -r["score"])[:limit]
+    for r in results:
+        r["score"] = round(r["score"], 4)
+    return {"results": results, "took_ms": text["took_ms"], "mode": "hybrid"}
 
 
 def stats() -> dict:
