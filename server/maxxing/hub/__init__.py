@@ -746,9 +746,11 @@ def update_account(aid: str) -> dict:
             _apply_doc(name, document(a))
         except (HubError, IncusError) as e:
             log.write(f"[hub] update failed: {e} - putting the snapshot back\n".encode())
-            with contextlib.suppress(IncusError):
-                incus.restore(name, SNAPSHOT)
-                incus.start(name)
+            for back in (incus.restore, incus.start):      # each on its own: a restore that fails must not skip the start
+                try:
+                    back(name, SNAPSHOT) if back is incus.restore else back(name)
+                except IncusError as e2:
+                    log.write(f"[hub] {back.__name__}: {e2}\n".encode())
             journal("update_failed", aid, str(e))
             return {"account": aid, "ok": False, "message": str(e)}
     _edit(aid, version=__version__)
