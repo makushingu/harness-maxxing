@@ -542,3 +542,14 @@ def test_a_method_that_is_not_text_is_a_client_error(client):
     r = client.post("/api/webhooks", json={"name": "m", "trigger": {"kind": "in", "unsigned": True},
                                            "action": {"kind": "call", "url": "https://example.com/x", "method": 1}})
     assert r.status_code == 400 and "action.method" in r.text, r.text
+
+
+def test_a_calls_file_with_invalid_utf8_does_not_break_the_hook(mx):
+    h = webhooks.create(_shell("c", "true"))
+    p = webhooks._calls_file(h["id"])
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(b'garbage\n{"id": "x1", "status": "ok"}\n\xff\xfe\n{"id":')
+    r = webhooks.receive(_tok(h), "POST", {"content-type": "application/json"}, {}, b'{"a":1}')
+    assert r["status"] == 202, r
+    ids = [x["id"] for x in webhooks._records(h["id"])]
+    assert "x1" in ids and r["json"]["call"] in ids
