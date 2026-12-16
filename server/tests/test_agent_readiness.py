@@ -229,6 +229,14 @@ def test_keycheck_scrub_wrapped_and_glued_base64():
         "GET https://api.example.com/v1/dXNlcjpvdGhlcg== 200"
 
 
+def test_keycheck_scrub_url_encoded_value():
+    import urllib.parse
+    value = "ab+cd/ef=gh ij/kl"
+    for shown in (urllib.parse.quote(value, safe=""), urllib.parse.quote_plus(value), urllib.parse.quote(value)):
+        out = keychecks._scrub(f"> GET /x?key={shown}&v=1 HTTP/1.1\n< 401", value)
+        assert shown not in out and "[hidden]" in out and "401" in out, out
+
+
 def test_key_check_api(client, mx):
     vault.put("API_TOKEN", "tok_abc_secret_9")
     assert client.put("/api/secrets/NOPE/check", json={"command": "true"}).status_code == 404

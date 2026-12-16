@@ -17,6 +17,7 @@ import signal
 import subprocess
 import threading
 import time
+import urllib.parse
 from pathlib import Path
 
 from . import logs, vault
@@ -50,6 +51,9 @@ def _scrub(text: str, value: str) -> str:
     the logs hide."""
     if value:
         text = text.replace(value, "[hidden]")
+        encoded = {urllib.parse.quote(value, safe=""), urllib.parse.quote(value), urllib.parse.quote_plus(value)}
+        for shown in sorted(encoded - {value}, key=len, reverse=True):          # in a URL: ?key=ab%2Bcd%2F...
+            text = text.replace(shown, "[hidden]")
         parts = [value] if len(value) >= 6 else []
         for part in (p.strip() for p in value.splitlines()):
             if len(part) >= 8:
