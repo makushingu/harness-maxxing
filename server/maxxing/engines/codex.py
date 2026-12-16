@@ -435,6 +435,8 @@ class Rollout:
             if len(seen) == 2:
                 return min(seen.values())
             pending = head + sep                           # a line that starts before `pos`
+            if len(pending) > READ_MAX:                    # bigger than a read: never a record poll() parses,
+                pending = b""                              # not gathered in memory again at each block
         return 0
 
     @staticmethod

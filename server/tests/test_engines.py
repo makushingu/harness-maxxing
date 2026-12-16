@@ -672,6 +672,29 @@ def test_the_first_poll_of_a_big_codex_rollout_reads_only_its_end(cx_rollout, mo
     assert r.total["input_tokens"] == 5_000_100 and seen[-1] == {"new": 2}
 
 
+def test_the_first_read_of_a_codex_rollout_never_gathers_a_huge_line_in_memory(cx_rollout, monkeypatch):
+    """A line far bigger than a read (a huge tool output) is not concatenated block after block while the first
+    poll looks back for the last records: no quadratic time, memory bounded by READ_MAX."""
+    import tracemalloc
+    from maxxing.engines import codex
+    monkeypatch.setattr(codex, "READ_MAX", 256 << 10)
+    monkeypatch.setattr(codex, "TAIL_BLOCK", 16 << 10)
+    monkeypatch.setattr(codex, "TAIL_FROM", 64 << 10)
+    ctx = json.dumps({"type": "turn_context", "payload": {"model": "gpt-6-luna"}}) + "\n"
+    with open(cx_rollout, "w") as f:
+        f.write("{}\n" + ctx + _cx_tokens(900))
+        f.write('{"type":"response_item","payload":{"x":"' + "a" * (8 << 20) + '"}}\n')
+    tracemalloc.start()
+    try:
+        with open(cx_rollout, "rb") as f:
+            start = codex.Rollout(CX_THREAD)._start(f)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert start == 3                                  # the records before the huge line are still found
+    assert peak < 2 << 20, f"peak {peak} bytes"
+
+
 def test_a_resumed_codex_rollout_never_shows_its_old_quotas_as_current(tmp_path, monkeypatch):
     """Each turn reads its resumed rollout again: the quotas of earlier turns were written as seen now, over a
     reading taken since."""
