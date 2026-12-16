@@ -553,3 +553,15 @@ def test_a_calls_file_with_invalid_utf8_does_not_break_the_hook(mx):
     assert r["status"] == 202, r
     ids = [x["id"] for x in webhooks._records(h["id"])]
     assert "x1" in ids and r["json"]["call"] in ids
+
+
+def test_a_waiting_caller_gets_404_when_the_hook_is_deleted_meanwhile(client, mx):
+    h = client.post("/api/webhooks", json=_shell("w", "sleep 2", reply="wait")).json()
+    got = {}
+    t = threading.Thread(target=lambda: got.setdefault("r", client.post(f"/api/hooks/{_tok(h)}", json={"a": 1})))
+    t.start()
+    wait_for(lambda: webhooks._records(h["id"]), 10)
+    assert client.delete(f"/api/webhooks/{h['id']}").status_code in (200, 204)
+    t.join(40)
+    assert got["r"].status_code == 404, got["r"].text[:200]
+    assert got["r"].json()["error"] == "not_found"

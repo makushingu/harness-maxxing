@@ -1664,7 +1664,10 @@ def reply_of(hid: str, cid: str) -> tuple[int, bytes, str]:
     """The answer to a caller that waited: (status, body, content type)."""
     rec = next((r for r in _records(hid) if r["id"] == cid), None) or {}
     d = call_dir(hid, cid)
-    h = get(hid)
+    try:
+        h = get(hid)
+    except WebhookError:                        # deleted while the caller waited
+        return 404, json.dumps({"error": "not_found"}).encode(), "application/json"
     if rec.get("status") not in ("ok", "failed"):
         return 504, json.dumps({"ok": False, "error": "timeout", "call": cid}).encode(), "application/json"
     kind = h["action"]["kind"]
