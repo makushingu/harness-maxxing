@@ -427,6 +427,7 @@ See [Local models](52-local-models.md).
 | `maxxing logs [--since 15m\|1h\|6h\|24h\|7d\|30d] [--level info\|warning\|error] [--grep TEXT] [--unit NAME] [--session ID] [-n N] [--json]` | search the journal of Harness Maxxing (or of another service of the System page) |
 | `maxxing metrics [status\|on\|off\|token]` | the `/metrics` address for Prometheus: `on` prints the address and, the first time, its token; `token` makes a new one |
 | `maxxing sessions token-report [--days N] [--json]` | where the tokens of your sessions go, read from Claude Code's transcripts: context size per call, cache rewritten after an idle hour or a model switch, the tools whose outputs fill the context, and what automatic compaction at 400k / 300k / 250k / 200k would have saved on the same calls |
+| `maxxing context audit [PROJECT/TOPIC \| PROJECT/TOPIC/AGENT] [--days N] [--json]` | what a session of a topic (or an agent) loads at its start, estimated at about 4 characters per token: the `CLAUDE.md` chain with the `memory.md` it imports, the skills listed in every prompt, the MCP servers loaded (their tools are not counted); the biggest items first, then the skills and MCP servers not used in the last N days (30) and the existing setting that helps. Read only: it changes nothing. No target: the workspace |
 
 ## Jarvis
 
