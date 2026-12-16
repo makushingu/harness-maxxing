@@ -5,6 +5,9 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+New:
+- **Recall can also search by meaning (optional, off by default).** Set `"search_embed_model"` in `config.json` to an embeddings model of Local models (for example `nomic-embed-text`) and `maxxing search --semantic "…"` finds the memory, files and sessions that mean the same thing, even when no word matches. Nothing changes until you set it, and without a working model the search stays the usual text search.
+
 ## 2.2.0 - 2026-12-16
 
 Changed:

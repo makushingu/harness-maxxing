@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Hybrid search (optional). `search.db` gets a table `vec(id, v)` (one L2-normalised float32 vector per `items` row, `id` = the row's id; deleted by triggers when the row is deleted or its title / body updated; no schema bump). Config `search_embed_model` (string, default empty = off) + Local models enabled: the background loop (`api/search.py`) calls `search.embed_pending()` after each refresh (128 newest rows without a vector, batches of 16, `POST <local gateway>/embeddings` with the default key, nothing else is called; a failure pauses it 5 min; another model drops every vector). `search.hybrid()` = `search()` + cosine ranking over the newest 5 000 vectors, fused by reciprocal rank fusion (k = 60), answer plus `mode: "hybrid"|"text"`. `GET /api/search?mode=hybrid`, `maxxing search --semantic` (any-word text query + meaning). Default `mode=text` is untouched. Tests: `test_search.py` (5 hybrid tests, embeddings simulated).
+
 ## 2.2.0 - 2026-12-16
 
 - License: Fair Source 1.0 -> **AGPL-3.0-only** (`LICENSE` = verbatim FSF text, sha256 0d96a4ff...abcb0, so GitHub detects it). New `NOTICE.md` (copyright FEU and RomainPlus, SPDX, AGPL section 7 additional terms b/c/e: attribution, modified versions marked, no rights to the names/logos "Harness Maxxing" and "Makushingu") and `TRADEMARKS.md`. CLA unchanged except the outbound license name (relicensing clause kept). README, CONTRIBUTING, issue template, docs 02/23, help topic template, `about.desc` (8 languages), Settings search keywords. Enterprise key code (`license.py`, `cmd_license.py`, `LicenseKey.tsx`, `license.*` strings) left as is: removal by Romain.
