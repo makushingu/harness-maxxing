@@ -326,6 +326,15 @@ The server runs it once a day (30 s at most, exit code 0 = it works); a failure 
 agents that use the key, and the next success ends it. `maxxing keys check [NAME]` runs them now. Only you set a
 check: an agent's turn cannot.
 
+## How well an agent does
+
+`maxxing agents stats [<agent>] [--days N] [--json]` (all agents without a name; 7 days by default, up to 365)
+sums up the runs of the period (not your conversations with the agent) from what the agent's thread already holds: how many ran, how many failed, were stopped
+by a budget or by the usage limit, the median and slowest (p90) duration, the cost per run (mean and median) and per
+successful run, the failed tool calls per run, the triggers it refused, and the change since the days before. Nothing
+is recorded for it. The thread keeps about the last 500 messages: for a very busy agent over a long period, the command
+says that older runs are not counted. Settings -> Usage still shows tokens and cost per agent.
+
 ## When an agent needs you
 
 What needs you lands in the **Notifications** (dashboard panel, `/feed`, and Telegram by the rules of the source
@@ -597,6 +606,7 @@ maxxing agents watch writer --source shop --match refund                   # sta
 maxxing agents after editor writer [--on ok|error|any] [--match draft]      # start editor after each run of writer
 maxxing agents show writer                                                 # settings, triggers, URLs (JSON)
 maxxing agents check writer                                                # readiness: what would stop its runs
+maxxing agents stats writer --days 30                                      # failures, duration, cost per run, trend
 maxxing agents later writer 2h "check the ad"                              # one run later (--list, --cancel ID)
 maxxing agents need writer keys=SHOP_TOKEN --why "read the orders"         # from the agent: asks you (a card)
 maxxing agents teach writer "Never post on Sundays" [--section Style]     # a dated rule in its role
