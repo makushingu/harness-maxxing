@@ -126,6 +126,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "engines": {},                     # per engine settings: {<engine id>: {"model", "small_model", "favorites"}}
     "providers": {},                   # Settings -> Providers: {"openrouter": {"key": "<vault entry>"}}
     "local_models_feature": False,     # Settings -> Features: Local models (Ollama & co. behind one address and API keys)
+    "accounts_feature": False,         # Settings -> Features: Accounts (the Hub: one container and one Harness per account, maxxing/hub)
     "local_models_backends": [],       # its OpenAI-compatible servers added by hand (base URLs, local_models.py)
     "jarvis_feature": False,           # Settings -> Features: Jarvis (one assistant who runs Harness: jarvis.py)
     "jarvis": {},                      # its settings (jarvis.DEFAULTS: model, root, ask_first, internals, daily, brief, dream)

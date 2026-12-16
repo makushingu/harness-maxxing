@@ -44,7 +44,8 @@ _task: asyncio.Task | None = None
 
 
 def enabled(cfg: dict | None = None) -> bool:
-    return bool((cfg or config.load_config()).get("auto_update", False))
+    from . import managed
+    return bool((cfg or config.load_config()).get("auto_update", False)) and not managed.active()   # a Hub updates its accounts
 
 
 def state_file():

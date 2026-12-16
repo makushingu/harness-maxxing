@@ -36,6 +36,7 @@ const DESC: Record<PageSetting, TKey> = {
   mail_page: 'features.page.mail',
   infra_page: 'features.page.infra',
   local_models_feature: 'features.page.localModels',
+  accounts_feature: 'features.page.accounts',
   git_page: 'features.page.git',
   browser_feature: 'browser.feature.desc',
 }
@@ -55,13 +56,15 @@ export function FeaturePages({ compact, core, sub }: { compact?: boolean; core?:
   const save = useSaveSettings()
   if (!s) return <Skeleton className="h-72" />
   const pages = orderNav(NAV, s.sidebar_order).filter(
-    (n) => n.group === 'main' && !(n.setting && OWN_CARD.includes(n.setting)) && (n.setting || (core && CORE_DESC[n.to])),
+    (n) => n.group === 'main' && !(n.setting && OWN_CARD.includes(n.setting)) && (n.setting || (core && CORE_DESC[n.to])) && !(s.managed && n.setting === 'accounts_feature'),
   )
   return (
     <ul className="divide-y">
       {pages.map((n) => {
         const always = !n.setting
         const on = always || !!s[n.setting!]
+        // an account of a Hub: the features its organization decides cannot be changed here
+        const locked = !!n.setting && !!s.managed && n.setting in s.managed.locked
         const need = n.setting && NEEDS[n.setting]
         const id = `ft-${n.setting || n.to.slice(1) || 'dashboard'}`
         const below = sub?.[n.to]
@@ -97,7 +100,10 @@ export function FeaturePages({ compact, core, sub }: { compact?: boolean; core?:
               {always ? (
                 <span className="shrink-0 text-xs text-muted-foreground">{t('features.alwaysOn')}</span>
               ) : (
-                <Switch id={id} checked={on} onCheckedChange={(v) => save.mutate({ [n.setting!]: v })} />
+                <span className="flex shrink-0 items-center gap-2">
+                  {locked && <span className="text-xs text-muted-foreground" data-testid={`${id}-locked`}>{t('features.managed')}</span>}
+                  <Switch id={id} checked={on} disabled={locked} onCheckedChange={(v) => save.mutate({ [n.setting!]: v })} />
+                </span>
               )}
             </div>
             {below && <div className="mt-3 ml-[18px] border-l pl-[34px] max-sm:ml-0 max-sm:pl-4">{below}</div>}

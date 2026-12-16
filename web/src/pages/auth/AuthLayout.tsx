@@ -2,7 +2,8 @@ import * as React from 'react'
 import { Languages } from 'lucide-react'
 import { useUI } from '@/stores/ui'
 import { LANGUAGES, useT } from '@/i18n'
-import { LogoMark } from '@/components/shell/Logo'
+import { LogoMark, ProductName } from '@/components/shell/Logo'
+import { useAuthState } from '@/lib/queries'
 import { useDocumentTitle } from '@/components/shell/Page'
 import { useBootReady } from '@/lib/bootLoader'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger, Button } from '@/components/ui'
@@ -34,6 +35,7 @@ function LanguageMenu() {
 
 /** Centered card layout for /setup and /login. */
 export function AuthLayout({ title, subtitle, children, footer }: { title: string; subtitle?: React.ReactNode; children: React.ReactNode; footer?: React.ReactNode }) {
+  const branded = !!useAuthState().data?.brand?.name
   useDocumentTitle(title)
   useBootReady()
   return (
@@ -50,6 +52,7 @@ export function AuthLayout({ title, subtitle, children, footer }: { title: strin
         <div className="w-full max-w-[400px] animate-in">
           <div className="mb-6 flex flex-col items-center gap-4 text-center">
             <LogoMark className="size-11" boot />
+            {branded && <ProductName />}
             <div className="grid gap-1.5">
               <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
               {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}

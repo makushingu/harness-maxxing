@@ -284,6 +284,8 @@ def version_info(refresh: bool = False) -> dict:
     out["after"] = smartupdate.after_info()
     from .. import auto_update
     out["auto_update"] = auto_update.public()
+    from .. import managed
+    out["managed"] = managed.active()              # an account of a Hub: its organization updates it
     return out
 
 
@@ -316,6 +318,12 @@ def _spawn_update(smart: bool = True) -> None:
         raise _err(502, "spawn_failed", r.stderr.strip()[:300])
 
 
+def _not_managed() -> None:
+    from .. import managed
+    if managed.active():
+        raise _err(403, "managed", "Your organization updates this account")
+
+
 class AutoUpdateIn(BaseModel):
     enabled: bool
 
@@ -323,12 +331,14 @@ class AutoUpdateIn(BaseModel):
 @router.put("/system/auto-update")
 async def set_auto_update(body: AutoUpdateIn):
     """Settings -> Updates: update by itself while nobody is on the interface and nothing runs."""
+    _not_managed()
     config.update_config(auto_update=body.enabled)
     return {"ok": True, "enabled": body.enabled}
 
 
 @router.post("/system/update")
 async def update():
+    _not_managed()
     try:
         await asyncio.to_thread(_spawn_update)
     except (OSError, subprocess.TimeoutExpired) as e:

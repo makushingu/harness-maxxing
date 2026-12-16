@@ -309,7 +309,7 @@ ENV_GLOBS = (".env", ".env.*", "*/.env", "*/.env.*", "*/*/.env", "*/*/.env.*")
 def private_paths(path: str) -> list[str]:
     """What a sandboxed agent never reads in the workspace: the other projects, the other topics of its project, the
     other agents of its topic, the groups of its project it is not a member of (and the kept folders of deleted
-    groups), and the `.env` files of its topic (globs, expanded by Claude Code at sandbox start)."""
+    groups), the folder shared between the accounts of an organization, and the `.env` files of its topic (globs, expanded by Claude Code at sandbox start)."""
     root = config.workspace()
     folder = root / path
     topic = folder.parent.parent
@@ -324,6 +324,10 @@ def private_paths(path: str) -> list[str]:
     except OSError:
         groups = []
     out += [str(g) for g in groups if g.is_dir() and not _member(g, path)]
+    from . import managed
+    share = managed.share_path()            # the folder shared with the other accounts: other people's files
+    if share:
+        out.append(str(share))
     return out + [f"{topic}/{g}" for g in ENV_GLOBS]
 
 

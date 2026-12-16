@@ -7,7 +7,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from .. import __version__, bus, config, security, twofactor
+from .. import __version__, bus, config, managed, security, twofactor
 from . import settings as settings_api
 
 router = APIRouter(prefix="/api/auth", tags=["auth"], dependencies=[Depends(security.csrf_only)])
@@ -75,7 +75,8 @@ async def state(request: Request):
             "version": __version__,
             "onboarding_completed": bool(cfg.get("onboarding_completed")),
             "language": config.language(cfg.get("language", "en")),   # a hand-edited value: never passed through
-            "look": settings_api.look()}
+            "look": settings_api.look(),
+            "brand": managed.brand()}               # an organization's product name and logo (Hub), else None
 
 
 @router.post("/setup")

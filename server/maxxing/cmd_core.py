@@ -2205,6 +2205,11 @@ def cmd_update(a) -> int:
     start is rolled back."""
     if a.check:
         return cmd_update_check(a)
+    from . import managed
+    if managed.active():
+        print("This Harness is an account of an organization: its Hub updates it (maxxing hub update, on the host).",
+              file=sys.stderr)
+        return 1
     if a.preflight:
         return cmd_update_preflight(a)
     if getattr(a, "with_harness", False):

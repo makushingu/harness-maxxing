@@ -12,6 +12,13 @@ from ..security import require_auth
 router = APIRouter(prefix="/api/secrets", tags=["secrets"], dependencies=[Depends(require_auth)])
 
 
+def _own(name: str) -> None:
+    """An organization key (an account of a Hub, managed.py) is read-only here."""
+    from .. import managed
+    if managed.org_key(name):
+        raise HTTPException(403, detail={"error": "managed", "message": "This key is set by your organization"})
+
+
 class SecretIn(BaseModel):
     value: Optional[str] = None
     note: Optional[str] = None
@@ -27,6 +34,7 @@ def list_secrets():
 
 @router.put("/{name}")
 def put_secret(name: str, body: SecretIn):
+    _own(name)
     try:
         vault.put(name, body.value, body.note, body.expose, create=body.create, topics=body.topics)
     except vault.VaultError as e:
@@ -45,6 +53,7 @@ def reveal(name: str):
 
 @router.delete("/{name}")
 def delete_secret(name: str):
+    _own(name)
     if not vault.delete(name):
         raise HTTPException(404, detail={"error": "not_found", "message": f"no secret {name}"})
     return {"ok": True}

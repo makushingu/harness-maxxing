@@ -724,6 +724,28 @@ unless public (no DNS rebinding to a local address). `team_insecure` / MAXXING_T
   skill `maxxing-infra`. Web: `features/infra/` (InfraPage = route `/infra`, nav `useNav()` when `infra_page`;
   InfraBlock = ```infra in `components/ui/markdown.tsx`, lazy; bus topic `infra`).
 
+## maxxing.hub, maxxing.managed  (owner: organisation) - Accounts
+
+- `hub/incus.py`: the only caller of `incus` (`MAXXING_INCUS_BIN`): `run/ok`, `instances()` (state, memory, disk, cpu
+  ns), `launch`, `set_config`, `set_root_size` (False on a pool without quotas), `set_proxy`, `exec_` (stdin text,
+  bytes or a file; stdout to a log file), `start/stop/delete`, `snapshot/restore`.
+- `hub/__init__.py`: `org()` / `set_org()` / `set_org_claude()` / `set_logo()`; `accounts()`, `create()` (record +
+  `pending/<id>.json` with the password, 0600), `provision()` (steps container -> network -> code -> install -> rules
+  -> address, each re-runnable; status `error` + `step` on failure, log in `logs/<id>.log`), `spawn_provision()`
+  (systemd-run unit `maxxing-hub-<id>`; `MAXXING_SPAWN=direct` in tests), `update()`, `apply_limits()`, `sync()` /
+  `sync_all()` (`maxxing managed apply` again), `suspend/resume/delete`, `enter_url()`, `update_account()` /
+  `update_all()` (snapshot `before-update`, restore on failure, stop at the first broken account), `status()`
+  (processor share from two looks at the cpu counter), `check()`, `setup()` (apt incus + preseed: bridge `incusbr0`,
+  btrfs pool file; ufw rules for the bridge). `resolve(org, account)` turns the rules (`all` / `account` / `free`)
+  into what one account is told. Writers take `<state>/hub/.lock` (flock): the server, the CLI and a creation unit.
+- Shared folder of the accounts: `hub.share_dir()` (`<workspace>/shared`), `share_on()`, `share_all()`, `share_status()`; `incus.set_disk(name, device, source, path)` (shift) / `remove_device`; `managed.share_path()` (either side, never raises).
+- `managed.py`: `load()` (None on an installation of its own: one stat), `apply(doc)` (forced features into config,
+  `public_url`, password, organization keys into the vault with a note, the Claude secret, brand files), `release()`,
+  `locked()` / `guard(changes)` (raises `ManagedError("managed")`), `org_key(name)`, `public()` (for the UI, no
+  secret), `brand()` / `brand_logo()` (an account's, or the Hub's own), `sign_enter(key)` / `check_enter(token)`
+  (HMAC-SHA256, 60 s, nonce used once per process).
+- Rules are not a security boundary (root inside the container); limits and separation are Incus's.
+
 ## maxxing.local_models  (owner: organisation) - Local models
 
 - `local_models.py`: discovery (`discover()`, cached 5 s: Ollama `/api/version|tags|ps` at `MAXXING_OLLAMA_URL` /

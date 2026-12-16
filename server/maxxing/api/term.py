@@ -43,6 +43,11 @@ class EnableIn(BaseModel):
 
 @router.post("/enable", dependencies=AUTH)
 async def enable(body: EnableIn, request: Request):
+    from .. import managed
+    try:
+        managed.guard({"code_mode": True})
+    except managed.ManagedError as e:
+        raise HTTPException(403, detail={"error": e.code, "message": str(e)}) from None
     await auth_api._check_current(request, body.password)
     await asyncio.to_thread(lambda: config.update_config(code_mode=True))
     log.info("terminal turned on")
@@ -51,6 +56,11 @@ async def enable(body: EnableIn, request: Request):
 
 @router.post("/disable", dependencies=AUTH)
 async def disable():
+    from .. import managed
+    try:
+        managed.guard({"code_mode": False})
+    except managed.ManagedError as e:
+        raise HTTPException(403, detail={"error": e.code, "message": str(e)}) from None
     await asyncio.to_thread(lambda: config.update_config(code_mode=False))
     closed = terminal.close_all()
     return {"enabled": False, "closed": closed}

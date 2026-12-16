@@ -177,7 +177,18 @@ def _list(p: Path) -> dict:
     entries.sort(key=lambda e: (e["type"] != "dir", e["name"].lower()))
     root = _root()
     return {"path": _shown(str(p)), "parent": _shown(str(p.parent)) if p != root else None, "root": str(root),
-            "entries": entries}
+            "entries": entries, "shared": _shared(root)}
+
+
+def _shared(root: Path) -> str | None:
+    """The folder shared between the accounts of an organization and its administrator (managed.share_path), when it
+    is on and inside files_root: the Files page shows a shortcut to it."""
+    from .. import managed
+    try:
+        s = managed.share_path()
+        return str(s) if s and s.is_dir() and _inside(s.resolve(), root) else None
+    except OSError:
+        return None
 
 
 @router.get("/list")

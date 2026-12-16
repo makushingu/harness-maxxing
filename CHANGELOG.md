@@ -7,6 +7,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 New:
 - **Claude artifacts and web pages in the thread.** A page Claude publishes as a Claude artifact (Claude Code's `Artifact` tool, on claude.ai) now runs under its card, with a **claude.ai** button to the published page; an `.html` page of the server named in an answer shows the same way. The page stays sealed from your session, and text selected in it gets the **Quote** pill of the answers. Artifacts need Claude signed in to claude.ai on the server and `claude_quiet_start` off: Sessions -> Claude artifacts in the docs.
+- **Accounts: several people on one server.** A new page (Settings -> Features -> Accounts) gives each person a Harness of their own on your server, in a separate container with the processor, memory and disk you choose. You decide what every account may use, give them keys or a Claude connection, show your own product name and logo, and update them all from your Harness. A shared folder, off by default, can be read and written by your Harness and every account. [Show me](#show:accounts)
 
 ## 2.1.2 - 2026-12-16
 

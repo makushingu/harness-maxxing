@@ -1,5 +1,5 @@
 // Primary navigation — single source for the sidebar, the mobile tab bar, the palette and shortcuts.
-import { Bot, Boxes, FolderOpen, GitBranch, LayoutDashboard, ListChecks, Mail, MessagesSquare, Network, Settings, UsersRound, type LucideIcon } from 'lucide-react'
+import { Building2, Bot, Boxes, FolderOpen, GitBranch, LayoutDashboard, ListChecks, Mail, MessagesSquare, Network, Settings, UsersRound, type LucideIcon } from 'lucide-react'
 import { JarvisIcon } from './JarvisIcon'
 import type { TKey } from '@/i18n'
 import * as React from 'react'
@@ -32,7 +32,7 @@ export const iconBtn = (active?: boolean) =>
     active && 'bg-accent text-foreground [&_svg]:text-primary [&_svg]:[stroke-width:2]',
   )
 
-type FeatureSetting = 'tasks_page' | 'git_page' | 'infra_page' | 'team_page' | 'agents_page' | 'mail_page' | 'browser_feature' | 'jarvis_feature' | 'local_models_feature'
+type FeatureSetting = 'tasks_page' | 'git_page' | 'infra_page' | 'team_page' | 'agents_page' | 'mail_page' | 'browser_feature' | 'jarvis_feature' | 'local_models_feature' | 'accounts_feature'
 
 export type NavItem = {
   to: string
@@ -69,6 +69,7 @@ export const NAV: NavItem[] = [
   { to: '/mail', label: 'nav.mail', icon: Mail, key: 'e', setting: 'mail_page', group: 'main' },
   { to: '/infra', label: 'nav.infra', icon: Network, key: 'i', setting: 'infra_page', group: 'main' },
   { to: '/local-models', label: 'nav.localModels', icon: Boxes, key: 'l', setting: 'local_models_feature', group: 'main' },
+  { to: '/accounts', label: 'nav.accounts', icon: Building2, key: 'u', setting: 'accounts_feature', group: 'main' },
   { to: '/git', label: 'nav.git', icon: GitBranch, key: 'b', setting: 'git_page', group: 'main' },
   { to: '/files', label: 'nav.files', icon: FolderOpen, key: 'f', group: 'main' },
   { to: '/settings', label: 'nav.settings', icon: Settings, key: ',', group: 'end' },

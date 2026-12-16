@@ -7,6 +7,38 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Accounts, shared folder: organization field `share` (bool, `PUT /api/hub/org {share}`, `maxxing hub org --share on|off`). On: `<workspace>/shared` of the host is an Incus disk device `shared` (`source`, `path=/root/maxxing/shared`, `shift=true`: needs idmapped mounts, kernel >= 5.12) of every built account, plugged by `hub.share_all()` (called by `sync_all()`, hot, skipped when already there: `incus.set_disk` / `remove_device` / `device_get`) and by `provision` at the `rules` step. The Hub's document carries `share` (the inner path or null), kept in `managed.json`; `managed.share_path()` answers on both sides (account: the document; host: `hub.share_on()`), used by `runner.share_note` (a line of the turn's system text, not for a sandboxed agent), `agent_guard.private_paths` (denied to sandboxed agents) and `backup.collect` (skipped). `GET /api/hub` gains `share {on, path, size, warn}` (`du`, at most once a minute, `warn` from `hub.SHARE_WARN` = 20 GiB) and `org.share`. Journal action `share`. Card in `org.tsx`. `GET /api/files/list` gains `shared` (`files._shared`: `managed.share_path()` when it is a folder inside `files_root`), shown by `pages/files/index.tsx` as a header button (`files-shared`) on the host and in every account.
+- Accounts page, first pass on the UI: `hub.dns()` + `GET /api/hub/dns` (does `*.<domain>` resolve to one of the addresses of this Harness's `public_url` host; asked on demand, not in `/api/hub`), shown in a three-step setup list (`AccountsPage.tsx` `Setup`, replaces the "not ready" callout). `accounts.tsx`: size presets and a memory line in `LimitFields` (`roomFor`), generated passwords, the password just set kept in the tab's memory for a hand-over card (`handover`, never stored), the creation as steps (`Steps`, log folded), one main button + a menu on an account, the server's shares as bars, "Update the accounts" from the list (`useRunHubUpdate`).
+- **Accounts (the Hub)**, config `accounts_feature` (off by default). New package `maxxing/hub` (`__init__.py`: org,
+  accounts, rules, provisioning, updates; `incus.py`: the only caller of the `incus` binary, `MAXXING_INCUS_BIN`),
+  `maxxing/managed.py` (an account's side), `cmd_hub.py` (`maxxing hub ...`, `maxxing managed status|apply|release`),
+  `api/hub.py` (`/api/hub*`, public `/api/brand/logo` and `/api/managed/enter`), page `/accounts`
+  (`web/src/features/accounts/`), skill `maxxing-accounts`, doc `55-accounts.md`.
+  - State: `<state>/hub/{org.json,accounts.json,brand/,logs/,journal.jsonl,pending/}` on the host (0700/0600; the
+    password of a new account waits in `pending/<id>.json` until the account has it, then is removed);
+    `<state>/managed.json` + `<state>/brand/` in an account. Secret `hub_org_claude` (the organization's connection).
+  - An account = container `hm-<id>` (`limits.cpu`, `limits.memory`, root `size`, `security.nesting=true`), the host's
+    code pushed as a tar and installed with `SOURCE_DIR` + `ACCESS=local`, an Incus proxy device
+    `127.0.0.1:<18800-18999>` -> `127.0.0.1:8787`, a Caddy host site `account-<id>` (`<id>.<domain>`), then
+    `maxxing managed apply` (JSON on stdin: features, keys, claude, brand, password, entry key).
+  - Managed mode guards: `PUT /api/settings` (locked features, `accounts_feature`), `/api/term/enable|disable`,
+    `PUT|DELETE /api/secrets/<organization key>`, `POST /api/system/update`, `PUT /api/system/auto-update`,
+    `auto_update.enabled()`, `maxxing update` -> 403 `managed` / refused. `GET /api/settings` gains `managed`,
+    `GET /api/system/version` gains `managed`, `GET /api/auth/state` gains `brand`.
+  - Updates of accounts never use `maxxing update`: `hub.update_account` snapshots (`before-update`), pushes the code,
+    runs `install.sh`, checks `maxxing managed status`, restores the snapshot on failure; `update_all` stops at the
+    first account it breaks.
+  - Tests: `tests/test_hub.py` with `tests/fake_incus.py` (its `exec ... maxxing managed` runs the real command on a
+    per-instance state folder). Run for real on Ubuntu 24.04 (Incus 6.0.0 from apt, ufw on, 2 cores /
+    4 GB): `hub setup` 12 s, an account built in 80 s, ~210 MB held by an idle account, bubblewrap and
+    `agent_guard._probe()` fine inside, snapshot + update 13 s, suspend / resume, limits, entry link. **Docker does not
+    start inside an account** (runc 1.3 "open sysctl net.ipv4.ip_unprivileged_port_start: permission denied" under
+    Incus 6.0.0's AppArmor profile; an unconfined profile breaks Docker's own AppArmor check): `infra.docker.install`
+    refuses in managed mode. Not run: next to Docker on the host, a `dir` pool, a turn of a signed-in engine inside.
+  - `hub.status()` reads an account's memory from its cgroup (`memory.current` minus the file cache; Incus counts it).
+  - Upgrade note to write at release: add to `<workspace>/CLAUDE.md` the row `maxxing hub ...` (commands table) and
+    the row `maxxing-accounts` (skills table) from the template; `55-accounts.md` row of the `help` topic index.
+
 ## 2.1.2 - 2026-12-16
 
 - Audit 15/12 (gpt-6.3-astra, 205 fixes, one commit + test each): see `git log v2.1.1..v2.1.2`. Contract changes are in API.md (files write `create_only` / `409 exists`, `409 ambiguous`, mail `cursor`/`next`, messaging `/link` `409 off`, code undo `400 too_many`, files move of a project/topic `400 bad_path`, backup restore `crons_error`). Link protocol: `file_write` `part`/`done` (PROTOCOL.md). Engines: a budget is refused on a model without a list price; swept sandbox files moved to `<state>/engines/swept/`. Harness Link 0.3.0 (link.json); the APK is still 0.2.0.

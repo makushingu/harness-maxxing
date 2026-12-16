@@ -209,7 +209,7 @@ previous night — open streams then receive `reset`. **Event** (normalised):
 
 ## Files
 Every `path` is absolute and inside `files_root` (else `400 bad_path` / `403 forbidden`); a path with a NUL byte or a symlink loop is `400 bad_path`; a name with U+FFFD that two names of its folder are shown as (a Latin-1 name next to a literal one) is `409 ambiguous`.
-| GET | `/api/files/list?path=` | – | `{path, parent, root, entries:[{name, path, type:"file"\|"dir", size, mtime, mime}]}` dirs first |
+| GET | `/api/files/list?path=` | – | `{path, parent, root, entries:[{name, path, type:"file"\|"dir", size, mtime, mime}], shared}` dirs first; `shared`: the path of the Accounts shared folder when it is on and inside `files_root`, else null |
 | GET | `/api/files/read?path=` | – | `{path, content, mtime, size, mime, editable}` (text ≤ 2 MB; else `413`; binary / non-UTF-8 → `415 binary`) |
 | GET | `/api/files/raw?path=&download=0&v=` | – | bytes, Range supported (video). Every type but images (not SVG), audio, video and PDF gets `Content-Security-Policy: sandbox; default-src 'none'; …` (+ `nosniff` always). `v` (the file's mtime, set by the UI when it knows it) = cached by the browser for good, else `no-cache` + ETag. `download=1`: `Content-Disposition: attachment; filename="<ASCII fallback>"; filename*=UTF-8''<name>` (`downloads.content_disposition`: a name that is not UTF-8 on disk is read as Latin-1; slashes, control and bidi characters replaced or dropped; cut at 200 characters keeping the extension) |
 | GET | `/api/files/zip?path=&check=0` | – | the folder as a zip (`application/zip`, `<folder>.zip`, `no-store`), made while it is sent: ZIP64, deflate level 6, stored for already-compressed types (images, video, audio, archives, office, PDF, fonts). Everything the listing shows; symlinked folders are not followed, a symlinked file only when its target is a regular file inside the files root; sockets / FIFOs / devices left out; names not UTF-8 read as Latin-1 · not a folder `404` · over 2 GB uncompressed or 100,000 entries `413 too_large` (checked before the first byte) · `check=1`: `{count, size}` (files, uncompressed bytes) or that `413`, nothing zipped: the UI asks first, a refused link download shows no reason |
@@ -1149,6 +1149,33 @@ list_failed, file_missing, bad_probe), details, links:[id], project, note, hidde
 `site:<server>:<host><path>`, `db:<server>:<engine>:<container|native>:<db>`, `db:<server>:sqlite:<path>`,
 `db:cloudflare:d1:<name>`, `bucket:<server>:garage:<name>`, `bucket:cloudflare:r2:<name>`, `worker:cloudflare:<name>`,
 `pages:cloudflare:<name>`, `domain:<name>`, `server:hostinger:<id>` (a Hostinger VPS not registered for SSH).
+
+## Accounts (the Hub)
+
+`maxxing/hub` (the host) and `maxxing/managed.py` (an account), the Accounts page (`/accounts`, Settings -> Features -> `accounts_feature`, off by default). Signed in on the host; 409 `off` while the feature is off:
+
+| Method | Path | Body / result |
+|---|---|---|
+| GET | `/api/hub` | `{on: false, managed}` when off; else `{on, version, org {name, domain, image, limits {cpu, memory_gb, disk_gb}, features {<feature>: {mode: all\|account\|free, value}}, keys [names], claude: api_key\|token\|null, brand {name, logo, logo_dark}, share: bool}, share {on, path, size: bytes\|null, warn}, check {ready, incus, version, pool {name, driver}, network, domain, problems [no_incus\|no_pool\|no_network\|no_disk_quota\|no_domain\|no_caddy\|managed]}, host {cpus, memory, disk_total, disk_free}, accounts [Account], features [<feature>]}` |
+| GET | `/api/hub/dns` | does the wildcard record of the accounts reach this server: `{domain, record: "*.<domain>", ok: true\|false\|null, found [ip], expected [ip]}` (`ok` null: no domain, or this server's own name does not resolve); asked on demand by the page |
+| PUT | `/api/hub/org` | `{name?, domain?, brand_name?, limits?, features?, keys?, share?: bool}` (`share`: the shared folder is plugged into / taken out of every account) -> `{org, sync {<account>: "" \| error}}`; 400 `invalid_name\|invalid_domain\|domain_in_use\|invalid_limits\|invalid_feature\|unknown_key` |
+| PUT | `/api/hub/org/claude` | `{kind: api_key\|token\|null, value}` -> `{org, sync}` (the value goes to the secret `hub_org_claude`) |
+| PUT / DELETE | `/api/hub/org/logo?dark=0\|1&type=image/png` | the image bytes (PNG, SVG without script, WebP, JPEG; 512 KB) -> `{org, sync}` |
+| POST | `/api/hub/accounts` | `{id, name?, password, limits?, features?, claude: own\|org}` -> 202 `{account}`, built apart (`maxxing hub provision <id>`); 409 `not_ready` (+ `problems`), `exists`, `no_domain`, `no_org_claude`; 400 `invalid_id`, `weak_password` |
+| GET | `/api/hub/accounts/{id}` | `{account, log}` (the tail of what its creation or update printed) |
+| PUT | `/api/hub/accounts/{id}` | `{name?, limits?, features?, claude?}` -> `{account}` (limits and rules applied at once) |
+| POST | `/api/hub/accounts/{id}/password` | `{password}`; 409 `not_running` |
+| POST | `/api/hub/accounts/{id}/suspend\|resume\|retry` | `{account}` (retry: 202, 409 `not_failed`) |
+| POST | `/api/hub/accounts/{id}/enter` | `{url}`: `https://<id>.<domain>/api/managed/enter?t=<token>` (60 s, once), journaled |
+| DELETE | `/api/hub/accounts/{id}?confirm=<id>` | the account, its container and its site |
+| POST | `/api/hub/update` | 202: every running account gets the host's code (unit `maxxing-hub-update`); 409 `update_running` |
+| GET | `/api/hub/journal` | `{events [{at, action, account, detail}]}` newest first |
+
+Account: `{id, name, created, status: creating\|running\|stopped\|error, step, error, port, limits, features, claude, version, url, container, rules {<feature>: {value, locked}}, live {state, memory, disk, cpu_pct, processes} \| null}`; the entry key never leaves the server.
+
+Public: `GET /api/brand/logo?dark=0|1` (the organization's logo, 404 without one). In an account: `GET /api/managed/enter?t=` signs the browser in (303 to `/`), posts "Your administrator opened your account" to the feed; 403 `bad_link`.
+
+In an account (managed mode): `GET /api/settings` has `managed {org, account, display, locked {<feature>: value}, keys [names], claude, updates: "hub", brand}` (null elsewhere), `GET /api/system/version` has `managed: true`, and `PUT /api/settings` (a locked feature, `accounts_feature`), `POST /api/term/enable|disable` (terminal locked), `PUT|DELETE /api/secrets/<organization key>`, `POST /api/system/update` and `PUT /api/system/auto-update` answer 403 `managed`. `GET /api/auth/state` has `brand {name, logo, logo_dark, rev} | null` on a Hub and in its accounts.
 
 ## Local models
 

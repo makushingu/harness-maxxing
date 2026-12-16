@@ -102,6 +102,10 @@ def install(restart: bool = False) -> dict:
     """Docker Engine + compose plugin from Docker's signed apt repository (not `get.docker.com | sh`), then the
     daemon defaults: published ports on 127.0.0.1 unless a file says otherwise, rotated logs. When Docker is already
     there, only the defaults are written; Docker restarts (and with it every container) only with restart=True."""
+    from .. import managed
+    if managed.active():       # an account of a Hub: Docker does not start inside its container (see docs 55-accounts)
+        raise ActionError("Docker apps are not available in an account of an organization: ask your administrator "
+                          "to run the app on the organization's server", "managed")
     steps = []
     if not shutil.which(_bin()):
         osr = _os_release()

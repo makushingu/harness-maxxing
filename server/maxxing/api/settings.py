@@ -19,7 +19,7 @@ from ..vault import _is_text as _utf8
 
 router = APIRouter(prefix="/api/settings", tags=["settings"], dependencies=[Depends(require_auth)])
 
-KEYS = ("timezone", "language", "public_url", "files_root", "presentation_default", "usage_widget", "tasks_page", "git_page", "infra_page", "team_page", "agents_page", "mail_page", "browser_feature", "devices_feature", "local_models_feature", "jarvis_feature", "screenshot_button",
+KEYS = ("timezone", "language", "public_url", "files_root", "presentation_default", "usage_widget", "tasks_page", "git_page", "infra_page", "team_page", "agents_page", "mail_page", "browser_feature", "devices_feature", "local_models_feature", "accounts_feature", "jarvis_feature", "screenshot_button",
         "maxxing_mode", "memory_max_lines", "archive_keep_days", "cpu_priorities", "result_line_hidden", "donation_hidden", "sidebar_order", "sidebar_hidden", "sidebar_added", "apps_layout", "app_icons", "nav_badges_hidden",
         "daily_budget_usd", "daily_budget_hard", "limit_retry", "limit_retry_delay_s", "session_limit_retry", "alert_spend_factor", "alert_turn_usd", "alert_tool_errors", "plan_alert_pct", "account_auto_switch")
 RESULT_FIELDS = ("model", "duration", "cost", "tokens", "cache")   # parts of the line under each answer
@@ -27,7 +27,7 @@ BADGE_PAGES = ("/", "/sessions", "/team", "/agents")                 # sidebar e
 SIDEBAR_OPT_IN = ("/settings",)                                         # pages out of the sidebar list until the user adds them
 # on / off settings, off by default (code_mode is read-only here: /api/term/enable|disable)
 FLAGS = ("presentation_default", "usage_widget", "tasks_page", "git_page", "code_mode", "infra_page", "team_page",
-         "agents_page", "mail_page", "browser_feature", "devices_feature", "local_models_feature", "jarvis_feature",
+         "agents_page", "mail_page", "browser_feature", "devices_feature", "local_models_feature", "accounts_feature", "jarvis_feature",
          "maxxing_mode", "donation_hidden", "daily_budget_hard", "screenshot_button")
 _ROUTE = re.compile(r"^/(x/[a-z0-9][a-z0-9-]{0,47}|[a-z0-9-]{0,40})\Z")   # a page (/sessions) or a pinned extension page (/x/<id>)
 _URL = config.PUBLIC_URL_RE
@@ -57,6 +57,7 @@ class SettingsIn(BaseModel):
     browser_feature: Optional[bool] = None
     devices_feature: Optional[bool] = None
     local_models_feature: Optional[bool] = None
+    accounts_feature: Optional[bool] = None       # Settings -> Features: Accounts (the Hub)
     jarvis_feature: Optional[bool] = None
     screenshot_button: Optional[bool] = None      # Settings -> Features: the sidebar Screenshot button (PNG download)
     memory_max_lines: Optional[int] = None
@@ -112,7 +113,14 @@ def current() -> dict:
             "sidebar_added": [r for r in SIDEBAR_OPT_IN if r in _list(cfg.get("sidebar_added"))],
             "apps_layout": apps_layout(cfg.get("apps_layout")),
             "app_icons": app_icons(cfg.get("app_icons")),
-            "nav_badges_hidden": [p for p in BADGE_PAGES if p in _list(cfg.get("nav_badges_hidden"))]}
+            "nav_badges_hidden": [p for p in BADGE_PAGES if p in _list(cfg.get("nav_badges_hidden"))],
+            "managed": _managed()}
+
+
+def _managed() -> dict | None:
+    """An account of a Hub: what its organization decides (locked features, organization keys, brand); else None."""
+    from .. import managed
+    return managed.public()
 
 
 def _archive_keep_days(cfg: dict) -> int:
@@ -425,6 +433,13 @@ def put_settings(body: SettingsIn):
     cfg = config.load_config()      # a client may send back every setting: the unchanged ones are neither checked nor applied
     shown = current()               # ... nor a damaged value it was shown cleaned (memory_max_lines 30.5 shown as 30)
     changes = {k: v for k, v in changes.items() if (k not in cfg or cfg[k] != v) and (k not in shown or shown[k] != v)}
+    from .. import managed
+    try:
+        managed.guard(changes)                       # an account of a Hub: the features its organization decides
+    except managed.ManagedError as e:
+        raise HTTPException(403, detail={"error": e.code, "message": str(e)}) from None
+    if changes.get("accounts_feature") and managed.active():
+        raise HTTPException(403, detail={"error": "managed", "message": "An account of an organization cannot host accounts"})
     if "timezone" in changes:
         try:
             if changes["timezone"] in config.PSEUDO_ZONES:

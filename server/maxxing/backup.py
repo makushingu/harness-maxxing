@@ -450,9 +450,11 @@ def collect(root: Path | None = None, include: list[str] | None = None) -> dict[
         return out
     from .vault_files import files_dir
     vault_dir = files_dir().resolve()        # the Keys vault files, should the state dir sit inside the workspace
+    from . import managed
+    share = managed.share_path()             # the folder shared between accounts: not this installation's memory
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = sorted(d for d in dirnames if d.lower() not in _PRUNE        # git refuses .GIT too
-                             and not (Path(dirpath) / d).is_symlink() and Path(dirpath, d) != vault_dir)
+                             and not (Path(dirpath) / d).is_symlink() and Path(dirpath, d) not in (vault_dir, share))
         base = Path(dirpath)
         for fn in sorted(filenames):
             p = base / fn

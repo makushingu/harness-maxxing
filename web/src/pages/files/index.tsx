@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ChevronRight, FileQuestion, Eye, EyeOff, FilePlus, Folder, FolderPlus, FolderX, Home, LayoutGrid, MousePointerClick, Plus, Upload } from 'lucide-react'
+import { ArrowLeft, ChevronRight, FileQuestion, Eye, EyeOff, FilePlus, Folder, FolderPlus, FolderX, Home, LayoutGrid, MousePointerClick, Plus, Upload, Users } from 'lucide-react'
 import type { FileEntry, FileList } from '@/lib/types'
 import { api, errorMessage, isApiError } from '@/lib/api'
 import { seedFileKind, useFileKind, useFileList } from '@/lib/queries/files'
@@ -356,6 +356,12 @@ export default function FilesPage() {
         }
         actions={
           <>
+            {list?.shared && !isInside(cwd || '', list.shared) ? (
+              <Button size={mobile ? 'icon' : 'sm'} variant={mobile ? 'ghost' : 'outline'} onClick={() => go(list.shared!, 'dir')} aria-label={t('files.shared')} title={t('files.sharedHint')} data-testid="files-shared">
+                <Users />
+                <span className="max-md:hidden">{t('files.shared')}</span>
+              </Button>
+            ) : null}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button size={mobile ? 'icon' : 'sm'} variant={mobile ? 'ghost' : 'default'} disabled={!cwd} aria-label={t('files.new')}>

@@ -32,6 +32,8 @@ export const GROUPS = {
   engoff: ['engoff'],
   // the Local models page (/local-models)
   local: ['local'],
+  // the Accounts page (/accounts: the Hub)
+  accounts: ['accounts'],
   // Jarvis's page (Settings -> Features -> Jarvis)
   jarvis: ['jarvis'],
   // Settings -> Webhooks and Events (features/webhooks), the link of Settings -> Notifications

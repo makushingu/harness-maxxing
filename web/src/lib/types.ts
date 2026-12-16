@@ -17,7 +17,11 @@ export type AuthState = {
   language: Language
   /** Look last chosen in a signed-in browser (null: never): the sign-in page shows it. */
   look: Look | null
+  /** An organization's product name and logo (Accounts: on its Hub and in its accounts), null without one. */
+  brand?: Brand | null
 }
+/** `logo` / `logo_dark`: there is one at /api/brand/logo (?dark=1); `rev` changes with the files. */
+export type Brand = { name: string; logo: boolean; logo_dark: boolean; rev: string }
 export type SetupBody = { token: string; password: string }
 export type LoginBody = { password: string }
 /** A sign-in (or turning two-step sign-in on) waiting for an approval in Telegram. */
@@ -716,7 +720,8 @@ export type InvalidatePayload = { topics: BusTopic[] }
 
 /* ---------------------------------------------------------------- Files */
 export type FileEntry = { name: string; path: string; type: 'file' | 'dir'; size: number; mtime: number; mime: string }
-export type FileList = { path: string; parent: string | null; root: string; entries: FileEntry[] }
+/** shared: the folder shared between the accounts of an organization, when it is on (a shortcut in the header). */
+export type FileList = { path: string; parent: string | null; root: string; entries: FileEntry[]; shared?: string | null }
 export type FileContent = { path: string; content: string; mtime: number; size: number; mime: string; editable: boolean }
 /** An office document read by the server: text and slides as Markdown, a spreadsheet as the rows of its sheets. */
 export type FileSheet = { name: string; rows: string[][]; truncated: boolean }
@@ -1104,6 +1109,10 @@ export type Settings = {
   /** Settings -> Features: Devices (Claude uses the person's computers and phones running Harness Link) */
   devices_feature?: boolean
   local_models_feature?: boolean
+  /** Settings -> Features: Accounts (the Hub: one container and one Harness per account, /accounts) */
+  accounts_feature?: boolean
+  /** This Harness is an account of a Hub: what its organization decides (read-only, null on an installation of its own) */
+  managed?: Managed | null
   /** Settings -> Features: Jarvis (one assistant who runs Harness: /jarvis) */
   jarvis_feature?: boolean
   /** Settings -> Features: the sidebar Screenshot button (a PNG of a part of the page, downloaded) */
@@ -1223,6 +1232,8 @@ export type TurnStep =
   | { kind: 'note'; at: number | null; level: string; text: string }
 export type TurnDetail = TurnInfo & { steps: TurnStep[]; steps_dropped: number }
 export type VersionInfo = {
+  /** An account of a Hub: its organization updates it (no Update button). */
+  managed?: boolean
   version: string
   commit: string
   latest_commit: string | null
@@ -2221,3 +2232,59 @@ export interface LocalModelsStatus {
   machine?: { ram_gb: number; gpu: boolean; os: string; cpus: number }
   suggestions?: LocalSuggestion[]
 }
+
+// ---- Accounts (api/hub.py: the Hub; maxxing/managed.py: an account) ----
+/** Features a Hub may decide for its accounts (server: managed.FEATURES). */
+export type HubFeature = 'agents_page' | 'tasks_page' | 'git_page' | 'infra_page' | 'team_page' | 'mail_page' | 'browser_feature' | 'devices_feature' | 'local_models_feature' | 'jarvis_feature' | 'code_mode'
+/** all: the same for every account; account: the administrator, account by account; free: each account decides. */
+export type HubRuleMode = 'all' | 'account' | 'free'
+export type HubRule = { mode: HubRuleMode; value: boolean }
+export type HubLimits = { cpu: number; memory_gb: number; disk_gb: number }
+export type Managed = { org: string; account: string; display: string; locked: Partial<Record<HubFeature, boolean>>; keys: string[]; claude: 'api_key' | 'token' | null; updates: 'hub'; brand: Brand }
+export interface HubOrg {
+  name: string
+  domain: string
+  image: string
+  limits: HubLimits
+  features: Record<HubFeature, HubRule>
+  keys: string[]
+  claude: 'api_key' | 'token' | null
+  brand: { name: string; logo: boolean; logo_dark: boolean }
+  share: boolean
+}
+export type HubProblem = 'no_incus' | 'no_pool' | 'no_network' | 'no_disk_quota' | 'no_domain' | 'no_caddy' | 'managed'
+export interface HubAccount {
+  id: string
+  name: string
+  created: number
+  status: 'creating' | 'running' | 'stopped' | 'error'
+  step: string
+  error: string
+  port: number
+  limits: HubLimits
+  features: Partial<Record<HubFeature, boolean>>
+  claude: 'own' | 'org'
+  version: string
+  url: string
+  container: string
+  rules: Partial<Record<HubFeature, { value: boolean; locked: boolean }>>
+  live?: { state: string; memory: number; disk: number; cpu_pct: number | null; processes: number } | null
+}
+export interface HubStatus {
+  on: boolean
+  managed?: boolean
+  version?: string
+  org?: HubOrg
+  check?: { ready: boolean; incus: boolean; version: string; pool: { name: string; driver: string } | null; network: boolean; domain: string; problems: HubProblem[] }
+  host?: { cpus: number; memory: number; disk_total: number; disk_free: number }
+  accounts?: HubAccount[]
+  features?: HubFeature[]
+  /** The folder every account and the host read and write: `size` in bytes, null when not measured. */
+  share?: { on: boolean; path: string; size: number | null; warn: boolean }
+}
+/** GET /api/hub/dns: `ok` null when it cannot be told (no domain, or this server's own name does not resolve). */
+export type HubDns = { domain: string; record: string; ok: boolean | null; found: string[]; expected: string[] }
+export type HubEvent = { at: number; action: string; account: string; detail: string }
+export type HubOrgBody = { name?: string; domain?: string; brand_name?: string; limits?: Partial<HubLimits>; features?: Partial<Record<HubFeature, HubRule>>; keys?: string[]; share?: boolean }
+export type HubAccountBody = { id: string; name?: string; password: string; limits?: Partial<HubLimits>; features?: Partial<Record<HubFeature, boolean>>; claude?: 'own' | 'org' }
+export type HubAccountEdit = { name?: string; limits?: Partial<HubLimits>; features?: Partial<Record<HubFeature, boolean>>; claude?: 'own' | 'org' }

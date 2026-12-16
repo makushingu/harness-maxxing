@@ -66,6 +66,13 @@ export function VersionCard() {
   }, [phase, v?.commit, qc])
 
   if (isLoading || !v) return <Skeleton className="h-36 rounded-xl" />
+  // an account of a Hub: its organization updates it (no Update button, no automatic update)
+  if (v.managed)
+    return (
+      <SettingsCard title={t('system.version')} description={t('system.managedUpdates')}>
+        <span className="font-mono text-sm" data-testid="version-managed">{v.version}</span>
+      </SettingsCard>
+    )
   const upToDate = v.behind === 0
   return (
     <SettingsCard

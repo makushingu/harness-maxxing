@@ -86,6 +86,9 @@ layout (more topics in `system`, a `tutorial` project with one topic per lesson)
   images (LocalAI...) behind one address and an API key, usable from any app, anywhere your Harness answers, and the
   voice models Harness uses; a session installs what is missing. See
   [Local models](local-models).
+- **Accounts** (Settings -> Features): several people on one server, each with a Harness of their own in a separate
+  container; you give each account its share of the server, decide what it may use, and can show your own product
+  name and logo. See [Accounts](accounts).
 - **Jarvis** (Settings -> Features): one assistant to talk to - it creates projects and topics, hands the work to
   sessions and agents, gets their answers back and carries on the conversation, with a morning brief and a night
   pass that tidies its memory. See [Jarvis](jarvis).

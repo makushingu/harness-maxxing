@@ -80,6 +80,7 @@ function pageTops(qc: QueryClient): string[] {
   tops.push('files', 'settings')
   for (const k of ['tasks', 'team', 'mail', 'infra', 'git'] as const) if (s?.[`${k}_page`]) tops.push(k)
   if (s?.local_models_feature) tops.push('local-models')
+  if (s?.accounts_feature) tops.push('accounts')
   const ext = qc.getQueryData<Extension[]>(extensionsQuery().queryKey)
   if (ext?.some((e) => e.type === 'page' && e.enabled && e.pinned)) tops.push('x/')
   return tops.concat('feed', 'docs', 'x')
