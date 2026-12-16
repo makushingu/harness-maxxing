@@ -1670,12 +1670,15 @@ R('GET', '/api/files/read', ({ q }) => {
   if (!text) fail(415, 'binary', 'Binary file — use /api/files/raw')
   return { path: abs, content: n.content, mtime: n.mtime, size: n.size, mime: n.mime, editable: true }
 })
+// The selection bridge the server adds to a page shown in a thread (filesite.QUOTE_BRIDGE), same text.
+const QUOTE_BRIDGE = "<script>(()=>{if(window.parent===window)return;let t=0,down=false;\nconst say=(text,r)=>window.parent.postMessage({mx:'quote-selection',text,rect:r},'*');\nconst send=()=>{const s=getSelection();const x=s&&!s.isCollapsed&&s.rangeCount?s.toString().trim().slice(0,20000):'';\nif(!x)return say('',null);const b=s.getRangeAt(0).getBoundingClientRect();say(x,{x:b.left,y:b.top,w:b.width,h:b.height})};\naddEventListener('pointerdown',()=>{down=true;clearTimeout(t);say('',null)},true);\naddEventListener('pointerup',()=>{down=false;clearTimeout(t);t=setTimeout(send,10)},true);\ndocument.addEventListener('selectionchange',()=>{if(down)return;clearTimeout(t);t=setTimeout(send,250)});\naddEventListener('scroll',()=>say('',null),true);\naddEventListener('message',e=>{if(e.source===window.parent&&e.data&&e.data.mx==='quote-clear')getSelection().removeAllRanges()})})()</script>"
 R('GET', '/api/files/raw', ({ q, req, res }) => {
   const abs = absPath(q.get('path'))
   const n = S.fs.get(abs)
   if (n.type === 'dir') fail(400, 'is_a_directory', 'This is a directory')
   let mime = n.mime, body = n.content
   if (mime.startsWith('image/') && typeof body === 'string' && body.startsWith('<svg')) mime = 'image/svg+xml'
+  if (q.get('quote') === '1' && mime === 'text/html' && typeof body === 'string') body += '\n' + QUOTE_BRIDGE // as server/maxxing/api/filesite.py
   if (typeof body === 'string') body = Buffer.from(body)
   const headers = { 'Content-Type': mime, 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes' }
   if (q.get('download') === '1') headers['Content-Disposition'] = `attachment; filename="${path.basename(abs)}"`

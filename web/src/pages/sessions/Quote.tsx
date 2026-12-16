@@ -10,7 +10,7 @@ import { MessageSquarePlus, MessagesSquare, Quote } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 
-type Pill = { x: number; y: number; below: boolean; text: string; from: Element }
+type Pill = { x: number; y: number; below: boolean; text: string; from: Element; frame?: HTMLIFrameElement }
 
 /** Reply the selection lies entirely in (an element matching `selector` inside `scope`), or null. */
 function selectedReply(scope: HTMLElement | null, selector: string): { text: string; rect: DOMRect; from: Element } | null {
@@ -85,6 +85,28 @@ export function QuotePill({ scope, onQuote, selector = '.mx-assistant', onSend, 
       setPill(null)
     }
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && hide()
+    // A page shown in the thread (ArtifactEmbed) runs in a sandboxed frame: it says what is selected in it.
+    const onFrame = (e: MessageEvent) => {
+      const d = e.data as { mx?: unknown; text?: unknown; rect?: { x?: unknown; y?: unknown; w?: unknown; h?: unknown } | null } | null
+      if (!d || d.mx !== 'quote-selection' || typeof d.text !== 'string') return
+      const frame = [...(scope.current?.querySelectorAll<HTMLIFrameElement>('iframe[data-mx-quote-frame]') ?? [])].find((f) => f.contentWindow === e.source)
+      if (!frame) return
+      window.clearTimeout(timer)
+      const text = d.text.trim()
+      if (!text) return setPill(null)
+      const f = frame.getBoundingClientRect()
+      const n = (v: unknown, dflt: number) => (typeof v === 'number' && Number.isFinite(v) ? v : dflt)
+      const r = d.rect ?? {}
+      const left = f.left + Math.min(Math.max(n(r.x, 0), 0), f.width)
+      const top = f.top + Math.min(Math.max(n(r.y, 0), 0), f.height)
+      const bottom = Math.min(top + Math.max(n(r.h, 0), 0), f.bottom)
+      const width = Math.max(n(r.w, 0), 0)
+      const below = touch || top < 56
+      const x = Math.min(Math.max(left + width / 2, 56), window.innerWidth - 56)
+      const y = below ? Math.min(bottom + 8, window.innerHeight - 56) : top - 8
+      setPill({ x, y, below, text, from: frame, frame })
+    }
+    window.addEventListener('message', onFrame)
     const el = scope.current
     document.addEventListener('pointerdown', onDown, true)
     document.addEventListener('pointerup', onUp, true)
@@ -102,6 +124,7 @@ export function QuotePill({ scope, onQuote, selector = '.mx-assistant', onSend, 
       document.removeEventListener('keydown', onKey)
       el?.removeEventListener('scroll', hide, true)
       window.removeEventListener('resize', hide)
+      window.removeEventListener('message', onFrame)
     }
   }, [scope, selector])
 
@@ -124,6 +147,7 @@ export function QuotePill({ scope, onQuote, selector = '.mx-assistant', onSend, 
   if (!pill) return null
   const done = (run: (text: string, from: Element) => void) => () => {
     run(pill.text, pill.from)
+    pill.frame?.contentWindow?.postMessage({ mx: 'quote-clear' }, '*') // the selection inside the page goes too
     setPill(null)
   }
   return createPortal(

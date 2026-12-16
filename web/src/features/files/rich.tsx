@@ -163,7 +163,8 @@ export function CsvView({ content, name, className }: { content: string; name: s
 const SANDBOX = 'allow-scripts allow-popups allow-forms allow-modals allow-downloads'
 
 /** The page with its relative assets, through a short-lived URL; it runs in an opaque origin (no session). */
-export function HtmlView({ path, version, className }: { path: string; version?: number | null; className?: string }) {
+/** `quote`: the page tells the session what text is selected in it, for the Quote pill (pages shown in the thread). */
+export function HtmlView({ path, version, className, quote }: { path: string; version?: number | null; className?: string; quote?: boolean }) {
   const t = useT()
   const [reload, setReload] = React.useState(0)
   const q = useQuery({
@@ -176,7 +177,7 @@ export function HtmlView({ path, version, className }: { path: string; version?:
       <div className="relative min-h-0 flex-1 bg-white">
         <Sensitive placeholder={<div className="absolute inset-0 bg-muted" aria-label={t('presentation.hidden')} />}>
           {q.data ? (
-            <iframe key={`${q.data.url}|${reload}`} src={q.data.url} sandbox={SANDBOX} title={path} className="absolute inset-0 size-full border-0" referrerPolicy="no-referrer" />
+            <iframe key={`${q.data.url}|${reload}`} src={quote ? `${q.data.url}${q.data.url.includes('?') ? '&' : '?'}quote=1` : q.data.url} data-mx-quote-frame={quote ? path : undefined} sandbox={SANDBOX} title={path} className="absolute inset-0 size-full border-0" referrerPolicy="no-referrer" />
           ) : q.isError ? (
             <FileInfoCard path={path} reason={t('viewer.htmlError')} />
           ) : (

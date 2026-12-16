@@ -1,4 +1,3 @@
-import * as React from 'react'
 import { AppWindow, Maximize2 } from 'lucide-react'
 import { useT } from '@/i18n'
 import { HtmlView } from '@/features/files/rich'
@@ -20,7 +19,7 @@ export default function ArtifactEmbed({ path, onOpen }: { path: string; onOpen: 
           {t('sessions.open')}
         </button>
       </div>
-      <HtmlView path={path} className="min-h-0" />
+      <HtmlView path={path} className="min-h-0" quote />
     </div>
   )
 }

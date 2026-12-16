@@ -26,7 +26,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from .. import config, security
 from .files import SITE_TTL_S, _err, _inside, _mime, _root
@@ -181,7 +181,37 @@ async def site(token: str, rel: str, request: Request):
         found = False
     if not found:
         raise _err(404, "not_found", "File not found")
-    return FileResponse(p, media_type=_mime(p), headers={
+    headers = {
         "Content-Security-Policy": RECEIVED if _received(p) else SANDBOX, "X-Content-Type-Options": "nosniff",
         # no-cache: every view asks again (ETag keeps it cheap), so a sign-out or a revoked link takes effect at once
-        "Cache-Control": "private, no-cache", "Referrer-Policy": "no-referrer"})
+        "Cache-Control": "private, no-cache", "Referrer-Policy": "no-referrer"}
+    if request.query_params.get("quote") == "1" and p.suffix.lower() in (".html", ".htm") and not _received(p):
+        page = _with_quote_bridge(p)
+        if page is not None:
+            return Response(page, media_type="text/html; charset=utf-8", headers=headers)
+    return FileResponse(p, media_type=_mime(p), headers=headers)
+
+
+# A page shown in a session's thread (`?quote=1`) tells the interface what text is selected in it, so the "Quote"
+# pill of the replies works on it too. Only the selected text and where it sits go out, to the parent window; the
+# interface checks the message comes from its own frame and puts nothing back but "clear the selection".
+QUOTE_BRIDGE = b"""<script>(()=>{if(window.parent===window)return;let t=0,down=false;
+const say=(text,r)=>window.parent.postMessage({mx:'quote-selection',text,rect:r},'*');
+const send=()=>{const s=getSelection();const x=s&&!s.isCollapsed&&s.rangeCount?s.toString().trim().slice(0,20000):'';
+if(!x)return say('',null);const b=s.getRangeAt(0).getBoundingClientRect();say(x,{x:b.left,y:b.top,w:b.width,h:b.height})};
+addEventListener('pointerdown',()=>{down=true;clearTimeout(t);say('',null)},true);
+addEventListener('pointerup',()=>{down=false;clearTimeout(t);t=setTimeout(send,10)},true);
+document.addEventListener('selectionchange',()=>{if(down)return;clearTimeout(t);t=setTimeout(send,250)});
+addEventListener('scroll',()=>say('',null),true);
+addEventListener('message',e=>{if(e.source===window.parent&&e.data&&e.data.mx==='quote-clear')getSelection().removeAllRanges()})})()</script>"""
+QUOTE_MAX_BYTES = 5 * 1024 * 1024
+
+
+def _with_quote_bridge(p: Path) -> bytes | None:
+    """The page with the selection bridge at its end (after </body> is fine for every browser), None when too big."""
+    try:
+        if p.stat().st_size > QUOTE_MAX_BYTES:
+            return None
+        return p.read_bytes() + b"\n" + QUOTE_BRIDGE
+    except OSError:
+        return None

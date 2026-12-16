@@ -212,3 +212,18 @@ def test_a_site_link_ends_with_the_browser_that_asked_for_it(client, tree):  # n
     assert did and security.end_signin(did)
     client.cookies.clear()
     assert client.get(url).status_code == 403
+
+
+def test_site_page_in_a_thread_gets_the_quote_bridge(client, tree):  # noqa: F811
+    site = tree / "quotesite"
+    site.mkdir()
+    (site / "index.html").write_text("<p>hello</p>")
+    (site / "a.css").write_text("p{}")
+    url = client.get("/api/files/site-url", params={"path": str(site / "index.html")}).json()["url"]
+    client.cookies.clear()
+    plain = client.get(url)
+    assert plain.text == "<p>hello</p>"                                    # the file viewer: the file as it is
+    r = client.get(url + "?quote=1")
+    assert r.status_code == 200 and r.text.startswith("<p>hello</p>") and "quote-selection" in r.text
+    assert r.headers["content-security-policy"] == plain.headers["content-security-policy"]   # same sandbox
+    assert client.get(url.rsplit("/", 1)[0] + "/a.css?quote=1").text == "p{}"   # pages only
