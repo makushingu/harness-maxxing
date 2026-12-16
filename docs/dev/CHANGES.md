@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Agents: `maxxing/agent_flow.py` (pure `flow(list_agents(counts=False), project)`, `render_text`, `render_mermaid`) maps the enabled "agent" triggers: edges, roots, chains, cycles, `too_deep` (more than `agents.MAX_DEPTH` hops; a walk stops one hop past it, and after `MAX_CHAINS` chains on a dense graph), dangling sources. Read-only, exposed by `maxxing agents flow` and `GET /api/agents/flow`; no stored data, no UI.
+
 ## 2.2.0 - 2026-12-16
 
 - License: Fair Source 1.0 -> **AGPL-3.0-only** (`LICENSE` = verbatim FSF text, sha256 0d96a4ff...abcb0, so GitHub detects it). New `NOTICE.md` (copyright FEU and RomainPlus, SPDX, AGPL section 7 additional terms b/c/e: attribution, modified versions marked, no rights to the names/logos "Harness Maxxing" and "Makushingu") and `TRADEMARKS.md`. CLA unchanged except the outbound license name (relicensing clause kept). README, CONTRIBUTING, issue template, docs 02/23, help topic template, `about.desc` (8 languages), Settings search keywords. Enterprise key code (`license.py`, `cmd_license.py`, `LicenseKey.tsx`, `license.*` strings) left as is: removal by Romain.

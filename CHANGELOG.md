@@ -5,6 +5,9 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+New:
+- **`maxxing agents flow` shows how your agents are chained.** It lists the "After another agent" links, the chains from their first agent, and what looks wrong (a loop, a chain longer than 3 hops, an agent waiting for one that was deleted). `--mermaid` draws it as a graph, `--project` keeps one project, `--json` is for scripts.
+
 ## 2.2.0 - 2026-12-16
 
 Changed:
