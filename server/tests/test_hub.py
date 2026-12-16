@@ -361,6 +361,24 @@ def test_managed_guards_settings_keys_updates(client):
     assert vault.get("ACME_API_KEY") is None
 
 
+def test_managed_refuses_the_update_session_routes(client, monkeypatch):
+    """The Hub updates a managed account: the preflight, assist and fix routes are refused like /system/update."""
+    from maxxing import smartupdate
+    from maxxing.sessions import service
+    calls = []
+    monkeypatch.setattr(smartupdate, "start_assist", lambda *a, **k: calls.append("assist") or {"id": "s1"})
+    monkeypatch.setattr(smartupdate, "preflight", lambda *a, **k: calls.append("preflight") or {"ok": True})
+    monkeypatch.setattr(smartupdate, "cached_preflight", lambda *a, **k: None)
+    monkeypatch.setattr(smartupdate, "last_report", lambda *a, **k: {"ok": False})
+    monkeypatch.setattr(service, "create_session", lambda *a, **k: calls.append("fix") or {"id": "s2"})
+    managed.apply(doc())
+    for method, url in (("get", "/api/system/update/preflight"), ("post", "/api/system/update/assist"),
+                        ("post", "/api/system/update/fix")):
+        r = getattr(client, method)(url)
+        assert r.status_code == 403 and r.json()["error"] == "managed", url
+    assert calls == []
+
+
 def test_the_administrator_enters_once_and_the_owner_is_told(client):
     from fastapi.testclient import TestClient
     from maxxing import feed

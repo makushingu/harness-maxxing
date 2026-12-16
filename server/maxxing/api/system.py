@@ -351,6 +351,7 @@ async def update():
 async def update_preflight(refresh: bool = False):
     """What the next update does to this server (simulated on a throw-away copy). Cached until the code, the
     target or the unsaved changes change; refresh=True fetches the latest version first."""
+    _not_managed()
     from .. import smartupdate
     rep = None if refresh else await asyncio.to_thread(smartupdate.cached_preflight)
     if not rep:
@@ -367,6 +368,7 @@ async def update_preflight(refresh: bool = False):
 @router.post("/system/update/assist")
 async def update_assist():
     """Open the Harness session that adapts this server's changes, then updates -> {session}."""
+    _not_managed()
     from .. import smartupdate
     from ..sessions.service import SessionError
     try:
@@ -391,6 +393,7 @@ async def update_verify():
 @router.post("/system/update/fix")
 async def update_fix():
     """Open a Harness session that fixes what the last verification found broken -> {session}."""
+    _not_managed()
     from .. import smartupdate
     from ..sessions import service
     rep = await asyncio.to_thread(smartupdate.last_report)
