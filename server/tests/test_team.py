@@ -808,3 +808,21 @@ def test_the_restart_cleanup_never_follows_a_linked_month_folder(mx, tmp_path):
     (root / "2026-11").symlink_to(outside, target_is_directory=True)
     team.fail_stale_downloads()
     assert (outside / "victim.txt").exists() and (outside / "keep.12345678.part").exists()
+
+
+def test_a_summary_needs_two_messages_claude_can_read(client, sent, monkeypatch):
+    seen: list[str] = []
+    _fake_claude(monkeypatch, seen)
+    cid = team.create_chat("dm", [teampeer.pid(LEA)])["id"]
+    a = team.send(cid, "one")["id"]
+    b = team.send(cid, "two")["id"]
+    team.delete_message(cid, b)
+    with pytest.raises(team.TeamError) as e:               # one real message and a deleted one: nothing to summarize
+        team.summarize(cid, ids=[a, b])
+    assert (e.value.status, e.value.code) == (409, "nothing_new") and seen == []
+    with pytest.raises(team.TeamError) as e:               # same by default (since the last summary)
+        team.summarize(cid)
+    assert e.value.code == "nothing_new" and seen == []
+    team.send(cid, "three")
+    m = team.summarize(cid)
+    assert m["summary"]["count"] == 2 and len(seen) == 1   # the deleted message is not counted
