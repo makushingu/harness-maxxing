@@ -183,6 +183,30 @@ def test_rollback_stops_when_the_branch_that_ran_cannot_be_checked_out(code, cap
     assert _branch(clone) == "dev" and _rev(clone, "dev") == dev
 
 
+def test_auto_rollback_that_cannot_check_out_does_not_claim_it_rolled_back(code, monkeypatch, capsys, tmp_path):
+    """`--branch dev` does not start and main got checked out in another worktree meanwhile: the code cannot go
+    back, so no restart on the failed release, no "rolled back" message, a FAIL and a notification instead."""
+    clone, work = code["clone"], code["work"]
+    before = _head(clone)
+    _push_dev(work, "1.9.0")
+    cmd_core.UNIT_PATH.write_text("[Unit]\n")
+    restarts, notes = [], []
+    monkeypatch.setattr(cmd_core, "systemctl", lambda *a, timeout=60: (restarts.append(a), (0, "ok"))[1])
+    monkeypatch.setattr(cmd_core, "_notify", notes.append)
+
+    def unhealthy(version, wait=45):
+        _git("worktree", "add", "-q", str(tmp_path / "other"), "main", cwd=clone)
+        return False
+    monkeypatch.setattr(cmd_core, "_healthy", unhealthy)
+    assert run_cli("update", "--branch", "dev") == 4
+    out = capsys.readouterr().out
+    assert _branch(clone) == "dev" and _head(clone) != before
+    assert "rolled back to" not in out and "could not roll back" in out
+    assert len([a for a in restarts if a[0] == "restart"]) == 1      # the failed start only, no restart after
+    assert len(notes) == 1 and "could not be rolled back" in notes[0]
+    assert customs.pending()["rollback_failed"] is True
+
+
 def test_a_customization_left_on_an_old_local_branch_is_not_brought_back(code, capsys):
     """The target branch is rebuilt from upstream + what runs: a commit found only on the old local copy is named
     (with the way to bring it back) and kept under a backup ref, never replayed silently."""

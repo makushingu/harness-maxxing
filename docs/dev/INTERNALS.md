@@ -988,6 +988,8 @@ Startup (`api.browser.startup`): stop units of a previous run, clear turn files,
   changes. The branch that ran at that point is kept in `<state>/update/pre-update-branch.json` `{commit, branch}`
   (`""` = detached HEAD): `_back_to`, `--resume` and `--rollback` check it out (or detach) before the reset, so
   the branch an update switched to (or main, from a detached test checkout) is never rewritten.
+  When that checkout fails (the branch is in another worktree), `_back_to` returns None: no reset, no restart,
+  FAIL + `_notify`, pending gets `rollback_failed: true` (exit 4 stays; the branch-switch and conflict paths exit 1).
 
 ## maxxing.smartupdate  (owner: core)
 - `preflight(branch=None, fetch=True) -> Preflight`: `git worktree add --detach <state>/update/mx-preflight-*/code
