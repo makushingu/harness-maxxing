@@ -43,6 +43,7 @@ _lock = threading.Lock()
 _pending: dict[str, dict[str, dict[str, float]]] = {}    # day -> "model\tvia" -> counters not written yet
 _flushed = time.monotonic()
 _timer: threading.Timer | None = None                    # writes the counters of a call that no other call follows
+_writer: threading.Thread | None = None                  # the last writer thread record() started
 
 
 def _path() -> Path:
@@ -59,7 +60,7 @@ def _on() -> bool:
 def record(model: str, *, ok: bool = True, ms: float = 0, tokens_in: int = 0, tokens_out: int = 0,
            audio_s: float = 0, chars: int = 0, who: str | None = None, when: float | None = None) -> None:
     """Count one call of `model` (never raises)."""
-    global _flushed
+    global _flushed, _writer
     try:
         if not model or not _on():
             return
@@ -82,7 +83,8 @@ def record(model: str, *, ok: bool = True, ms: float = 0, tokens_in: int = 0, to
             else:
                 _arm()
         if due:                              # never the file on the caller's thread (the gateway's is the event loop)
-            threading.Thread(target=flush, name="local-models-usage", daemon=True).start()
+            _writer = threading.Thread(target=flush, name="local-models-usage", daemon=True)
+            _writer.start()
     except Exception:  # noqa: BLE001
         log.exception("could not count a local model call")
 
@@ -135,7 +137,16 @@ def flush() -> None:
                         c[f] += add[f]
 
 
-atexit.register(flush)                       # a short-lived process (CLI, voice job) never waits for the timer
+def _at_exit() -> None:
+    """A short-lived process (CLI, voice job) never waits for the timer; a writer thread already took the pending
+    counters out of memory: let it finish (a daemon thread dies with the process), then write what is left."""
+    w = _writer
+    if w is not None and w.is_alive():
+        w.join(timeout=5)
+    flush()
+
+
+atexit.register(_at_exit)
 
 
 def _merge(pending: dict) -> None:
