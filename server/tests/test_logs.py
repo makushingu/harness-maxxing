@@ -112,3 +112,15 @@ def test_url_credentials_pattern_stays_linear_on_long_dotted_runs():
     long_run = "x." * 5000 + "postgres://admin:S3cretPassw0rd@db/x"
     assert "S3cretPassw0rd" not in logs.redact(long_run)
     assert "S3cretPassw0rd" not in logs.redact("db mongodb+srv://admin:S3cretPassw0rd@db/x")
+
+
+def test_jwt_pattern_stays_linear_on_long_dash_runs():
+    import time
+    for unit in ("-eyJ", "_eyJ", "-eyJa.eyJ"):
+        text = unit * (200_000 // len(unit))     # a JWT search from every "eyJ" of the run: tens of seconds
+        t = time.perf_counter()
+        assert logs.redact(text) == text
+        assert time.perf_counter() - t < 1, unit
+    jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl"
+    assert logs.redact(f"MY_JWT={jwt}") == "MY_JWT=<jwt>"
+    assert logs.redact(f"Authorization: Bearer {jwt}") == "Authorization: Bearer <redacted>"
