@@ -842,7 +842,7 @@ def version_of(binary: str | None) -> str | None:
         return None
     try:
         st = os.stat(binary)
-        key = (binary, st.st_ino, st.st_mtime_ns, st.st_size)
+        key = (binary, st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size)   # ctime: npm keeps mtime
     except OSError:
         key = None
     if key and key in _versions:

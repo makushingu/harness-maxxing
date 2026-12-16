@@ -515,3 +515,24 @@ def test_a_helper_turn_whose_binary_is_gone_ends_with_an_error(tmp_path):
         turn.run_cli(str(binary), dict(os.environ))
         res = turn.result(time.time())
         assert not res["ok"] and "Acme could not start" in res["errors"][0] and C.check(res) == ""
+
+
+def test_engine_version_is_asked_again_when_the_binary_is_rewritten_with_the_same_size_and_date(tmp_path):
+    """npm extracts with a fixed date and a launcher often keeps its size: the rewrite changes only ctime."""
+    from maxxing.engines import helper
+    p = tmp_path / "kimi"
+    p.write_text('#!/bin/sh\necho "tool 1.0.0"\n')
+    p.chmod(0o755)
+    npm_date = 499162500 * 10**9                                         # 1985-10-26, as npm writes it
+    os.utime(p, ns=(npm_date, npm_date))
+    assert helper.version_of(str(p)) == "1.0.0"
+    st0 = os.stat(p)
+    time.sleep(0.01)
+    with open(p, "r+") as f:                                             # same inode, same size, same date
+        data = f.read().replace("1.0.0", "1.0.1")
+        f.seek(0)
+        f.write(data)
+    os.utime(p, ns=(npm_date, npm_date))
+    st1 = os.stat(p)
+    assert (st0.st_ino, st0.st_size, st0.st_mtime_ns) == (st1.st_ino, st1.st_size, st1.st_mtime_ns)
+    assert helper.version_of(str(p)) == "1.0.1"
