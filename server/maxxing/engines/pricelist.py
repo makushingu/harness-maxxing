@@ -28,14 +28,37 @@ def _file() -> Path:
     return config.state_dir("engines") / "prices.json"
 
 
-def _failed(f: Path, hit: dict, mem: dict) -> None:
-    """A failed fetch, kept in the file too: every process (a turn, a CLI) waits RETRY_S, not only this one."""
+def _failed(f: Path, hit: dict, mem: dict, key: str) -> dict:
+    """A failed fetch, kept in the file too: every process (a turn, a CLI) waits RETRY_S, not only this one. The file is
+    read again first: a fresh list another process wrote during the fetch is kept (and returned), never replaced by
+    the old one read before it."""
     mem["failed"] = time.time()
+    try:
+        now = json.loads(f.read_text())
+        now = now if isinstance(now, dict) else {}
+    except (OSError, ValueError):
+        now = {}
+    got, at = _kept(now, key)
+    if got and time.time() - at < MAX_AGE_S:
+        return got
     try:
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps({**hit, "failed": mem["failed"]}))
     except OSError:
         pass
+    return {}
+
+
+def _kept(hit: dict, key: str) -> tuple[dict, float]:
+    """(the list, when it was fetched) of a kept file; a list or a date that is not readable (a file written by hand) =
+    no list, out of date."""
+    got = hit.get(key)
+    if not isinstance(got, dict):
+        return {}, 0.0
+    try:
+        return got, float(hit.get("at") or 0)
+    except (TypeError, ValueError):
+        return got, 0.0
 
 
 def _last_failure(hit: dict, mem: dict) -> float:
@@ -55,8 +78,8 @@ def table() -> dict[str, dict]:
         hit = hit if isinstance(hit, dict) else {}
     except (OSError, ValueError):
         hit = {}
-    got = hit.get("models") or {}
-    fresh = time.time() - float(hit.get("at") or 0) < MAX_AGE_S
+    got, at = _kept(hit, "models")
+    fresh = time.time() - at < MAX_AGE_S
     if not fresh and time.time() - _last_failure(hit, _mem) >= RETRY_S:
         try:
             import urllib.request
@@ -86,7 +109,7 @@ def table() -> dict[str, dict]:
                 except OSError:
                     pass
         except Exception:  # noqa: BLE001 - offline: the last list, else no estimate; asked again in RETRY_S
-            _failed(f, hit, _mem)
+            got = _failed(f, hit, _mem, "models") or got
     _mem.update(at=time.time(), models=got)
     return got
 
@@ -118,9 +141,9 @@ def direct() -> dict[str, dict[str, dict]]:
         hit = hit if isinstance(hit, dict) else {}
     except (OSError, ValueError):
         hit = {}
-    got = hit.get("providers") or {}
+    got, at = _kept(hit, "providers")
     want = _direct_ids()
-    fresh = time.time() - float(hit.get("at") or 0) < MAX_AGE_S and all(p in got for p in want)
+    fresh = time.time() - at < MAX_AGE_S and all(p in got for p in want)
     if not fresh and time.time() - _last_failure(hit, _dmem) >= RETRY_S:
         try:
             import urllib.request
@@ -155,7 +178,7 @@ def direct() -> dict[str, dict[str, dict]]:
                 except OSError:
                     pass
         except Exception:  # noqa: BLE001 - offline: the last list, else none; asked again in RETRY_S
-            _failed(f, hit, _dmem)
+            got = _failed(f, hit, _dmem, "providers") or got
     _dmem.update(at=time.time(), providers=got)
     return got
 

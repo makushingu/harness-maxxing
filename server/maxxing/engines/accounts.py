@@ -430,6 +430,9 @@ def on_limit(engine: str, text: str, error: str = "", now: float | None = None, 
             act = _item(rec, rec["active"])
             if act is not None and not _limited(act, now) and switch and auto_on():
                 out.update(switched=True, to=act["label"])
+            elif nxt is not None and switch and auto_on():  # the active one is limited too: a third may be free
+                use(engine, nxt["id"])
+                out.update(switched=True, to=nxt["label"])
         elif nxt is not None and switch and auto_on():
             use(engine, nxt["id"])
             out.update(switched=True, to=nxt["label"])

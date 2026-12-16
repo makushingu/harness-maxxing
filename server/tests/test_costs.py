@@ -73,3 +73,24 @@ def test_costfix_keeps_a_line_added_while_it_rewrites_the_log(client, topic, mon
     assert costfix.fix_session(sid) == "fixed"
     ts[0].join(10)
     assert '"mx_hide"' in path.read_text()
+
+
+def test_costfix_moves_the_engines_log_marks_with_their_lines(client, topic):
+    """The repaired result lines get longer (mx_turn_cost): the byte marks of the meta (thread_log_at,
+    engine_threads[].log_at) must follow, like compact-logs does, or an engine's catch-up starts mid-line."""
+    s = client.post("/api/sessions", json={"path": topic, "message": "x NOTOOL"}).json()
+    wait_idle(client, s["id"])
+    sid = s["id"]
+    path = store.log_path(sid)
+    lines = [json.dumps({"type": "result", "session_id": "t1", "total_cost_usd": t, "usage": {}, "mx_at": 1.7e9})
+             for t in (1.0, 3.0)]
+    after = json.dumps({"type": "mx_user", "text": "later", "at": 1.7e9})
+    path.write_text("\n".join(lines) + "\n" + after + "\n")
+    mark = len(("\n".join(lines) + "\n").encode())            # start of the line the engines have not seen
+    with store.edit(sid) as m:
+        m["cost_v"], m["csid"], m["thread_log_at"] = 1, "t1", mark
+        m["engine_threads"] = {"codex": {"log_at": mark}}
+    assert costfix.fix_session(sid) == "fixed"
+    data, meta = path.read_bytes(), store.read(sid)
+    for at in (meta["thread_log_at"], meta["engine_threads"]["codex"]["log_at"]):
+        assert data[at:].startswith(after.encode()), data[at:at + 40]

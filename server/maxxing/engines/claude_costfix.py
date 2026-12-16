@@ -49,11 +49,16 @@ def fix_session(sid: str) -> str:
         last: dict[str, float] = {}                   # Claude thread -> its last running total
         total, days, changed = 0.0, {}, False
         last_thread: tuple[str, float] | None = None
+        marks = {int(meta.get("thread_log_at") or 0)} | {int(t.get("log_at") or 0) for t in
+                                                         (meta.get("engine_threads") or {}).values() if isinstance(t, dict)}
+        moved: dict[int, int] = {}                    # the engines' byte marks -> where their line now starts
+        old_at = new_at = 0
         with open(path, "rb") as src, open(tmp, "wb") as out:
             # the log's own lock (store.append_log), held until the new file is in place: a line added meanwhile
             # waits, then goes to the new file instead of the one replaced
             fcntl.flock(src, fcntl.LOCK_EX)
             for raw in src:
+                raw_in = raw
                 if b'"total_cost_usd"' in raw and b'"result"' in raw:
                     try:
                         ev = json.loads(raw)
@@ -73,12 +78,19 @@ def fix_session(sid: str) -> str:
                             ev["mx_turn_cost"] = cost
                             raw = (json.dumps(ev, ensure_ascii=False) + "\n").encode("utf-8")
                             changed = True
+                old_at += len(raw_in)
+                new_at += len(raw)
+                if old_at in marks and new_at != old_at:
+                    moved[old_at] = new_at
                 out.write(raw)
             out.flush()
             os.fsync(out.fileno())
             if changed:
                 os.chmod(tmp, 0o600)
                 os.replace(tmp, path)
+        if changed:
+            from maxxing.sessions import service
+            service._move_log_marks(sid, moved)        # the engines' marks (thread_log_at...) follow their lines
         with store.edit(sid) as m:
             m["cost_usd"] = round(total, 6)
             for day, d in (m.get("days") or {}).items():

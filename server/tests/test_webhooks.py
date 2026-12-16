@@ -542,3 +542,42 @@ def test_a_method_that_is_not_text_is_a_client_error(client):
     r = client.post("/api/webhooks", json={"name": "m", "trigger": {"kind": "in", "unsigned": True},
                                            "action": {"kind": "call", "url": "https://example.com/x", "method": 1}})
     assert r.status_code == 400 and "action.method" in r.text, r.text
+
+
+def test_a_calls_file_with_invalid_utf8_does_not_break_the_hook(mx):
+    h = webhooks.create(_shell("c", "true"))
+    p = webhooks._calls_file(h["id"])
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(b'garbage\n{"id": "x1", "status": "ok"}\n\xff\xfe\n{"id":')
+    r = webhooks.receive(_tok(h), "POST", {"content-type": "application/json"}, {}, b'{"a":1}')
+    assert r["status"] == 202, r
+    ids = [x["id"] for x in webhooks._records(h["id"])]
+    assert "x1" in ids and r["json"]["call"] in ids
+
+
+def test_a_waiting_caller_gets_404_when_the_hook_is_deleted_meanwhile(client, mx):
+    h = client.post("/api/webhooks", json=_shell("w", "sleep 2", reply="wait")).json()
+    got = {}
+    t = threading.Thread(target=lambda: got.setdefault("r", client.post(f"/api/hooks/{_tok(h)}", json={"a": 1})))
+    t.start()
+    wait_for(lambda: webhooks._records(h["id"]), 10)
+    assert client.delete(f"/api/webhooks/{h['id']}").status_code in (200, 204)
+    t.join(40)
+    assert got["r"].status_code == 404, got["r"].text[:200]
+    assert got["r"].json()["error"] == "not_found"
+
+
+def test_an_event_still_reaches_the_other_hooks_when_one_fails(mx, monkeypatch):
+    a = webhooks.create({"name": "a", "trigger": {"kind": "event", "on": "cron"}, "action": {"kind": "store"}})
+    b = webhooks.create({"name": "b", "trigger": {"kind": "event", "on": "cron"}, "action": {"kind": "store"}})
+    webhooks.emit("cron", {"cron": "x", "name": "x", "ok": True})
+    real, seen = webhooks._fire_event, []
+
+    def fire(h, *args):
+        seen.append(h["id"])
+        if len(seen) == 1:
+            raise OSError(28, "No space left on device")
+        return real(h, *args)
+    monkeypatch.setattr(webhooks, "_fire_event", fire)
+    assert webhooks.process_spool() == 1
+    assert sorted(seen) == sorted([a["id"], b["id"]])

@@ -354,6 +354,24 @@ def test_the_limit_goes_to_the_account_the_turn_ran_on(mx):
     assert st["Account 1"]["limited_until"] > time.time()
 
 
+def test_a_late_limit_takes_a_third_free_account_when_the_active_one_is_limited_too(mx):
+    """Turn 1 on Account 1 hit the limit and switched to Work, its retry on Work hit it too (no switch on a retry).
+    Turn 2, started on Account 1 before, hits the limit now: it used to neither switch to the free Spare nor report
+    every account limited, so it stopped without a word."""
+    _sign_in(T1)
+    _sign_in(T2, "Work")
+    _sign_in(T3, "Spare")
+    ids = {a["label"]: a["id"] for a in accounts.public("claude-code")["accounts"]}
+    accounts.use("claude-code", ids["Account 1"])
+    config.update_config(account_auto_switch=True)
+    limit = "You've hit your session limit · resets 4pm (UTC)"
+    assert accounts.on_limit("claude-code", limit, account=ids["Account 1"])["to"] == "Work"
+    assert accounts.on_limit("claude-code", limit, account=ids["Work"], switch=False)["switched"] is False
+    got = accounts.on_limit("claude-code", limit, account=ids["Account 1"])             # the late turn
+    assert got["switched"] and got["to"] == "Spare", got
+    assert {a["label"]: a for a in accounts.public("claude-code")["accounts"]}["Spare"]["active"]
+
+
 def test_option_off_is_todays_behaviour(client, topic, mx, monkeypatch):
     ids = _two()
     accounts.use("claude-code", ids["Account 1"])
