@@ -1509,7 +1509,10 @@ with `PRAGMA wal_checkpoint(TRUNCATE)` (200 ms busy timeout; retried next pass w
 `journal_size_limit` is 4 MB, so `search.db-wal` does not keep its high-water mark. After a files walk, at most once
 a day, `search.db` is VACUUMed when more than 25 % of its pages are free (and it is at least 4 MB).
 
+Hybrid mode (off by default): with `search_embed_model` (config.json, an embeddings model of Local models) set and Local models on, the loop also stores one vector per indexed row in `search.db` (table `vec`, 128 rows per pass, newest first), through the local gateway only. `mode=hybrid` fuses both rankings; any failure falls back to the text search.
+
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | `/api/search?q=&kinds=session,file,memory,task,group&limit=30` | – | `{results:[{kind, id (session id / file path / task id / group path), path, title, snippet, at, score}], took_ms}` — every word required, as a prefix from 3 characters, accent-insensitive, BM25 (title x4; a session's title is on its title row only), one result per session/file/task (deduplicated in SQL), only the `RANK_MAX` (5 000) newest matching rows ranked, `cancelled: true` (no results) when the client went away; `group` = the conversations of the agent groups (`<state>/agents/rooms/*.jsonl`, a changed room indexed again whole, title row = the group's name, rows `@writer: …`), left out while Agents is off; `snippet` marks matches with `\u0002`…`\u0003` |
+| GET | `/api/search?q=…&mode=hybrid` | – | same body plus `mode`: `"hybrid"` (BM25 ranking fused by reciprocal rank fusion with the cosine ranking of the stored vectors; `score` = fused score) or `"text"` (hybrid asked but `search_embed_model` unset, Local models off or the model not answering: the usual search). Without `mode` the body is unchanged |
 | GET | `/api/search/stats` | – | `{counts:{session, file, memory, task}, bytes, refreshed_at}` |

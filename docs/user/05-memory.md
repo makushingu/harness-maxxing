@@ -79,6 +79,12 @@ not in its context - what was decided, a value, a path, what an earlier session 
 `maxxing search "two or three words"`: the search of the interface (Ctrl K), with the passage around each result.
 Every session is told to do so before reading old logs or answering that it does not know.
 
+To also find what *means* the same, with no word in common (`facture` finds a note about an invoice), turn on the
+meaning search, which is off by default: install an embeddings model in Local models (for example `nomic-embed-text`),
+then set `"search_embed_model": "nomic-embed-text"` in `config.json` and run `maxxing search --semantic "words"`. Harness
+computes the vectors by itself in the background (about 250 notes, files or messages a minute, the newest first), and only through the
+Local models of this server. Without that model (or when it does not answer) the search stays the usual text search.
+
 Nothing is lost when memory is compacted: what the daily compaction takes out of a `memory.md` goes to a
 `memory-archive.md` in the same folder. That file is never loaded into a session, but the search finds it.
 
