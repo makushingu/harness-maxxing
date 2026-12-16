@@ -38,6 +38,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   - `hub.status()` reads an account's memory from its cgroup (`memory.current` minus the file cache; Incus counts it).
   - Upgrade note to write at release: add to `<workspace>/CLAUDE.md` the row `maxxing hub ...` (commands table) and
     the row `maxxing-accounts` (skills table) from the template; `55-accounts.md` row of the `help` topic index.
+- `codediff._numstat`: the `--numstat -z` head is split with `split("\t", 2)`, so a path holding a tab keeps its counts (it was cut at the first tab and the lookup by path missed).
 
 ## 2.1.2 - 2026-12-16
 

@@ -376,7 +376,7 @@ def _numstat(repo: Path, a: str, b: str, paths: list[str] | None = None) -> list
         if not head:
             i += 1
             continue
-        fields = head.split("\t")
+        fields = head.split("\t", 2)                  # "add\tdel\tpath": a path may hold a tab itself
         if len(fields) == 3 and fields[2] == "":        # rename: the two paths follow
             path = parts[i + 2] if i + 2 < len(parts) else ""
             i += 3

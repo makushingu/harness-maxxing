@@ -880,3 +880,15 @@ def test_a_refused_path_leaves_no_undo_photo(repo):
         codediff.restore(repo, sha, ["../x"])
     assert e.value.status == 400
     assert not _git(repo, "for-each-ref", "refs/maxxing/undo/").strip()
+
+
+def test_a_tab_in_a_file_name_keeps_its_line_counts(repo):
+    a = _git(repo, "rev-parse", "HEAD").strip()
+    (repo / "x\ty.txt").write_text("1\n2\n3\n")             # git's numstat -z prints "3\t0\tx\ty.txt"
+    (repo / "a.txt").write_text("one\nthree\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "tab")
+    b = _git(repo, "rev-parse", "HEAD").strip()
+    files = {f["path"]: f for f in codediff.numstat(repo, a, b)}
+    assert (files["x\ty.txt"]["add"], files["x\ty.txt"]["del"]) == (3, 0)
+    assert (files["a.txt"]["add"], files["a.txt"]["del"]) == (0, 1)
