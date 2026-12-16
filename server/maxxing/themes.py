@@ -473,7 +473,13 @@ _MOVED = re.compile(
     # ...and a size grows one over the app: only small pixel sizes (under 100px), no %, em, viewport unit nor var()
     r"|(?:(?:min-)?(?:width|height|inline-size|block-size)|padding(?:-[a-z-]+)?)\s*:"
     r"(?!(?:\s*(?:auto|0|\d{0,2}(?:\.\d+)?px)(?=[\s;!]|$))+\s*(?:!important\s*)?(?:;|$))"
-    r"|zoom\s*:(?!\s*(?:normal|reset|1|0?\.\d+)\s*(?:!important\s*)?(?:;|$)))", re.I)
+    r"|zoom\s*:(?!\s*(?:normal|reset|1|0?\.\d+)\s*(?:!important\s*)?(?:;|$))"
+    # ...and a border, an outline or a box-shadow spread paints past the box: same cap (px under 100, no other unit,
+    # no var() or calc()); border-radius only rounds it
+    r"|(?:border(?![a-z-]*radius)(?:-[a-z-]+)?|outline(?:-[a-z-]+)?|box-shadow)\s*:[^;]*?"
+    r"(?:(?<![\w#.-])\d*\.?\d+(?![\d.]|px|%|deg|g?rad|turn)[a-z]|(?<![\w#.-])\d{3,}(?:\.\d+)?px"
+    r"|(?<![\w-])(?:var|calc|min|max|clamp|env|attr)\s*\()"
+    r"|border-image(?:-outset)?\s*:(?!\s*(?:none|0)\s*(?:!important\s*)?(?:;|$)))", re.I)
 
 
 def _moves_a_pseudo_element(css: str) -> bool:

@@ -635,11 +635,17 @@ def test_advanced_css_cannot_grow_a_pseudo_element_over_the_app(tmp_path):
            "& .mx-file-wait::after { padding: 100vh 100vw; background: #000 }", "& .a::before { width: 100% }",
            "& .a::before { min-height: 50em }", "& .a::after { block-size: 100px }", "& .a::after { height: var(--h) }",
            "& .a::after { padding-inline-start: calc(100vw) }", "& .a::after { -webkit-padding-start: 999px }",
-           "& .a { &::after { inline-size: 2000px } }"]
+           "& .a { &::after { inline-size: 2000px } }", "& .mx-file-wait::after { border: 100vh solid #000 }",
+           "& .a::after { outline: 500px solid red }", "& .a::after { box-shadow: 0 0 0 100vmax #000 }",
+           "& .a::after { -webkit-box-shadow: 0 0 0 var(--s) #000 }", "& .a::before { border-left-width: 30em }",
+           "& .a::after { outline-offset: calc(50vh) }", "& .a::after { border-image-outset: 40 }"]
     ok = ["& main::-webkit-scrollbar { width: 8px }", "& .a::before { content: ''; width: 99px; height: 2.5px }",
           "& .a::after { padding: 0 4px !important; min-width: 0; height: auto }", "& .a::before { zoom: 1 }",
           "& .a::before { max-width: 100% }", "& aside { width: 100vw; padding: 20vh; zoom: 2 }",
-          "& .a::before { border-width: 2px; line-height: 1.5 }"]
+          "& .a::before { border-width: 2px; line-height: 1.5 }",
+          "& .a::after { border: 1px solid #00ff00; border-radius: 50vh; outline: 2px dashed rgb(0 0 0 / 50%) }",
+          "& .a::after { box-shadow: 0 2px 8px hsl(200deg 50% 20%), inset 0 0 0 1.5px #abc }",
+          "& aside { border: 100vh solid #000; box-shadow: 0 0 0 100vmax #000 }"]
     for css in bad:
         t, warn, _ = themes.load(_theme(tmp_path, "grow", {"name": "G", "css": css}))
         assert t["css"] is None and any(w.startswith("css:") for w in warn), css
