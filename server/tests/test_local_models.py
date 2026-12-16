@@ -459,6 +459,16 @@ def test_the_voice_of_harness_is_listed_and_served_like_the_other_models(on, har
     assert r.status_code == 400 and "audio/speech" in r.json()["error"]["message"]
 
 
+def test_a_speech_format_that_is_not_a_text_is_refused(on, harness_voice):
+    on.get("/api/local-models")
+    h = {"Authorization": f"Bearer {on.get('/api/local-models/key').json()['value']}"}
+    anon = TestClient(on.app, raise_server_exceptions=False)
+    for fmt in (["wav"], {"wav": 1}):
+        r = anon.post("/api/local-models/v1/audio/speech", headers=h,
+                      json={"model": "harness/piper", "input": "x", "response_format": fmt})
+        assert r.status_code == 400 and "response_format" in r.json()["error"]["message"]
+
+
 def test_the_voice_of_harness_takes_a_few_requests_at_once(on, harness_voice, monkeypatch):
     from maxxing.api import local_models as gw
     on.get("/api/local-models")
