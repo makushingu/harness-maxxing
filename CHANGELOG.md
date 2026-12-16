@@ -5,6 +5,9 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+New:
+- **See what a session loads before it starts.** `maxxing context audit acme/blog` (or `acme/blog/writer` for an agent) estimates the tokens of the instruction files, the skills and the MCP servers a session of that topic starts with, lists the biggest first and names the skills and servers not used lately, with the setting that would trim them. It only reads: nothing is changed.
+
 ## 2.2.0 - 2026-12-16
 
 Changed:

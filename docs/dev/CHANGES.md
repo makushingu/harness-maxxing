@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `maxxing context audit [TARGET] [--days N] [--json]` (`cmd_context.py`, `context_audit.py`): read only, no new setting, no background record. Estimates characters / 4. Sources: CLAUDE.md of the folder and each parent + `CLAUDE.local.md` + the user's, `@file` imports (5 deep, not in code; an import outside the workspace and the Claude folder is only sized, never read or followed; 100 files at most); `skills.for_topic` minus `hidden` (name + description, as `depcheck.skill_listing`); MCP from `mcp_auto.candidates` / `connectors` / `used(path)` (what `plan()` loads; an agent's `mcp` are pinned). Unused skills reuse `memory_review._used_skills` (any topic); MCP idle = no call recorded for this topic in N days (`mcp_auto` keeps 60). MCP tools are not counted (unknown until connection). Tests: `test_context_audit.py`.
+
 ## 2.2.0 - 2026-12-16
 
 - License: Fair Source 1.0 -> **AGPL-3.0-only** (`LICENSE` = verbatim FSF text, sha256 0d96a4ff...abcb0, so GitHub detects it). New `NOTICE.md` (copyright FEU and RomainPlus, SPDX, AGPL section 7 additional terms b/c/e: attribution, modified versions marked, no rights to the names/logos "Harness Maxxing" and "Makushingu") and `TRADEMARKS.md`. CLA unchanged except the outbound license name (relicensing clause kept). README, CONTRIBUTING, issue template, docs 02/23, help topic template, `about.desc` (8 languages), Settings search keywords. Enterprise key code (`license.py`, `cmd_license.py`, `LicenseKey.tsx`, `license.*` strings) left as is: removal by Romain.
