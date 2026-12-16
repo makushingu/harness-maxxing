@@ -47,7 +47,8 @@ from . import incus
 from .incus import IncusError
 
 ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,30}\Z")
-RESERVED = {"www", "mail", "hub", "admin", "api", "app", "root", "host", "default", "template", "smtp", "imap", "ns"}
+RESERVED = {"www", "mail", "hub", "admin", "api", "app", "root", "host", "default", "template", "smtp", "imap", "ns",
+            "update"}                       # `update`: the unit maxxing-hub-update is the update of every account
 MODES = ("all", "account", "free")
 PORTS = range(18800, 19000)
 INNER_PORT = 8787
@@ -55,7 +56,9 @@ DEFAULT_IMAGE = "images:ubuntu/24.04"
 DEFAULT_LIMITS = {"cpu": 2, "memory_gb": 3, "disk_gb": 30}
 LIMIT_RANGE = {"cpu": (1, 256), "memory_gb": (1, 2048), "disk_gb": (5, 16384)}
 SNAPSHOT = "before-update"
+MARK = "user.harness-account"            # set on a container at its launch: the account's `tag` (whose container it is)
 INSTALL_TIMEOUT = 45 * 60
+SERVICE = "claude-maxxing"               # the Harness service inside an account's container (install.sh)
 SHARE_DEVICE = "shared"
 SHARE_INNER = "/root/maxxing/shared"     # inside an account: its workspace (where the Hub installs it) + shared
 SHARE_WARN = 20 * 2**30                  # the shared folder counts in no account's disk limit: said from this size
@@ -100,6 +103,21 @@ def _locked() -> Iterator[None]:
     """One writer of the Hub's files at a time, across processes (the server, the CLI, a creation running apart)."""
     with open(root() / ".lock", "w") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+@contextlib.contextmanager
+def _busy(aid: str) -> Iterator[None]:
+    """One long action on an account at a time (creation, update, deletion), across processes: a second one is
+    refused at once (409 `busy`) instead of racing the first."""
+    d = root() / "locks"
+    d.mkdir(exist_ok=True)
+    with open(d / f"{aid}.lock", "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise HubError(f"{aid} is being created, updated or deleted right now: try again when it is done",
+                           "busy", 409) from None
         yield
 
 
@@ -359,7 +377,8 @@ def create(aid: str, name: str = "", password: str = "", limits: dict | None = N
             raise HubError(f"an account named {aid} already exists", "exists", 409)
         a = {"id": aid, "name": (name or aid).strip()[:60], "created": int(time.time()), "status": "creating",
              "step": "queued", "error": "", "port": _free_port(rows), "limits": _limits(limits, o["limits"]),
-             "features": _features(features), "claude": claude, "enter_key": secrets.token_hex(32), "version": ""}
+             "features": _features(features), "claude": claude, "enter_key": secrets.token_hex(32), "version": "",
+             "tag": secrets.token_hex(8)}
         pend = root() / "pending"
         pend.mkdir(exist_ok=True)
         os.chmod(pend, 0o700)
@@ -387,12 +406,11 @@ def update(aid: str, changes: dict) -> dict:
         if changes["claude"] == "org" and not o["claude"]:
             raise HubError("the organization has no Claude connection to give", "no_org_claude", 409)
         new["claude"] = changes["claude"]
+    if "limits" in new and a["status"] in ("running", "stopped"):
+        apply_limits({**a, "limits": new["limits"]})        # recorded only once the container has them
     a = _edit(aid, **new)
-    if a["status"] in ("running", "stopped"):
-        if "limits" in new:
-            apply_limits(a)
-        if a["status"] == "running" and new:
-            sync(aid)
+    if a["status"] == "running" and new:
+        sync(aid)
     journal("update", aid, ", ".join(sorted(new)))
     return a
 
@@ -528,11 +546,13 @@ def _push_code(name: str, log) -> None:
         raise HubError("cannot copy the code into the account's container (see its log)", "push_failed", 500)
 
 
-def _install(name: str, log) -> None:
+def _install(name: str, log, first: bool = False) -> None:
+    """install.sh inside the container. `first` (the creation): the account starts in the host's time zone; an update
+    passes none, so the account keeps its own (and install.sh keeps its voice setting on a re-run)."""
     cfg = config.load_config()
     env = {"SOURCE_DIR": "/root/hm-src", "ACCESS": "local", "ASSUME_YES": "1", "FIREWALL": "0", "SSH_HARDEN": "0",
            "PORT": str(INNER_PORT), "DEBIAN_FRONTEND": "noninteractive", "HOME": "/root"}
-    if cfg.get("timezone"):
+    if first and cfg.get("timezone"):
         env["TIMEZONE"] = str(cfg["timezone"])
     code, _, _ = incus.exec_(name, ["bash", "/root/hm-src/install.sh"], env=env, stdout=log, timeout=INSTALL_TIMEOUT)
     if code != 0:
@@ -572,15 +592,23 @@ def _unroute(aid: str) -> None:
         caddy.remove_site(f"account-{aid}")
 
 
+def _owned(a: dict, name: str) -> bool:
+    """Is the container `name` the one this account launched (its `tag` in MARK)? An account recorded before the mark
+    existed (no `tag`) takes the container of its name, as it always did."""
+    return not a.get("tag") or incus.get_config(name, MARK) == a["tag"]
+
+
 def provision(aid: str) -> dict:
     """Builds (or finishes building) an account: container, Harness inside, rules, address. Every step can be run
     again; the status says where it stopped."""
     a = account(aid)
+    if a["status"] not in ("creating", "error"):
+        raise HubError(f"{aid} is built already (suspend / resume, or update the accounts)", "not_failed", 409)
     o = org()
     name = container(aid)
     pend = root() / "pending" / f"{aid}.json"
     step = "container"
-    with open(log_path(aid), "ab") as log:
+    with _busy(aid), open(log_path(aid), "ab") as log:
         def say(s: str) -> None:
             nonlocal step
             step = s
@@ -590,8 +618,11 @@ def provision(aid: str) -> dict:
         try:
             say("container")
             if not incus.exists(name):
-                incus.launch(name, o["image"], _settings(a))
+                incus.launch(name, o["image"], {**_settings(a), **({MARK: a["tag"]} if a.get("tag") else {})})
             else:
+                if not _owned(a, name):
+                    raise HubError(f"a container {name} that this account did not create is already there: remove or "
+                                   f"rename it (incus delete / incus rename), then Retry", "container_taken", 409)
                 incus.set_config(name, _settings(a))
                 with contextlib.suppress(IncusError):
                     incus.start(name)
@@ -602,8 +633,9 @@ def provision(aid: str) -> dict:
             say("code")
             _push_code(name, log)
             say("install")
-            _install(name, log)
+            _install(name, log, first=True)
             say("rules")
+            a, o = account(aid), org()          # changed by the administrator during the minutes of the install
             _share(name, o["share"])
             pw = (config.read_json(pend, {}) or {}).get("password") if pend.exists() else None
             _apply_doc(name, document(a, o, pw))
@@ -614,11 +646,24 @@ def provision(aid: str) -> dict:
             a = _edit(aid, status="running", step="done", error="", version=__version__)
             log.write(b"[hub] done\n")
             journal("created", aid)
-        except (HubError, IncusError) as e:
-            _edit(aid, status="error", step=step, error=str(e)[:300])
+        except Exception as e:      # noqa: BLE001 - whatever stops it (a timeout, a full disk): status `error`, Retry
+            with contextlib.suppress(HubError):
+                _edit(aid, status="error", step=step, error=str(e)[:300])
             log.write(f"[hub] failed at {step}: {e}\n".encode())
             raise HubError(str(e), getattr(e, "code", "failed"), 500) from None
     return a
+
+
+def resume_creations() -> list[str]:
+    """At the start of the server: an account left in `creating` (the server restarted, or the creation could not
+    start) is built again. A creation still running is not doubled (its systemd unit, and `_busy`)."""
+    out = []
+    for a in accounts():
+        if a["status"] == "creating":
+            with contextlib.suppress(HubError, OSError, subprocess.SubprocessError):
+                spawn_provision(a["id"])
+                out.append(a["id"])
+    return out
 
 
 def spawn_provision(aid: str) -> None:
@@ -680,8 +725,7 @@ def resume(aid: str) -> dict:
     if a["status"] not in ("running", "stopped"):
         raise HubError("this account is not built yet", "not_ready", 409)
     incus.set_config(container(aid), {"boot.autostart": "true"})
-    with contextlib.suppress(IncusError):
-        incus.start(container(aid))
+    incus.start(container(aid))                # a container that cannot start is said, not recorded as running
     journal("resume", aid)
     a = _edit(aid, status="running")
     with contextlib.suppress(HubError, IncusError):
@@ -695,12 +739,21 @@ def resume(aid: str) -> dict:
 
 def delete(aid: str) -> None:
     """The account, its container and everything inside are gone for good."""
-    account(aid)
-    _unroute(aid)
-    if incus.installed() and incus.exists(container(aid)):
-        incus.delete(container(aid))
-    with _locked():
-        _save([a for a in _raw_accounts() if a["id"] != aid])
+    a = account(aid)
+    name = container(aid)
+    with _busy(aid):
+        if incus.installed():
+            # exists() raises when Incus does not answer, and so does delete(): the account then stays listed
+            if incus.exists(name):
+                if _owned(a, name):
+                    incus.delete(name)
+                else:
+                    journal("delete", aid, f"{name} kept: not the container of this account")
+        elif a["status"] in ("running", "stopped"):
+            raise HubError("Incus is not installed: the container of this account cannot be deleted", "no_incus", 409)
+        _unroute(aid)
+        with _locked():
+            _save([a for a in _raw_accounts() if a["id"] != aid])
     (root() / "pending" / f"{aid}.json").unlink(missing_ok=True)
     log_path(aid).unlink(missing_ok=True)
     journal("delete", aid)
@@ -734,17 +787,26 @@ def update_account(aid: str) -> dict:
     if a["status"] != "running":
         return {"account": aid, "ok": False, "skipped": True, "message": "not running"}
     name = container(aid)
-    with open(log_path(aid), "ab") as log:
+    with _busy(aid), open(log_path(aid), "ab") as log:
         log.write(f"\n[hub] {time.strftime('%Y-%m-%d %H:%M:%S')} update to {__version__}\n".encode())
         log.flush()
-        incus.snapshot(name, SNAPSHOT)
+        # the account's Harness is stopped first: nothing new is written in it during the update, so putting the
+        # snapshot back after a failure loses nothing (install.sh starts it again; so does the restore)
+        incus.exec_(name, ["systemctl", "stop", SERVICE], timeout=120, stdout=log)
+        try:
+            incus.snapshot(name, SNAPSHOT)
+        except IncusError as e:
+            incus.exec_(name, ["systemctl", "start", SERVICE], timeout=120, stdout=log)
+            log.write(f"[hub] no snapshot, nothing changed: {e}\n".encode())
+            journal("update_failed", aid, str(e))
+            return {"account": aid, "ok": False, "message": str(e)}
         try:
             _push_code(name, log)
             _install(name, log)
             if incus.exec_(name, ["maxxing", "managed", "status"], timeout=60, env={"HOME": "/root"})[0] != 0:
                 raise HubError("Harness does not answer after the update", "unhealthy", 500)
-            _apply_doc(name, document(a))
-        except (HubError, IncusError) as e:
+            _apply_doc(name, document(account(aid)))
+        except Exception as e:      # noqa: BLE001 - whatever stopped it, the snapshot goes back
             log.write(f"[hub] update failed: {e} - putting the snapshot back\n".encode())
             for back in (incus.restore, incus.start):      # each on its own: a restore that fails must not skip the start
                 try:
@@ -930,7 +992,7 @@ def setup(pool_gb: int = 0, driver: str = "btrfs", run=subprocess.run) -> list[s
         if r.returncode != 0:
             raise HubError("apt-get install incus failed: " + (r.stderr or "").strip()[-300:], "install_failed", 500)
         done.append("Incus installed")
-    if not incus.pools():
+    if not incus.pools():                       # a new Incus: network, pool and profile in one preseed
         if not pool_gb:
             pool_gb = max(10, min(200, shutil.disk_usage("/var/lib").free // 2 // 2**30))
         # the pool file is sparse (it takes room as the accounts fill it), but it must be able to grow to its size
@@ -939,6 +1001,15 @@ def setup(pool_gb: int = 0, driver: str = "btrfs", run=subprocess.run) -> list[s
         conf = f"  config:\n    size: {pool_gb}GiB\n" if driver == "btrfs" else ""
         incus.ok(["admin", "init", "--preseed"], input=PRESEED.format(driver=driver, pool_config=conf), timeout=300)
         done.append(f"network incusbr0 and storage pool ({driver}" + (f", {pool_gb} GB)" if driver == "btrfs" else ")"))
+    elif not [n for n in incus.networks() if n.get("managed")]:
+        # a pool already there (Incus set up for something else) but no network of its own: the bridge alone, and
+        # the default profile's network card (kept when the profile has one)
+        incus.ok(["network", "create", "incusbr0", "ipv4.address=auto", "ipv4.nat=true", "ipv6.address=none"], timeout=120)
+        code, out, err = incus.run(["profile", "device", "add", "default", "eth0", "nic", "network=incusbr0", "name=eth0"],
+                                   timeout=60)
+        if code != 0 and "already exists" not in (err + out).lower():
+            raise incus.IncusError((err or out).strip()[-300:] or "cannot add the network to the default profile")
+        done.append("network incusbr0")
     if shutil.which("ufw") and "Status: active" in (run(["ufw", "status"], capture_output=True, text=True, timeout=30).stdout or ""):
         for rule in (["allow", "in", "on", "incusbr0"], ["route", "allow", "in", "on", "incusbr0"],
                      ["route", "allow", "out", "on", "incusbr0"]):

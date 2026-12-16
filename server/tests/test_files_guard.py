@@ -46,6 +46,25 @@ def test_a_folder_with_a_running_session_is_neither_moved_nor_deleted(client, to
     assert client.post("/api/files/delete", json={"path": str(folder / "draft.txt")}).status_code == 200
 
 
+def test_the_shared_folder_of_the_accounts_is_neither_moved_nor_deleted(client, mx):
+    """In an account the shared folder is a mount point: trashing it copied it, then emptied it for every account
+    before failing on the mount point itself."""
+    from maxxing import managed
+    config.update_config(files_root=str(mx["tmp"]))
+    shared = mx["ws"] / "shared"
+    (shared / "plans").mkdir(parents=True)
+    (shared / "plans" / "q1.md").write_text("x")
+    managed.apply({"account": "alice", "org": "Acme", "enter_key": "ab" * 32, "share": str(shared)})
+    for path in (shared,):
+        r = client.post("/api/files/delete", json={"path": str(path)})
+        assert r.status_code == 403, r.text
+        r = client.post("/api/files/move", json={"from": str(path), "to": str(mx["ws"] / "elsewhere")})
+        assert r.status_code == 403, r.text
+    assert (shared / "plans" / "q1.md").is_file()
+    assert client.post("/api/files/delete", json={"path": str(shared / "plans" / "q1.md")}).status_code == 200  # its files can
+    managed.release()
+
+
 def test_odd_paths_are_client_errors(client, mx):
     """A NUL byte in a path, a dangling link or a file in the way answered 500."""
     for url in ("/api/files/list?path=", "/api/files/read?path=", "/api/files/raw?path="):

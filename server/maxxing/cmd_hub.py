@@ -200,9 +200,9 @@ def _run(a, cmd, config, hub) -> int:   # noqa: C901 - one branch per sub-comman
         print("Rules: " + (", ".join(rules) or "every account decides its own features"))
         return 0
     if cmd == "create":
-        hub.create(a.id, a.name, _stdin_secret("Password of the account"), _limits(a), None, a.claude)
-        print(f"Creating {a.id} (several minutes: the container, then Harness inside)...")
-        acc = hub.provision(a.id)
+        acc = hub.create(a.id, a.name, _stdin_secret("Password of the account"), _limits(a), None, a.claude)
+        print(f"Creating {acc['id']} (several minutes: the container, then Harness inside)...")
+        acc = hub.provision(acc["id"])
         print(f"Ready: {hub.url_of(acc['id'])}")
         return 0
     if cmd in ("provision", "retry"):

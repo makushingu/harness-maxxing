@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import bz2
+import contextlib
 import gzip
 import hashlib
 import hmac
@@ -1092,6 +1093,17 @@ def _guard_workspace(p: Path) -> None:
     ws = workspace.root().resolve()
     if p == ws or p in ws.parents:
         raise _err(403, "forbidden", "Cannot move or delete the workspace")
+    from .. import managed
+    share = managed.share_path()
+    if share is not None:
+        with contextlib.suppress(OSError):
+            share = share.resolve()
+        if p == share or p in share.parents:
+            # every account sees it (a mount point in an account): emptying it here would empty it for everyone
+            raise _err(403, "forbidden", "The shared folder of the organization cannot be moved or deleted here "
+                                         "(its files can; the administrator switches it off in Accounts)")
+    if p.is_dir() and not p.is_symlink() and os.path.ismount(p):
+        raise _err(403, "forbidden", "A mounted folder cannot be moved or deleted here (its files can)")
     if ws in p.parents:
         try:
             workspace._ensure_idle(str(p.relative_to(ws)))      # noqa: SLF001

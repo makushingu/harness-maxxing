@@ -205,6 +205,7 @@ def test_update_puts_the_snapshot_back_when_it_fails(box):
 def test_setup_gives_incus_a_pool(box, monkeypatch):
     box["incus"].mkdir(exist_ok=True)
     (box["incus"] / "no-pool").write_text("")
+    monkeypatch.setattr(hub.shutil, "disk_usage", lambda p: type("U", (), {"free": 500 * 2**30})())
     assert "no_pool" in hub.check()["problems"]
 
     class R:
@@ -214,6 +215,121 @@ def test_setup_gives_incus_a_pool(box, monkeypatch):
     pre = (box["incus"] / "preseed.yaml").read_text()
     assert "driver: btrfs" in pre and "size: 20GiB" in pre and "incusbr0" in pre
     assert hub.check()["ready"]
+
+
+def test_setup_adds_the_network_when_a_pool_is_there(box):
+    box["incus"].mkdir(exist_ok=True)
+    (box["incus"] / "no-network").write_text("")
+    assert "no_network" in hub.check()["problems"]
+
+    class R:
+        returncode, stdout, stderr = 0, "Status: inactive", ""
+    assert hub.setup(run=lambda *a, **k: R()) == ["network incusbr0"]
+    assert "ipv4.nat=true" in (box["incus"] / "network-created").read_text()
+    assert "device add default eth0 nic network=incusbr0" in (box["incus"] / "profile.log").read_text()
+    assert not (box["incus"] / "preseed.yaml").exists() and hub.check()["ready"]
+
+
+def test_a_container_of_that_name_not_made_by_the_account_is_refused(box):
+    box["incus"].mkdir(exist_ok=True)
+    (box["incus"] / "instances" / "hm-alice").mkdir(parents=True)
+    (box["incus"] / "instances" / "hm-alice" / "state.json").write_text(json.dumps(
+        {"status": "Running", "image": "x", "config": {}, "devices": {}, "snapshots": {}}))
+    hub.create("alice", password=PW)
+    with pytest.raises(hub.HubError) as e:
+        hub.provision("alice")
+    assert e.value.code == "container_taken" and hub.account("alice")["status"] == "error"
+    assert "code.tar" not in os.listdir(inside(box, "alice"))                   # nothing was installed in it
+    hub.delete("alice")                                                         # the record goes, that container stays
+    assert inside(box, "alice").exists() and hub.accounts() == []
+    # its own container (marked at the launch) is taken again by a retry and deleted with it
+    hub.create("bob", password=PW)
+    (box["incus"] / "fail-install").write_text("")
+    with pytest.raises(hub.HubError):
+        hub.provision("bob")
+    assert instance(box, "bob")["config"]["user.harness-account"] == hub.account("bob")["tag"]
+    (box["incus"] / "fail-install").unlink()
+    assert hub.provision("bob")["status"] == "running"
+    with pytest.raises(hub.HubError) as e:
+        hub.provision("bob")                                                    # built: retry refused (CLI too)
+    assert e.value.code == "not_failed"
+
+
+def test_delete_keeps_the_account_when_incus_fails(box):
+    make("alice")
+    for flag in ("incus-down", "fail-delete"):
+        (box["incus"] / flag).write_text("")
+        with pytest.raises(hub.IncusError):
+            hub.delete("alice")
+        (box["incus"] / flag).unlink()
+        assert hub.account("alice")["status"] == "running" and inside(box, "alice").exists()
+        assert (box["caddy"] / "sites" / "account-alice.caddy").exists()       # still reachable
+    hub.delete("alice")
+    assert not inside(box, "alice").exists() and hub.accounts() == []
+
+
+def test_one_long_action_at_a_time_and_stuck_creations_resume(box, monkeypatch):
+    import fcntl
+    hub.create("alice", password=PW)
+    d = hub.root() / "locks"
+    d.mkdir(exist_ok=True)
+    with open(d / "alice.lock", "w") as f:                                     # a creation running in another process
+        fcntl.flock(f, fcntl.LOCK_EX)
+        for fn in (hub.provision, hub.delete):
+            with pytest.raises(hub.HubError) as e:
+                fn("alice")
+            assert e.value.code == "busy"
+    assert hub.account("alice")["status"] == "creating"
+    started = []
+    monkeypatch.setattr(hub, "spawn_provision", started.append)
+    make("bob")
+    assert hub.resume_creations() == ["alice"] and started == ["alice"]          # left in `creating` by a restart
+
+
+def test_resume_says_when_the_container_does_not_start(box):
+    make("alice")
+    hub.suspend("alice")
+    (box["incus"] / "incus-down").write_text("")
+    with pytest.raises(hub.IncusError):
+        hub.resume("alice")
+    (box["incus"] / "incus-down").unlink()
+    assert hub.account("alice")["status"] == "stopped"
+
+
+def test_limits_are_recorded_only_once_applied(box):
+    make("alice")
+    (box["incus"] / "incus-down").write_text("")
+    with pytest.raises(hub.IncusError):
+        hub.update("alice", {"limits": {"cpu": 4}})
+    (box["incus"] / "incus-down").unlink()
+    assert hub.account("alice")["limits"]["cpu"] == 2
+
+
+def test_an_update_keeps_the_time_zone_and_stops_the_service_first(box):
+    config.update_config(timezone="Europe/Paris")
+    make("alice")
+    calls = [json.loads(line) for line in (box["incus"] / "calls.log").read_text().splitlines()]
+    first = [c for c in calls if "bash" in c]
+    assert "TIMEZONE=Europe/Paris" in first[0]                                  # the creation: the host's zone
+    (box["incus"] / "calls.log").write_text("")
+    assert hub.update_account("alice")["ok"]
+    calls = [json.loads(line) for line in (box["incus"] / "calls.log").read_text().splitlines()]
+    assert not any(a.startswith("TIMEZONE=") for c in calls for a in c)           # an update: the account keeps its own
+    stop = next(i for i, c in enumerate(calls) if c[-3:] == ["systemctl", "stop", "claude-maxxing"])
+    snap = next(i for i, c in enumerate(calls) if c[:2] == ["snapshot", "create"])
+    assert stop < snap                                                          # nothing written after the snapshot
+
+
+def test_shown_account_has_its_tag_but_not_its_key(box):
+    a = make("alice")
+    assert "enter_key" not in hub.shown(a) and a["tag"]
+
+
+def test_the_cli_creates_with_the_normalized_id(box, monkeypatch):
+    from maxxing import cli, cmd_hub
+    monkeypatch.setattr(cmd_hub, "_stdin_secret", lambda *_: PW)
+    assert cli.main(["hub", "create", "Alice"]) == 0
+    assert hub.account("alice")["status"] == "running"
 
 
 # ---- the managed side ---------------------------------------------------------------------------------------
@@ -383,3 +499,30 @@ def test_the_shared_folder_switch_over_the_api_and_the_cli(box, client, capsys):
     assert client.get("/api/hub").json()["share"]["on"] is True
     assert cli.main(["hub", "org", "--share", "off"]) == 0
     assert "Shared folder: off" in capsys.readouterr().out and "shared" not in instance(box, "alice")["devices"]
+
+
+def test_an_organization_key_never_replaces_the_accounts_own(mx):
+    vault.put("OPENAI_API_KEY", "my-own-openai-key")
+    r = managed.apply(doc(keys={"OPENAI_API_KEY": "org-openai-key", "ACME_API_KEY": "sk-acme-123456"}))
+    assert vault.get("OPENAI_API_KEY") == "my-own-openai-key" and vault.get("ACME_API_KEY") == "sk-acme-123456"
+    assert managed.load()["keys"] == ["ACME_API_KEY"] and any("OPENAI_API_KEY" in n for n in r["notes"])
+    managed.apply(doc(keys={}))                                    # the organization takes its keys back
+    assert vault.get("OPENAI_API_KEY") == "my-own-openai-key" and vault.get("ACME_API_KEY") is None
+    managed.apply(doc(keys={"ACME_API_KEY": "sk-acme-654321"}))
+    managed.apply(doc(keys={"ACME_API_KEY": "sk-acme-999999"}))     # its own key: replaced when it changes
+    assert vault.get("ACME_API_KEY") == "sk-acme-999999"
+
+
+def test_the_organizations_claude_sets_the_accounts_own_aside(mx):
+    config.set_secrets({"claude_oauth_token": "my-own-token-" + "t" * 20})
+    org = {"kind": "api_key", "value": "sk-ant-api-" + "x" * 30}
+    managed.apply(doc(claude=org))
+    assert config.get_secret("anthropic_api_key") == org["value"] and not config.get_secret("claude_oauth_token")
+    managed.apply(doc(claude={"kind": "token", "value": "org-token-" + "y" * 30}))     # the org changes its own
+    assert config.get_secret("claude_oauth_token").startswith("org-token-")
+    managed.apply(doc(claude=None))                                 # back to "Own": the account's token returns
+    assert config.get_secret("claude_oauth_token") == "my-own-token-" + "t" * 20
+    assert not config.get_secret("anthropic_api_key") and not config.load_secrets().get(managed.OWN_CLAUDE)
+    managed.apply(doc(claude=org))
+    assert managed.release()                                        # let go by the Hub: same
+    assert config.get_secret("claude_oauth_token") == "my-own-token-" + "t" * 20 and not config.get_secret("anthropic_api_key")

@@ -51,6 +51,12 @@ async def _do(fn, *args, **kw):
         raise HTTPException(502, detail={"error": e.code, "message": str(e)}) from None
 
 
+async def startup() -> None:
+    """Accounts left in `creating` by a restart are built again (apart from the server)."""
+    if hub.enabled():
+        await asyncio.to_thread(hub.resume_creations)
+
+
 @router.get("/api/hub", dependencies=AUTH)
 async def status():
     if not hub.enabled():

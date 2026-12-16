@@ -3,7 +3,8 @@
 
 `exec <name> -- maxxing managed ...` really runs this checkout's `maxxing managed` with the instance's own state
 folder, so a test sees what an account would store. `exec ... bash .../install.sh` succeeds unless the file
-`fail-install` exists; every call is appended to `calls.log`.
+`fail-install` exists; every call is appended to `calls.log`. `incus-down`: every call but `version` fails as when
+the daemon does not answer; `fail-delete`: `delete` fails; `no-network`: no managed network.
 """
 import json
 import os
@@ -37,12 +38,22 @@ def save(name, d):
 
 def main():
     cmd = args[0] if args else ""
+    if cmd != "version" and (ROOT / "incus-down").exists():
+        print("Error: Get \"http://unix.socket/1.0\": dial unix /var/lib/incus/unix.socket: connect: connection refused",
+              file=sys.stderr)
+        return 1
     if cmd == "version":
         print("Client version: 6.0.0\nServer version: 6.0.0")
     elif cmd == "storage":
         print(json.dumps([] if (ROOT / "no-pool").exists() else [{"name": "default", "driver": os.environ.get("FAKE_POOL", "btrfs")}]))
     elif cmd == "network":
-        print(json.dumps([{"name": "incusbr0", "managed": True}]))
+        if args[1:2] == ["create"]:
+            (ROOT / "no-network").unlink(missing_ok=True)
+            (ROOT / "network-created").write_text(" ".join(args[2:]))
+        else:
+            print(json.dumps([] if (ROOT / "no-network").exists() else [{"name": "incusbr0", "managed": True}]))
+    elif cmd == "profile":
+        (ROOT / "profile.log").open("a").write(" ".join(args[1:]) + "\n")
     elif cmd == "admin":
         (ROOT / "preseed.yaml").write_text(sys.stdin.read())
         (ROOT / "no-pool").unlink(missing_ok=True)
@@ -65,8 +76,8 @@ def main():
         save(name, {"status": "Running", "image": image, "config": conf, "devices": {}, "snapshots": {}})
     elif cmd == "config":
         if args[1] == "get":
-            load(args[2])
-            print("uuid")
+            d = load(args[2])
+            print("uuid" if args[3] == "volatile.uuid" else d["config"].get(args[3], ""))
         elif args[1] == "set":
             d = load(args[2])
             k, v = args[3].split("=", 1)
@@ -118,6 +129,9 @@ def main():
     elif cmd == "delete":
         import shutil
         load(args[1])
+        if (ROOT / "fail-delete").exists():
+            print("Error: Failed deleting instance: device or resource busy", file=sys.stderr)
+            return 1
         shutil.rmtree(inst(args[1]))
     elif cmd == "snapshot":
         d = load(args[2])

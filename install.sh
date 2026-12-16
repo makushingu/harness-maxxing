@@ -970,9 +970,11 @@ choose_access() {
     ask_yn "You are connected with an SSH key: turn SSH password logins off (open sessions stay connected)?" y || SSH_HARDEN=0
   fi
 
+  # a re-run without VOICE (an account of the Hub updated, a repair): the voice setting stays as it is
+  [ "$PRIOR" = 1 ] && [ -z "$VOICE_GIVEN" ] && VOICE=""
   case "$VOICE" in ""|off|local|groq|openai) ;; *) die "VOICE must be local, groq, openai or off" ;; esac
   voice_memory_check
-  [ "$VOICE" = off ] || ok "voice messages: $VOICE (change it later in Settings -> Voice)"
+  [ "$VOICE" = off ] || [ -z "$VOICE" ] || ok "voice messages: $VOICE (change it later in Settings -> Voice)"
 
   choose_source
   [ "$ACCESS" = domain ] && dns_check

@@ -53,7 +53,8 @@ characters (**Generate** writes one for you), its limits and its Claude connecti
   (4, 8, 60), or type your own numbers. A line says how much of the server's memory is given with this account, and
   warns you when you give more than the server has.
 - Creating it takes several minutes; the page shows the steps one by one (the container, its network, Harness
-  installed inside, your rules, its address). You can leave the page.
+  installed inside, your rules, its address). You can leave the page. A creation cut by a restart of your server
+  starts again by itself; a creation that failed shows **Retry**.
 - **To give to the person**: the page of the new account shows its address and its password, and **Copy the
   invitation** copies both as a short message. The password stays shown until you reload the page; the person can
   change it in their own Settings.
@@ -66,10 +67,12 @@ The page of an account shows what it uses now and lets you:
 - **Open this account**: you are signed in to their Harness in a new tab. It is written in the journal and the person
   is told in their notifications. The **⋯** menu next to it has the sign-in page of the account and **Suspend**;
 - change its **limits** (applied at once);
-- choose its **Claude connection**: their own, or the organization's;
+- choose its **Claude connection**: their own, or the organization's (their own key or token is set aside meanwhile,
+  and comes back when you switch them back to their own);
 - set a **new password** (every browser signed in to the account is signed out);
 - **Suspend** it (the container stops, nothing is lost) and start it again;
-- **Delete** it: the container and everything in it are gone for good.
+- **Delete** it: the container and everything in it are gone for good. When Incus cannot delete the container, the
+  account stays in the list with the error, so you can try again.
 
 ## What the organization decides
 
@@ -81,7 +84,8 @@ The page of an account shows what it uses now and lets you:
 
   A feature you decide is locked in the account's Settings ("Set by your organization").
 - **Keys given to accounts**: keys of your vault (Settings -> Keys) that every account receives, read-only. Each
-  account also keeps its own keys.
+  account also keeps its own keys: when an account already has a key of the same name, it keeps its own and does not
+  get yours.
 - **Shared folder** (off by default): one folder that your Harness and every account read and write. On your
   server it is the folder `shared` of your workspace; each account sees it as the folder `shared` of its own
   workspace, in Files (the **Shared folder** button at the top of the page opens it, on your Harness too) and in its
@@ -100,6 +104,8 @@ The page of an account shows what it uses now and lets you:
   [theme](themes) each account picks.
 - **Version**: accounts do not update themselves. **Update the accounts** gives each of them the version of your
   server, one after the other; a copy is taken before, and an account that does not start again is put back as it was.
+  During its update an account's Harness is stopped for a few minutes, so nothing written in it is lost when it is put
+  back. An update keeps the account's own time zone and voice settings.
 
 The **Journal** lists what was done from the page: accounts created, opened, suspended, deleted, updated.
 

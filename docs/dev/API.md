@@ -1165,11 +1165,13 @@ list_failed, file_missing, bad_probe), details, links:[id], project, note, hidde
 | GET | `/api/hub/accounts/{id}` | `{account, log}` (the tail of what its creation or update printed) |
 | PUT | `/api/hub/accounts/{id}` | `{name?, limits?, features?, claude?}` -> `{account}` (limits and rules applied at once) |
 | POST | `/api/hub/accounts/{id}/password` | `{password}`; 409 `not_running` |
-| POST | `/api/hub/accounts/{id}/suspend\|resume\|retry` | `{account}` (retry: 202, 409 `not_failed`) |
+| POST | `/api/hub/accounts/{id}/suspend\|resume\|retry` | `{account}` (retry: 202, 409 `not_failed`); 409 `busy` while another action runs on the account |
 | POST | `/api/hub/accounts/{id}/enter` | `{url}`: `https://<id>.<domain>/api/managed/enter?t=<token>` (60 s, once), journaled |
 | DELETE | `/api/hub/accounts/{id}?confirm=<id>` | the account, its container and its site |
 | POST | `/api/hub/update` | 202: every running account gets the host's code (unit `maxxing-hub-update`); 409 `update_running` |
 | GET | `/api/hub/journal` | `{events [{at, action, account, detail}]}` newest first |
+| GET | `/api/brand/logo?dark=0\|1` | public: the organization's logo, 404 without one |
+| GET | `/api/managed/enter?t=<token>` | in an account: signs the browser in (303 to `/`), posts "Your administrator opened your account" to the feed; 403 `bad_link` |
 
 Account: `{id, name, created, status: creating\|running\|stopped\|error, step, error, port, limits, features, claude, version, url, container, rules {<feature>: {value, locked}}, live {state, memory, disk, cpu_pct, processes} \| null}`; the entry key never leaves the server.
 

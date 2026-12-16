@@ -201,6 +201,8 @@ def _write_brand(brand: dict) -> dict:
 
 
 def _apply_keys(new: dict[str, str], old: list[str]) -> list[str]:
+    """The organization's keys into the vault. `old`: the names the Hub put there last time - only those are replaced
+    or removed: a key of the account's own with the same name is never touched (it is left out of the list)."""
     from . import vault
     for name in old:
         if name not in new:
@@ -208,6 +210,8 @@ def _apply_keys(new: dict[str, str], old: list[str]) -> list[str]:
                 vault.delete(name)
     done = []
     for name, value in new.items():
+        if name not in old and vault.get(name) is not None:
+            continue                    # the account's own key of that name: kept
         try:
             vault.put(name, value, note="Organization key (set by your administrator)", expose=True)
             done.append(name)
@@ -216,16 +220,27 @@ def _apply_keys(new: dict[str, str], old: list[str]) -> list[str]:
     return done
 
 
+CLAUDE_SECRETS = ("anthropic_api_key", "claude_oauth_token")
+OWN_CLAUDE = "managed_own_claude"       # the account's own Claude key / token, set aside while it has the organization's
+
+
 def _apply_claude(cl: Any, had: str | None) -> str | None:
-    """The organization's Claude connection: put in place, or taken back when the account had it from the Hub."""
+    """The organization's Claude connection: put in place, or taken back when the account had it from the Hub. The
+    account's own key or token is set aside when the organization's comes, and put back when it goes."""
     if isinstance(cl, dict) and cl.get("kind") in ("api_key", "token") and isinstance(cl.get("value"), str) and cl["value"]:
-        if cl["kind"] == "api_key":
-            config.set_secrets({"anthropic_api_key": cl["value"], "claude_oauth_token": None})
-        else:
-            config.set_secrets({"claude_oauth_token": cl["value"], "anthropic_api_key": None})
+        new = ({"anthropic_api_key": cl["value"], "claude_oauth_token": None} if cl["kind"] == "api_key"
+               else {"claude_oauth_token": cl["value"], "anthropic_api_key": None})
+        if not had:
+            s = config.load_secrets()
+            own = {k: s[k] for k in CLAUDE_SECRETS if isinstance(s.get(k), str) and s[k]}
+            new[OWN_CLAUDE] = own or None
+        config.set_secrets(new)
         return cl["kind"]
     if had:
-        config.set_secrets({"claude_oauth_token": None, "anthropic_api_key": None})
+        own = config.load_secrets().get(OWN_CLAUDE)
+        own = own if isinstance(own, dict) else {}
+        config.set_secrets({**{k: own.get(k) if isinstance(own.get(k), str) else None for k in CLAUDE_SECRETS},
+                            OWN_CLAUDE: None})
     return None
 
 
@@ -262,6 +277,9 @@ def apply(doc: dict) -> dict:
     keys = doc.get("keys") if isinstance(doc.get("keys"), dict) else {}
     keys = {k: v for k, v in keys.items() if isinstance(k, str) and isinstance(v, str) and v}
     names = _apply_keys(keys, [k for k in (old.get("keys") or []) if isinstance(k, str)])
+    if [k for k in keys if k not in names]:
+        notes.append("organization keys not given (the account has a key of that name): "
+                     + ", ".join(k for k in keys if k not in names))
     claude = _apply_claude(doc.get("claude"), old.get("claude"))
     brand = _write_brand(doc.get("brand") if isinstance(doc.get("brand"), dict) else {})
     share = doc.get("share")

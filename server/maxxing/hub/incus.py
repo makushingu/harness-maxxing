@@ -103,7 +103,20 @@ def instances() -> dict[str, dict]:
 
 
 def exists(name: str) -> bool:
-    return run(["config", "get", name, "volatile.uuid"], timeout=20)[0] == 0
+    """False only when Incus says there is no such instance: any other failure (no answer, daemon down) raises, so a
+    caller never takes "Incus did not answer" for "the container is gone"."""
+    code, out, err = run(["config", "get", name, "volatile.uuid"], timeout=20)
+    if code == 0:
+        return True
+    if "not found" in (err or out).lower():
+        return False
+    msg = (err or out).strip().splitlines()
+    raise IncusError(msg[-1][:300] if msg else f"incus config get {name} failed ({code})")
+
+
+def get_config(name: str, key: str) -> str:
+    """A setting of an instance ("" when unset)."""
+    return ok(["config", "get", name, key], timeout=30).strip()
 
 
 def launch(name: str, image: str, settings: dict[str, str]) -> None:
@@ -165,7 +178,10 @@ def exec_(name: str, argv: list[str], input: str | bytes | None = None, env: dic
 
 
 def start(name: str) -> None:
-    ok(["start", name], timeout=120)
+    code, out, err = run(["start", name], timeout=120)
+    if code != 0 and "already running" not in (err + out).lower():
+        msg = (err or out).strip().splitlines()
+        raise IncusError(msg[-1][:300] if msg else "cannot start the container")
 
 
 def stop(name: str, force: bool = False) -> None:

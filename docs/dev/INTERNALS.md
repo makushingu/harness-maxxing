@@ -727,20 +727,31 @@ unless public (no DNS rebinding to a local address). `team_insecure` / MAXXING_T
 ## maxxing.hub, maxxing.managed  (owner: organisation) - Accounts
 
 - `hub/incus.py`: the only caller of `incus` (`MAXXING_INCUS_BIN`): `run/ok`, `instances()` (state, memory, disk, cpu
-  ns), `launch`, `set_config`, `set_root_size` (False on a pool without quotas), `set_proxy`, `exec_` (stdin text,
-  bytes or a file; stdout to a log file), `start/stop/delete`, `snapshot/restore`.
+  ns), `exists` (False only on "not found": any other failure raises), `get_config`, `launch`, `set_config`,
+  `set_root_size` (False on a pool without quotas), `set_proxy`, `exec_` (stdin text, bytes or a file; stdout to a log
+  file), `start` (raises unless already running) / `stop` / `delete`, `snapshot/restore`.
 - `hub/__init__.py`: `org()` / `set_org()` / `set_org_claude()` / `set_logo()`; `accounts()`, `create()` (record +
   `pending/<id>.json` with the password, 0600), `provision()` (steps container -> network -> code -> install -> rules
-  -> address, each re-runnable; status `error` + `step` on failure, log in `logs/<id>.log`), `spawn_provision()`
-  (systemd-run unit `maxxing-hub-<id>`; `MAXXING_SPAWN=direct` in tests), `update()`, `apply_limits()`, `sync()` /
-  `sync_all()` (`maxxing managed apply` again), `suspend/resume/delete`, `enter_url()`, `update_account()` /
-  `update_all()` (snapshot `before-update`, restore on failure, stop at the first broken account), `status()`
+  -> address, each re-runnable, only for `creating` / `error`; status `error` + `step` on any exception, log in
+  `logs/<id>.log`; TIMEZONE of the host passed to install.sh only there), `spawn_provision()` (systemd-run unit
+  `maxxing-hub-<id>`; `MAXXING_SPAWN=direct` in tests), `resume_creations()` (api/hub.py `startup`: accounts left in
+  `creating` are spawned again), `update()` (limits recorded after `apply_limits` succeeded), `apply_limits()`,
+  `sync()` / `sync_all()` (`maxxing managed apply` again), `suspend/resume/delete` (delete keeps the record when Incus
+  fails), `enter_url()`, `update_account()` / `update_all()` (the account's `claude-maxxing` service stopped, then
+  snapshot `before-update`, restore on failure, stop at the first broken account), `status()`
   (processor share from two looks at the cpu counter), `check()`, `setup()` (apt incus + preseed: bridge `incusbr0`,
   btrfs pool file; ufw rules for the bridge). `resolve(org, account)` turns the rules (`all` / `account` / `free`)
   into what one account is told. Writers take `<state>/hub/.lock` (flock): the server, the CLI and a creation unit.
+  `_busy(id)` (`hub/locks/<id>.lock`, non-blocking flock, 409 `busy`): one provision / update / delete of an account
+  at a time. Ownership: `create()` gives the account a random `tag`, set as `user.harness-account` on its container at
+  launch; `provision()` refuses (`container_taken`) and `delete()` leaves alone an `hm-<id>` without it (accounts
+  recorded before the tag have none and take their container as before). `setup()` adds the bridge and the default
+  profile's `eth0` when a pool exists without a managed network.
 - Shared folder of the accounts: `hub.share_dir()` (`<workspace>/shared`), `share_on()`, `share_all()`, `share_status()`; `incus.set_disk(name, device, source, path)` (shift) / `remove_device`; `managed.share_path()` (either side, never raises).
 - `managed.py`: `load()` (None on an installation of its own: one stat), `apply(doc)` (forced features into config,
-  `public_url`, password, organization keys into the vault with a note, the Claude secret, brand files), `release()`,
+  `public_url`, password, organization keys into the vault with a note - never over a key of the account's own: only
+  names in `managed.json` `keys` are replaced or removed -, the Claude secret, the account's own one set aside in the
+  secret `managed_own_claude` and put back when the organization's goes, brand files), `release()`,
   `locked()` / `guard(changes)` (raises `ManagedError("managed")`), `org_key(name)`, `public()` (for the UI, no
   secret), `brand()` / `brand_logo()` (an account's, or the Hub's own), `sign_enter(key)` / `check_enter(token)`
   (HMAC-SHA256, 60 s, nonce used once per process).
