@@ -430,6 +430,10 @@ def _env() -> dict[str, str]:
     return claude_code.claude_env()
 
 
+NO_CLAUDE = ("Claude Code is not installed: adding, removing and checking MCP servers use it "
+             "(`maxxing deps update claude` installs it)")
+
+
 def _bin() -> str:
     from . import claude_code
     return claude_code.claude_bin()
@@ -448,7 +452,7 @@ def _cli(args: list[str], folder: str | None, timeout: int = CLI_TIMEOUT) -> str
         r = subprocess.run([_bin(), "mcp", *args], cwd=_cwd(folder), env=_env(), capture_output=True, text=True,
                            timeout=timeout, errors="replace", stdin=subprocess.DEVNULL)
     except FileNotFoundError:
-        raise McpError(500, "no_claude", "Claude Code is not installed") from None
+        raise McpError(500, "no_claude", NO_CLAUDE) from None
     except OSError as e:
         raise McpError(500, "cli_failed", f"cannot start Claude Code: {e}") from None
     except subprocess.TimeoutExpired:
@@ -1009,7 +1013,7 @@ def login_start(sid: str, wait: float = 30.0) -> dict:
     except BaseException as e:
         os.close(master)
         if isinstance(e, FileNotFoundError):
-            raise McpError(500, "no_claude", "Claude Code is not installed") from None
+            raise McpError(500, "no_claude", NO_CLAUDE) from None
         if isinstance(e, OSError):
             raise McpError(500, "cli_failed", f"cannot start Claude Code: {e}") from None
         raise

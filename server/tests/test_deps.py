@@ -757,3 +757,22 @@ def test_scrapling_wrappers_work_with_a_space_in_the_state_path(tmp_path, monkey
     deps._scrapling_wrappers(cur.parent)
     r = subprocess.run([str(deps.LINK_DIR / "scrapling-python")], capture_output=True, text=True, timeout=10)
     assert r.returncode == 0 and r.stdout.strip() == f"RAN {deps.browsers_dir()}"
+
+
+def test_claude_code_is_optional_with_another_engine(monkeypatch):
+    """Anthropic refuses some servers: with another engine Claude Code is not wanted, and an automatic update does
+    not try to install it (a refused download every run, with an alert each time); naming it still installs it."""
+    from maxxing import engines
+    monkeypatch.setattr(config, "load_config", lambda: {"engine": "claude-code"})
+    assert deps.claude_needed() and deps.wanted("claude")
+    monkeypatch.setattr(engines, "active", lambda cfg: "codex")
+    assert not deps.claude_needed() and not deps.wanted("claude")
+    monkeypatch.setattr(deps, "installed", lambda name: {"version": None, "managed": False, "where": None, "detail": ""})
+    res, text = deps._up_claude(deps.get("claude"), explicit=False)
+    assert res == "skipped" and "maxxing deps update claude" in text
+
+    def refused(*a, **k):
+        raise deps.DepError("download failed (403)")
+    monkeypatch.setattr(deps, "fetch_verified", refused)
+    with pytest.raises(deps.DepError):                      # asked for by name: it is really tried
+        deps._up_claude(deps.get("claude"), explicit=True)

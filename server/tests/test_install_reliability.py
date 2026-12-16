@@ -384,3 +384,41 @@ def test_a_local_copy_is_never_its_own_install(tmp_path):
     assert (opt / "install.sh").is_file()
     r = sh(f'SOURCE_DIR={opt}/; INSTALL_DIR={opt}; BRANCH=main; fetch_local', HOME=str(tmp_path), GIT_CONFIG_GLOBAL="/dev/null")
     assert "install folder" in r.stderr and (opt / "install.sh").is_file() and (opt / "web/dist/index.html").is_file()
+
+
+# ---- Claude Code refused (403) -------------------------------------------------------------------------------------
+# Anthropic answers 403 to some countries and providers' address ranges: a fake curl answers 403 (200 over IPv4 with
+# V4=200) so http_code and the diagnosis run without the network.
+FAKE_CURL = 'curl() { case " $* " in *" -4 "*) printf "${V4:-403}" ;; *) printf 403 ;; esac; }; '
+
+
+def _claude_refused(tmp_path: Path, engine: str, **env: str) -> subprocess.CompletedProcess:
+    (tmp_path / "w").mkdir(exist_ok=True)
+    return sh(FAKE_CURL + f'ENGINE={engine}; WORK={tmp_path}/w; STEP_STATUS=ok; '
+              'command() { [ "$1 $2" = "-v claude" ] && return 1; builtin command "$@"; }; '   # this machine may have one
+              'dep() { echo 2.1.0; }; bg_wait() { return 1; }; dep_fetch() { echo "download failed"; return 1; }; '
+              'install_claude; echo "rc=$? status=$STEP_STATUS"', HOME=str(tmp_path), **env)
+
+
+def test_claude_code_refused_with_another_engine_warns_and_goes_on(tmp_path):
+    r = _claude_refused(tmp_path, "codex")
+    assert "rc=0 status=warn" in r.stdout, r.stdout + r.stderr
+    assert "refuses this server's address (403)" in r.stdout
+    assert "not reachable" not in r.stdout                  # a 403 is an answer: no DNS / firewall advice
+    assert "maxxing deps update claude" in r.stdout and "IPv4" not in r.stdout
+
+
+def test_claude_code_refused_says_when_ipv4_answers(tmp_path):
+    r = _claude_refused(tmp_path, "opencode", V4="200")
+    assert "rc=0 status=warn" in r.stdout and "over IPv4 it answers" in r.stdout
+
+
+def test_claude_code_refused_stops_the_install_when_it_is_the_engine(tmp_path):
+    r = _claude_refused(tmp_path, "claude-code")
+    assert "rc=" not in r.stdout and "Claude Code installation failed" in r.stderr
+    assert "refuses this server's address (403)" in r.stdout
+
+
+def test_a_warned_step_is_marked_but_not_failed():
+    r = sh('FANCY=0; TOTAL=1; STEP=0; s() { STEP_STATUS=warn; }; run_step "Thing" s; echo "after=$STEP_STATUS"')
+    assert "after=warn" in r.stdout and r.returncode == 0

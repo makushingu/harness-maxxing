@@ -571,10 +571,22 @@ def expected(name: str) -> str | None:
     return c.get("version")
 
 
+def claude_needed() -> bool:
+    """Claude Code is needed when it is the active engine. With another engine it is optional: a server Anthropic
+    refuses (country, provider's addresses) runs Harness without it, and `maxxing deps update claude` adds it."""
+    try:
+        from . import engines
+        return engines.active(config.load_config()) == engines.DEFAULT
+    except Exception:  # noqa: BLE001 - engines not loadable: the reference engine
+        return True
+
+
 def wanted(name: str) -> bool:
     """Should this install have it? (the tools are part of every install; the rest only when used)"""
-    if name in ("uv", "python", "claude", "node", "scrapling", "chromium", "remotion", "frame-maxxing"):
+    if name in ("uv", "python", "node", "scrapling", "chromium", "remotion", "frame-maxxing"):
         return True
+    if name == "claude":
+        return claude_needed()
     if name == "whisper":
         try:
             from . import voice
@@ -982,6 +994,8 @@ def _up_claude(c: dict, explicit: bool = False) -> tuple[str, str]:
     inst = installed("claude")
     if inst["version"]:
         return "ok", f"{inst['version']} (updates itself)"
+    if not explicit and not claude_needed():
+        return "skipped", "not used by the active engine (`maxxing deps update claude` installs it)"
     home = root_home()
     with work_dir() as w:
         b = fetch_verified(url_of(c), sha_of(c), w / "claude")

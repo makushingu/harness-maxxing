@@ -37,7 +37,9 @@ It asks a few questions (access mode, domain, the engine, restore a backup, the 
 Harness Maxxing is free and open source (AGPL-3.0-only): see [License](license).
 
 **Which engine will run your sessions?** Claude Code (recommended, the default), Codex or OpenCode (both beta).
-Claude Code is installed in every case; another choice installs that engine too and makes it the active one. You
+Claude Code is installed in every case; another choice installs that engine too and makes it the active one. With
+another engine Claude Code is optional: when Anthropic refuses the server (a country it does not serve, or a
+provider's address range it blocks), the installer warns and goes on without it. You
 connect it (subscription sign-in or key) in the web onboarding, where the other beta engines (Kimi Code, Qwen Code,
 GitHub Copilot CLI...) can be chosen as well, and Settings -> Engine changes it at any time. Nothing to decide now:
 press Enter and Harness runs on Claude Code. See [Engines](engines).
@@ -327,7 +329,7 @@ curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | ACCESS=d
 | `SYSTEM_CLOCK` | `auto` | `follow` = the system zone follows yours (default on a fresh server), `keep` = never touch it (default on a server already in use; jobs still run at your times) |
 | `CLAUDE_DIR` | `~/.claude` (`~/.claude-harness` when Claude Code is already used and you keep the default answer) | Claude Code folder used by Harness Maxxing; set it to skip the question. Another folder (e.g. `/root/.claude-harness`) keeps it apart from a Claude Code you already use on this server: its own skills, global `CLAUDE.md`, conversations and sign-in; your `~/.claude` is not touched. Bring skills over one by one when you need them |
 | `RESTORE_FROM`, `RESTORE_TOKEN` | – | restore an existing memory backup (see below) |
-| `ENGINE` | asked (`claude-code` without a terminal) | the engine every session runs on: `claude-code`, or one of the beta engines `codex`, `opencode`, `kimi`, `deepseek-harness`, `qwen`, `copilot`, `vibe`, `grok`, `antigravity` (the question on screen offers the first three; see [Engines](engines)); Claude Code is installed in every case, Settings -> Engine changes it later |
+| `ENGINE` | asked (`claude-code` without a terminal) | the engine every session runs on: `claude-code`, or one of the beta engines `codex`, `opencode`, `kimi`, `deepseek-harness`, `qwen`, `copilot`, `vibe`, `grok`, `antigravity` (the question on screen offers the first three; see [Engines](engines)); Claude Code is installed in every case (optional with another engine: a refused download only warns), Settings -> Engine changes it later |
 | `RESTORE_TRUST` | `0` | `1` = turn on what the restore brought back and kept off (scheduled jobs, extensions, Claude Code hooks, local MCP servers, customizations of the product) without asking |
 | `CLAUDE_TOKEN` / `ANTHROPIC_API_KEY` | – | optional: Claude credentials stored right away |
 | `FIREWALL` | `auto` | `auto` = ufw only on a server with nothing else exposed (an active ufw is kept, rules added), `1` = always, `0` = never (security updates and fail2ban are still set up) |

@@ -12,6 +12,7 @@ New:
 
 Fixed:
 - **Changes view: a file with a tab in its name shows its real line counts** instead of +0 -0.
+- **The installer no longer stops when Anthropic refuses the server and you chose another engine.** With Codex, OpenCode or another engine, a Claude Code download refused (a country Anthropic does not serve, a blocked address range) only warns and the installation goes on; the dependency updates no longer retry it either. A refused download is now named as such (403) instead of "not reachable", with a hint when IPv4 works.
 
 Fixed:
 - **A Team summary is no longer paid for on almost nothing.** "Joined" or "left" lines and deleted messages no longer count toward the two messages a summary needs, and the summary's message count leaves them out.

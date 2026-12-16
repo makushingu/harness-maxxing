@@ -87,7 +87,11 @@ or better, serve it behind Caddy on your domain.
 
 **The installer stops at "Claude Code".**
 It prints the end of Anthropic's installer output and the likely cause above the error (full log:
-`/tmp/maxxing-claude-install.log`). Usual causes: `downloads.claude.ai` unreachable from the server
+`/tmp/maxxing-claude-install.log`). **403** (`The requested URL returned error: 403`): Anthropic refuses the
+server's address, because of its country or because the provider's address range is blocked; when the installer adds
+"over IPv4 it answers", make the server prefer IPv4 (or turn IPv6 off) and re-run, otherwise use a server in a
+supported country, or choose another engine (Codex, OpenCode...): with another engine a refused Claude Code only
+warns and the installation goes on. Other causes: `downloads.claude.ai` unreachable from the server
 (DNS, the provider's outgoing firewall, a temporary outage - it already retried once), a country
 where Claude is not available (https://www.anthropic.com/supported-countries), a full disk, or an
 architecture other than x86_64 / arm64. Fix it and re-run `curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash`:

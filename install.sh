@@ -241,25 +241,26 @@ step_begin() {
   fi
 }
 
-step_end() { # step_end ok|fail
+step_end() { # step_end ok|warn|fail
   local status=${1:-ok} took=$((SECONDS - STEP_T0)) mark
   IN_STEP=0
   [ "$FANCY" = 1 ] || return 0
   if [ -n "$SPIN_PID" ]; then kill "$SPIN_PID" 2>/dev/null; wait "$SPIN_PID" 2>/dev/null || true; SPIN_PID=""; fi
   exec 1>&3 2>&4 3>&- 4>&-
-  if [ "$status" = ok ]; then mark="$C_G✔$C_0"; else mark="$C_R✘$C_0"; fi
+  case "$status" in ok) mark="$C_G✔$C_0" ;; warn) mark="$C_Y!$C_0" ;; *) mark="$C_R✘$C_0" ;; esac
   printf '\r\033[K  %s %s%d/%d%s  %s%s%s  %s%s%s\n' "$mark" "$C_D" "$STEP" "$TOTAL" "$C_0" "$C_B" "$STEP_TITLE" "$C_0" \
     "$C_D" "$(fmt_secs "$took")" "$C_0"
   if [ -s "$STEP_LOG" ]; then
-    if [ "$status" = ok ]; then cat "$STEP_LOG"; else tail -n 25 "$STEP_LOG"; fi
+    if [ "$status" = fail ]; then tail -n 25 "$STEP_LOG"; else cat "$STEP_LOG"; fi
   fi
   rm -f "$STEP_LOG"
 }
 
 run_step() { # run_step "Title" function - runs in this shell (variables it sets are kept)
+  STEP_STATUS=ok                    # a step that went on without something optional sets it to "warn"
   step_begin "$1"
   "$2"
-  step_end ok
+  step_end "$STEP_STATUS"
 }
 
 on_exit() {
@@ -1288,15 +1289,18 @@ install_uv() {
 
 # Claude Code: the pinned build of deps.toml, its sha256 checked, then its own `claude install` (what Anthropic's
 # install.sh does, without running a script fetched at install time). It updates itself afterwards.
+# Needed when Claude Code is the engine; with another engine a failure only warns (Anthropic refuses some countries
+# and some providers' addresses) and the installation goes on: `maxxing deps update claude` adds it later.
 install_claude() {
   local log="$WORK/claude-install.log" v
   if ! command -v claude >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/claude" ]; then
     v=$(dep claude version)
     bg_wait claude-download >/dev/null || true
     if [ ! -f "$WORK/claude.bin" ]; then dep_fetch claude "$WORK/claude.bin" >>"$log" 2>&1 || true; fi
-    [ -f "$WORK/claude.bin" ] || { cat "$WORK/bg-claude-download.log" >>"$log" 2>/dev/null; claude_install_failed "$log"; }
+    [ -f "$WORK/claude.bin" ] || { cat "$WORK/bg-claude-download.log" >>"$log" 2>/dev/null; claude_install_failed "$log"; return 0; }
     chmod 700 "$WORK/claude.bin"
-    (cd "$WORK" && CLAUDE_INSTALL_ALLOW_SUDO=$((1 - USERMODE)) "$WORK/claude.bin" install "$v") >>"$log" 2>&1 || claude_install_failed "$log"
+    (cd "$WORK" && CLAUDE_INSTALL_ALLOW_SUDO=$((1 - USERMODE)) "$WORK/claude.bin" install "$v") >>"$log" 2>&1 \
+      || { rm -f "$WORK/claude.bin"; claude_install_failed "$log"; return 0; }
     rm -f "$WORK/claude.bin"
     manifest "claude installed"
   fi
@@ -1310,10 +1314,23 @@ install_claude() {
   fi
 }
 
-claude_install_failed() { # explain the most common causes, then stop
-  local log=$1
+# http_code URL [curl options] - the HTTP status of URL ("000": no answer at all)
+http_code() {
+  local url=$1; shift
+  curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$@" "$url" 2>/dev/null || true
+}
+
+claude_install_failed() { # explain the most common causes, then stop - or, with another engine, warn and go on
+  local log=$1 url=https://downloads.claude.ai/claude-code-releases/stable code
   printf '\n'; tail -n 12 "$log" | sed 's/^/      | /'; printf '\n'
-  if ! curl -fsS -o /dev/null --max-time 15 https://downloads.claude.ai/claude-code-releases/stable 2>/dev/null; then
+  code=$(http_code "$url")
+  if [ "$code" = 403 ]; then
+    warn "Anthropic refuses this server's address (403): its country is not supported"
+    warn "(https://www.anthropic.com/supported-countries) or the provider's IP range is blocked."
+    if [ "$(http_code "$url" -4)" = 200 ]; then
+      warn "over IPv4 it answers: make this server prefer IPv4 (or turn IPv6 off), then re-run the installer."
+    fi
+  elif [ "${code:-000}" = 000 ] || [ "${code:0:1}" != 2 ]; then
     warn "downloads.claude.ai is not reachable from this server: check DNS / the provider's outgoing"
     warn "firewall, or the country (https://www.anthropic.com/supported-countries)."
   elif grep -qi "not available in your region\|unexpected content" "$log"; then
@@ -1322,6 +1339,12 @@ claude_install_failed() { # explain the most common causes, then stop
     warn "the download did not match its pinned sha256 - re-run the installer."
   elif grep -qi "No space left" "$log"; then
     warn "the disk is full - free some space (df -h) and re-run the installer."
+  fi
+  if [ "${ENGINE:-claude-code}" != claude-code ]; then
+    warn "Claude Code is skipped: the $ENGINE engine does not need it (the Claude engine stays unavailable;"
+    warn "\`maxxing deps update claude\` adds it later)."
+    STEP_STATUS=warn
+    return 0
   fi
   die "Claude Code installation failed - re-run the installer once fixed"
 }

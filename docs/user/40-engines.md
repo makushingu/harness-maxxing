@@ -239,7 +239,10 @@ keep working and `maxxing doctor` names the file and the reason.
 ## At installation
 
 The installer asks which engine runs your sessions (Claude Code recommended, Codex or OpenCode; `ENGINE=` without a
-terminal). Claude Code is installed in every case. The web onboarding then asks you to connect that engine: its
+terminal). Claude Code is installed in every case; with another engine it is optional: if Anthropic refuses the
+server (country, provider's addresses), the installer warns and goes on, the Claude engine stays unavailable and
+Settings -> MCP cannot add, remove or check servers (they use Claude Code) until `maxxing deps update claude`
+installs it. The web onboarding then asks you to connect that engine: its
 sign-in, or the key of its provider.
 
 ## From a terminal
