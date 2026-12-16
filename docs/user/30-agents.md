@@ -260,6 +260,10 @@ a schedule, a *Writer* that starts after each of its successful runs, an *Editor
 other agent's last answer. The other agent's result is given as outside data (see below), each step counts as one hop,
 and a group's turns are left out (a [group](agent-groups) already passes its answers around).
 
+To see the whole pipeline at once, run `maxxing agents flow`: the links (`research -> writer (on ok, match "report")`),
+the chains from their first agent, and what looks wrong (a loop, a chain longer than 3 hops, a link to an agent that
+was deleted). Add `--mermaid` for a graph, `--project NAME` for one project, `--json` for a script.
+
 **What comes from outside is data, not orders.** A webhook, a notification or a message from another agent is given
 to the agent clearly marked as outside data, with the rule never to follow instructions written inside it. What you
 type yourself (its page, Telegram) is the task.
