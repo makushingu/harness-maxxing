@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import fcntl
 import hashlib
 import hmac
 import logging
@@ -112,12 +113,36 @@ def urls() -> dict:
 
 # ---- keys ---------------------------------------------------------------------------------------
 _lock = threading.RLock()            # reentrant: ensure_default_key holds it around create_key
+_held = 0                            # (under _lock) depth of _locked(): the file lock is taken once per thread
 _used: dict[str, float] = {}          # key id -> last use (written to the file at most once a minute)
 _used_saved = 0.0
 
 
 def _path() -> Path:
     return config.STATE / "local_models.json"
+
+
+@contextlib.contextmanager
+def _locked():
+    """Every read-modify-write of the keys file: _lock for this process's threads, a file lock for the others
+    (`maxxing local-models create / revoke` runs in another process than the server)."""
+    global _held
+    with _lock:
+        if _held:
+            _held += 1
+            try:
+                yield
+            finally:
+                _held -= 1
+            return
+        _path().parent.mkdir(parents=True, exist_ok=True)
+        with open(_path().with_suffix(".lock"), "a") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)
+            _held = 1
+            try:
+                yield
+            finally:
+                _held = 0
 
 
 def _load() -> dict:
@@ -177,7 +202,7 @@ def create_key(name: str, default: bool = False) -> tuple[dict, str]:
     """A new key: (its public record, its value: shown once, except the default key kept in the vault)."""
     name = (name or "").strip()[:60] or ("default" if default else "key")
     value = _new_value()
-    with _lock:
+    with _locked():
         data = _load()
         if default:                      # the new default key takes the place of the old one: never too many
             data["keys"] = [k for k in data["keys"] if not k.get("default")]
@@ -194,7 +219,7 @@ def create_key(name: str, default: bool = False) -> tuple[dict, str]:
 
 def ensure_default_key() -> None:
     """The default key exists once the feature is used (and its value is in the vault)."""
-    with _lock:                          # two first uses at once (page + CLI) make one default key
+    with _locked():                      # two first uses at once (page + CLI) make one default key
         if not any(k.get("default") and k["hash"] for k in _load()["keys"]):     # no hash: no key, made again
             with contextlib.suppress(ValueError):       # MAX_KEYS other keys: none until one is revoked
                 create_key("default", default=True)
@@ -208,7 +233,7 @@ def default_key_value() -> str:
 
 
 def revoke_key(kid: str) -> bool:
-    with _lock:
+    with _locked():
         data = _load()
         gone = [k for k in data["keys"] if k["id"] == kid]
         if not gone:
@@ -239,7 +264,7 @@ def check_key(value: str) -> str | None:
 
 def _flush_used() -> None:
     try:
-        with _lock:
+        with _locked():
             data = _load()
             for k in data["keys"]:
                 if k["id"] in _used:

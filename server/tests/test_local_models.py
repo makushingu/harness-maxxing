@@ -318,6 +318,35 @@ def test_a_key_check_reads_the_file_only_when_it_changed(client, monkeypatch):
     assert lm.check_key(v2) is None and lm.check_key(value)
 
 
+def test_a_key_revoked_by_another_process_while_the_server_saves_last_use_stays_revoked(on, monkeypatch):
+    import os
+    import subprocess
+    import sys
+    srv = str(Path(__file__).resolve().parents[1])
+    _, value = lm.create_key("laptop")
+    kid = lm.check_key(value)
+    assert kid
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["MAXXING_STATE"] = str(config.STATE)
+    load, cli = lm._load, []
+
+    def racing():
+        data = load()                    # the server read the keys, then the CLI revokes one before it writes
+        code = f"import sys; sys.path.insert(0, {srv!r}); from maxxing import local_models as lm; " \
+               f"assert lm.revoke_key({kid!r})"
+        cli.append(subprocess.Popen([sys.executable, "-I", "-c", code], env=env, cwd=srv))
+        try:
+            cli[0].wait(3)               # without a file lock it is done at once; with it, it waits for this save
+        except subprocess.TimeoutExpired:
+            pass
+        return data
+    monkeypatch.setattr(lm, "_load", racing)
+    lm._flush_used()
+    monkeypatch.setattr(lm, "_load", load)
+    assert cli[0].wait(30) == 0
+    assert lm.check_key(value) is None
+
+
 def test_backends_are_checked_and_listed(on):
     assert on.put("/api/local-models/backends", json={"urls": ["ftp://x"]}).status_code == 400
     r = on.put("/api/local-models/backends", json={"urls": ["http://127.0.0.1:9/v1/", "http://127.0.0.1:9"]})

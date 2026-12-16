@@ -736,7 +736,8 @@ unless public (no DNS rebinding to a local address). `team_insecure` / MAXXING_T
 - Keys in `<state>/local_models.json` (0600): `{keys: [{id, name, hash: sha256, hint: last 4, default, created,
   last_used}]}`; values `hm-local-<43 urlsafe>`. The default key's value also goes to the vault (`LOCAL_MODELS_API_KEY`),
   removed with it. `check_key` compares hashes with `hmac.compare_digest`; last use kept in memory, written at most
-  once a minute.
+  once a minute. Every read-modify-write of the file (create, revoke, default key, last use) holds `_lock` and a
+  `fcntl.flock` on `<state>/local_models.lock` (the CLI is another process).
 - Read only: no install, pull or delete. The page's "Ask a session" buttons open a session draft (`draftUrl` in the
   harness topic, `sessionPrompt()` adds the machine and the scan) and the skill `maxxing-local-models` does the work.
 - `harness_models()`: the voice models of Harness as models of the list (server `harness`, source `Harness`):
