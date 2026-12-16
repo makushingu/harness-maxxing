@@ -28,14 +28,25 @@ def _file() -> Path:
     return config.state_dir("engines") / "prices.json"
 
 
-def _failed(f: Path, hit: dict, mem: dict) -> None:
-    """A failed fetch, kept in the file too: every process (a turn, a CLI) waits RETRY_S, not only this one."""
+def _failed(f: Path, hit: dict, mem: dict, key: str) -> dict:
+    """A failed fetch, kept in the file too: every process (a turn, a CLI) waits RETRY_S, not only this one. The file is
+    read again first: a fresh list another process wrote during the fetch is kept (and returned), never replaced by
+    the old one read before it."""
     mem["failed"] = time.time()
+    try:
+        now = json.loads(f.read_text())
+        now = now if isinstance(now, dict) else {}
+    except (OSError, ValueError):
+        now = {}
+    got, at = _kept(now, key)
+    if got and time.time() - at < MAX_AGE_S:
+        return got
     try:
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps({**hit, "failed": mem["failed"]}))
     except OSError:
         pass
+    return {}
 
 
 def _kept(hit: dict, key: str) -> tuple[dict, float]:
@@ -98,7 +109,7 @@ def table() -> dict[str, dict]:
                 except OSError:
                     pass
         except Exception:  # noqa: BLE001 - offline: the last list, else no estimate; asked again in RETRY_S
-            _failed(f, hit, _mem)
+            got = _failed(f, hit, _mem, "models") or got
     _mem.update(at=time.time(), models=got)
     return got
 
@@ -167,7 +178,7 @@ def direct() -> dict[str, dict[str, dict]]:
                 except OSError:
                     pass
         except Exception:  # noqa: BLE001 - offline: the last list, else none; asked again in RETRY_S
-            _failed(f, hit, _dmem)
+            got = _failed(f, hit, _dmem, "providers") or got
     _dmem.update(at=time.time(), providers=got)
     return got
 

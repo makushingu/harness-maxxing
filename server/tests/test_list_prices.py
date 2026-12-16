@@ -3,6 +3,7 @@ cost, and one odd entry never throws the other prices away."""
 from __future__ import annotations
 
 import json
+import time
 import urllib.request
 
 import pytest
@@ -135,3 +136,20 @@ def test_a_broken_kept_price_file_is_no_list_not_an_error(mx, monkeypatch, conte
     assert pricelist.cost("x/y", USAGE) == 0.0
     assert pricelist.cost_of("openrouter/x/y", USAGE) == 0.0
     assert pricelist.cost_of("mistral/mistral-large", USAGE) == 0.0
+
+
+def test_a_failed_fetch_keeps_a_fresh_list_written_meanwhile(mx, monkeypatch):
+    """A fetch that failed wrote back the old list read before it, over the fresh one another process wrote while this
+    one waited: every process stayed on the old prices."""
+    monkeypatch.setattr(pricelist, "_mem", {"at": 0.0, "models": None, "failed": 0.0})
+    f = pricelist._file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"at": 1.0, "models": {"old/m": {"prompt": 1, "completion": 1, "cache_read": 1}}}))
+    new = {"new/m": {"prompt": 2e-6, "completion": 2e-6, "cache_read": 2e-6}}
+
+    def another_process_then_timeout(*a, **k):
+        f.write_text(json.dumps({"at": time.time(), "models": new}))
+        raise OSError("timeout")
+    monkeypatch.setattr(urllib.request, "urlopen", another_process_then_timeout)
+    assert pricelist.table() == new
+    assert json.loads(f.read_text())["models"] == new
