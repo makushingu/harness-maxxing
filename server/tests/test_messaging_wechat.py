@@ -332,6 +332,26 @@ async def test_media_upload_and_download(ilink, tmp_path):
         await ch.send_file("u@im.wechat", big)
 
 
+
+async def test_two_files_of_the_same_name_without_extension_are_both_kept(ilink):
+    """A file without an extension was written to `<name>.bin`, a name never reserved: the next file of the same name
+    in the same topic and month replaced it."""
+    from maxxing import config
+    from maxxing.messaging import core
+    from maxxing.messaging.base import Incoming
+    (config.workspace() / "p" / "t").mkdir(parents=True, exist_ok=True)
+    ilink.cdn.update(DL2=b"FIRST", DL3=b"SECOND")
+    ch = wechat.WeChatChannel(StubCore())
+    got = []
+    for n, param in enumerate(("DL2", "DL3")):
+        f = FileIn(ref={"kind": wechat.ITEM_IMAGE, "param": param, "url": "", "key": "", "hex": ""}, name="report",
+                   mime="application/octet-stream")
+        got.append(await core.Core._download(None, ch, f, "p/t", Incoming(chat="c", user="u", msg_id=str(n))))
+    assert got[0] != got[1] and got[0].suffix == got[1].suffix == ".bin"
+    assert [p.read_bytes() for p in got] == [b"FIRST", b"SECOND"]
+    assert sorted(p.name for p in got[0].parent.iterdir()) == ["report-2.bin", "report.bin"]    # no empty name left
+
+
 def test_setup_route_starts_the_qr_login(ilink, client):
     r = client.put("/api/messaging/wechat/setup", json={"values": {}})
     assert r.status_code == 200, r.text

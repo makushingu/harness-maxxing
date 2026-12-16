@@ -895,8 +895,15 @@ class WeChatChannel(Channel):
                                             " MB are not fetched by this server")
         except httpx.HTTPError as e:
             raise ChannelError(f"WeChat CDN unreachable ({type(e).__name__})", "network") from None
-        if not dest.suffix:
-            dest = dest.with_suffix(mimetypes.guess_extension(f.mime or "") or ".bin")
+        if not dest.suffix:                                # a name of its own: `report.bin` of an earlier file is kept
+            from ..core import _unique
+            dest = await asyncio.to_thread(_unique, dest.with_suffix(mimetypes.guess_extension(f.mime or "") or ".bin"))
+            try:
+                await asyncio.to_thread(lambda: dest.write_bytes(decrypt(buf, key) if key else buf))
+            except BaseException:
+                dest.unlink(missing_ok=True)               # the name reserved here: nobody else's file
+                raise
+            return dest
         await asyncio.to_thread(lambda: dest.write_bytes(decrypt(buf, key) if key else buf))
         return dest
 
