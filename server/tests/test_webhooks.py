@@ -565,3 +565,19 @@ def test_a_waiting_caller_gets_404_when_the_hook_is_deleted_meanwhile(client, mx
     t.join(40)
     assert got["r"].status_code == 404, got["r"].text[:200]
     assert got["r"].json()["error"] == "not_found"
+
+
+def test_an_event_still_reaches_the_other_hooks_when_one_fails(mx, monkeypatch):
+    a = webhooks.create({"name": "a", "trigger": {"kind": "event", "on": "cron"}, "action": {"kind": "store"}})
+    b = webhooks.create({"name": "b", "trigger": {"kind": "event", "on": "cron"}, "action": {"kind": "store"}})
+    webhooks.emit("cron", {"cron": "x", "name": "x", "ok": True})
+    real, seen = webhooks._fire_event, []
+
+    def fire(h, *args):
+        seen.append(h["id"])
+        if len(seen) == 1:
+            raise OSError(28, "No space left on device")
+        return real(h, *args)
+    monkeypatch.setattr(webhooks, "_fire_event", fire)
+    assert webhooks.process_spool() == 1
+    assert sorted(seen) == sorted([a["id"], b["id"]])

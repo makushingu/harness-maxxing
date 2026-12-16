@@ -975,6 +975,14 @@ def _when_ok(t: dict, ok: bool) -> bool:
     return w == "any" or (w == "ok") == bool(ok)
 
 
+def _fire_spooled(h: dict, event: str, data: dict, summary: str) -> str | None:
+    try:
+        return _fire_event(h, event, data, summary)
+    except Exception:  # noqa: BLE001 - one failing hook must not cost the others the event
+        log.exception("webhook %s: cannot hand over the %s event", h["id"], event)
+        return None
+
+
 def process_spool() -> int:
     n = 0
     for p in sorted(_dir("spool").glob("*.json"))[:200]:
@@ -991,15 +999,15 @@ def process_spool() -> int:
                     want = t.get("agent") or ""
                     if want and data.get("agent") != want and not str(data.get("agent", "")).startswith(want + "/"):
                         continue
-                    if _fire_event(h, f"agent:{data.get('agent')}", data,
-                                   f"{data.get('agent', 'agent')}: {'done' if data.get('ok') else 'failed'}"):
+                    if _fire_spooled(h, f"agent:{data.get('agent')}", data,
+                                      f"{data.get('agent', 'agent')}: {'done' if data.get('ok') else 'failed'}"):
                         n += 1
                 elif kind == "cron":
                     want = t.get("cron") or ""
                     if want and want not in (data.get("cron"), data.get("name")):
                         continue
-                    if _fire_event(h, f"cron:{data.get('cron')}", data,
-                                   f"{data.get('name', 'cron')}: {'ok' if data.get('ok') else 'failed'}"):
+                    if _fire_spooled(h, f"cron:{data.get('cron')}", data,
+                                      f"{data.get('name', 'cron')}: {'ok' if data.get('ok') else 'failed'}"):
                         n += 1
         finally:                                # removed once handed over: a crash before keeps the event
             with contextlib.suppress(OSError):
