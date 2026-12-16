@@ -93,7 +93,7 @@ Rules:
   the characters … → · and the line breaks (\\n).
 - Never translate these names: Harness Maxxing, Harness, Claude, Claude Code, Anthropic, Telegram, GitHub, Git,
   Shopify, Stripe, Cloudflare, Tailscale, Caddy, MCP, Jarvis, Radar, and every product, model or service name.
-  "fair source" stays in English.
+  "AGPL" stays as is.
 - A key ending in "#one" is the singular of the same key without it (used when {{count}} is 1): translate it as a
   singular even when the language makes no difference.
 - Use these words for the product's notions, always the same ones:

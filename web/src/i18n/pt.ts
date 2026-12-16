@@ -4767,7 +4767,7 @@ export const pt: Record<keyof typeof en, string> = {
   "settings.usage.desc": "Uso do plano e tokens por mecanismo, projeto e sessão.",
   "settings.about": "Sobre",
   "settings.about.desc": "Versão, licença e como apoiar o projeto.",
-  "about.desc": "Gratuito e fair source: o mesmo código para todo mundo.",
+  "about.desc": "Gratuito e de código aberto (AGPL-3.0): o mesmo código para todo mundo.",
   "about.checkUpdates": "Verificar atualizações",
   "features.pagesDesc": "Desative uma página opcional para pará-la completamente; nada é apagado. O que aparece na barra lateral, em que ordem e com qual ícone é escolhido no painel Apps.",
   "features.thisBrowser": "Este navegador",

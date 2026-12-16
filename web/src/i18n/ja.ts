@@ -4767,7 +4767,7 @@ export const ja: Record<keyof typeof en, string> = {
   "settings.usage.desc": "プランの使用状況と、エンジン・プロジェクト・セッションごとのトークン。",
   "settings.about": "概要",
   "settings.about.desc": "バージョン、ライセンス、プロジェクトの支援方法です。",
-  "about.desc": "無料の fair source：誰にとっても同じコードです。",
+  "about.desc": "無料のオープンソース（AGPL-3.0）：誰にとっても同じコードです。",
   "about.checkUpdates": "アップデートを確認",
   "features.pagesDesc": "任意のページをオフにすると完全に停止します。何も削除されません。サイドバーに表示する内容、順序、アイコンはアプリパネルで選択します。",
   "features.thisBrowser": "このブラウザ",

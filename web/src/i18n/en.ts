@@ -4817,7 +4817,7 @@ export const en = {
   'settings.usage.desc': "Plan usage and tokens per engine, project, session.",
   'settings.about': "About",
   'settings.about.desc': "Version, license and how to support the project.",
-  'about.desc': "Free and fair source: the same code for everyone.",
+  'about.desc': "Free and open source (AGPL-3.0): the same code for everyone.",
   'about.checkUpdates': "Check for updates",
   'features.pagesDesc': "Switch an optional page off to stop it completely; nothing is deleted. What shows in the sidebar, in which order and with which icon is chosen in the Apps panel.",
   'features.thisBrowser': "This browser",

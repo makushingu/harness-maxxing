@@ -31,7 +31,7 @@ You grant the Licensors, and the recipients of software distributed by the Licen
 non-exclusive, royalty-free, irrevocable** copyright license to reproduce, prepare derivative works of, publicly
 display, publicly perform, use, modify, distribute and **sublicense** Your Contributions and such derivative
 works, and to **relicense** them under any license, **including commercial and proprietary licenses** as well as
-the Harness Maxxing Fair Source License.
+the GNU Affero General Public License version 3 (the license of Harness Maxxing).
 
 ## 4. Patent license
 

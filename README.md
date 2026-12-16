@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Fair%20Source-blue" alt="License: Fair Source"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-blue" alt="License: AGPL-3.0-only"></a>
   <a href="https://github.com/makushingu/harness-maxxing/releases"><img src="https://img.shields.io/github/v/release/makushingu/harness-maxxing?include_prereleases&label=version&color=2563eb" alt="Latest version"></a>
   <a href="https://github.com/makushingu/harness-maxxing/commits/beta"><img src="https://img.shields.io/github/commit-activity/m/makushingu/harness-maxxing/beta?label=commit%20activity&color=2563eb" alt="Commit activity"></a>
   <a href="https://github.com/makushingu/harness-maxxing/commits/stable"><img src="https://img.shields.io/github/last-commit/makushingu/harness-maxxing/stable?label=last%20commit&color=2563eb" alt="Last commit"></a>
@@ -28,7 +28,7 @@
 conversations organised by project and topic, plus memory, agents, files, tasks, scheduled jobs, a Telegram bridge and a memory backup -
 installed on your own server with one command and configured from a guided web onboarding.
 
-Free and [fair source](#fair-source) (source-available). No key, no account:
+Free and [open source](#open-source) (GNU AGPL v3). No key, no account:
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash
@@ -234,33 +234,24 @@ cd web && npm ci && npm run build            # web UI (web/dist is committed)
 scripts/ui-check.sh                          # a real browser clicks through the built UI (mock backend)
 ```
 
-## Fair Source
+## Open source
 
-Harness Maxxing is published under the [Harness Maxxing Fair Source License](LICENSE), a source-available license
-(not an OSI open source license): the code is public and free, with a few limits that keep the project sustainable.
+Harness Maxxing is free software under the [GNU Affero General Public License v3 only](LICENSE) (AGPL-3.0-only),
+an OSI-approved open source license. Everything is free, for everyone: individuals, companies and organisations.
 
-**Allowed, free of charge**
-- use it, for any personal or professional purpose of your own;
+**You can**
+- use it for any purpose, personal or professional, in one company or many;
 - read, copy, modify and fork the code;
-- redistribute it, changed or not, with the `LICENSE` and the copyright notice (and saying what you changed);
-- an organisation may use it for the internal needs of **one legal entity**.
+- redistribute it, changed or not, and sell services around it (installation, hosting, support).
 
-**Not allowed without the owners' prior written consent**
-- selling, reselling, renting or licensing it, or a fork of it;
-- including it in a paid product, offer or service (paid installation, setup or support built on it included);
-- running it as a paid hosted or managed service;
-- using the "Harness Maxxing" name or logo for a fork, a product or a service (saying truthfully that your work is
-  based on Harness Maxxing is fine);
-- using it for an organisation's affiliates, subsidiaries, clients or other third parties.
+**In return (AGPL)**
+- keep the license and the notices ([NOTICE.md](NOTICE.md)) with every copy, and mark modified versions as modified;
+- share the source code of your modified version with its users, **including users who reach it over a network**
+  (a hosted Harness Maxxing must offer its source).
 
-| | Harness Maxxing (Fair Source) | MIT ([Hermes Agent](https://github.com/NousResearch/hermes-agent), [OpenClaw](https://github.com/openclaw/openclaw)) |
-|---|---|---|
-| Free to use, source public | yes | yes |
-| Modify, fork, redistribute | yes, with the license and notice | yes, with the notice |
-| Organisations | one legal entity | unlimited |
-| Sell it, paid offer, paid hosting | only with written consent | yes |
-| Use the project's name and logo | only with written consent | not granted by MIT |
-| Contributions | under the [CLA](CLA.md) | under MIT (inbound = outbound) |
+**The name is not part of the license.** "Harness Maxxing" and "Makushingu" and their logos are trademarks: a fork
+needs its own name and logo. Saying that your work is based on Harness Maxxing is fine. See
+[TRADEMARKS.md](TRADEMARKS.md).
 
 ## Contributing
 
@@ -281,15 +272,16 @@ your first pull request) and follow the [Code of Conduct](CODE_OF_CONDUCT.md). S
 
 Harness Maxxing is free; donations fund its development: [harness-maxxing.com/donation](https://harness-maxxing.com/donation).
 
-## Enterprise
+## Installation and management
 
-Several entities, clients, a paid offer or hosting, the name or a custom deal: ask for a commercial license at
+Want the authors to install, host or run Harness Maxxing for your team? Ask for a quote at
 [harness-maxxing.com/#enterprise](https://harness-maxxing.com/#enterprise).
 
 ## License
 
-[Harness Maxxing Fair Source License 1.0](LICENSE).
-Copyright (c) 2026 Harness Maxxing - FEU and RomainPlus.
+[GNU Affero General Public License v3 only](LICENSE) (AGPL-3.0-only), with the additional terms of
+[NOTICE.md](NOTICE.md). Copyright (C) 2026 Harness Maxxing - FEU and RomainPlus. Names and logos:
+[TRADEMARKS.md](TRADEMARKS.md).
 
 Third-party code and fonts shipped or installed with Harness Maxxing keep their own licenses (MIT, BSD, Apache,
 ISC, SIL Open Font License...): see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

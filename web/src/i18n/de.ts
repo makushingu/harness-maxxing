@@ -4767,7 +4767,7 @@ export const de: Record<keyof typeof en, string> = {
   "settings.usage.desc": "Tarifnutzung und Tokens pro Engine, Projekt, Sitzung.",
   "settings.about": "Über",
   "settings.about.desc": "Version, Lizenz und wie du das Projekt unterstützen kannst.",
-  "about.desc": "Kostenlos und fair source: derselbe Code für alle.",
+  "about.desc": "Kostenlos und Open Source (AGPL-3.0): derselbe Code für alle.",
   "about.checkUpdates": "Nach Updates suchen",
   "features.pagesDesc": "Schalte eine optionale Seite aus, um sie komplett zu stoppen; nichts wird gelöscht. Was in der Seitenleiste erscheint, in welcher Reihenfolge und mit welchem Symbol, wählst du im Apps-Bereich.",
   "features.thisBrowser": "Dieser Browser",

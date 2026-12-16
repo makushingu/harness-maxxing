@@ -4767,7 +4767,7 @@ export const zh: Record<keyof typeof en, string> = {
   "settings.usage.desc": "按引擎、项目、会话统计的套餐用量和 token。",
   "settings.about": "关于",
   "settings.about.desc": "版本、许可证以及如何支持本项目。",
-  "about.desc": "免费且 fair source：所有人使用同一份代码。",
+  "about.desc": "免费开源（AGPL-3.0）：所有人使用同一份代码。",
   "about.checkUpdates": "检查更新",
   "features.pagesDesc": "关闭可选页面即可将其完全停用，不会删除任何内容。侧边栏中显示什么、顺序如何、使用哪个图标，都在应用面板中设置。",
   "features.thisBrowser": "此浏览器",

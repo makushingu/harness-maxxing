@@ -34,7 +34,7 @@ It asks a few questions (access mode, domain, the engine, restore a backup, the 
 (`github.com/makushingu/harness-maxxing`, branch `stable` = the published versions) - no key, no account. Updates then come from that branch
 (`maxxing update`). Unattended install:
 `curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | ACCESS=domain DOMAIN=ui.example.com ASSUME_YES=1 bash`.
-Harness Maxxing is free under a fair source license: see [License](license).
+Harness Maxxing is free and open source (AGPL-3.0-only): see [License](license).
 
 **Which engine will run your sessions?** Claude Code (recommended, the default), Codex or OpenCode (both beta).
 Claude Code is installed in every case; another choice installs that engine too and makes it the active one. You

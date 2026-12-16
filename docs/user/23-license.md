@@ -3,29 +3,35 @@ section: Getting started
 ---
 # License
 
-Harness Maxxing is **free** and **fair source** (source-available): its code is public on GitHub and published under the
-[Harness Maxxing Fair Source License](https://github.com/makushingu/harness-maxxing/blob/main/LICENSE).
-No license key is needed to install it or to get updates: the installer clones the public git repository
-and `maxxing update` pulls from it. A key is only for companies (see [Enterprise key](#enterprise-key-optional)).
+Harness Maxxing is **free** and **open source**: its code is public on GitHub and published under the
+[GNU Affero General Public License v3 only](https://github.com/makushingu/harness-maxxing/blob/main/LICENSE)
+(AGPL-3.0-only), with a few additional terms in
+[NOTICE.md](https://github.com/makushingu/harness-maxxing/blob/main/NOTICE.md). No license key is needed to install it
+or to get updates: the installer clones the public git repository and `maxxing update` pulls from it. It is free for
+everyone: individuals, companies, organisations, one entity or many.
 
 ## What the license allows
 
-- **Use** Harness Maxxing for free, for any personal or professional purpose of your own.
-- **Copy, modify, fork and redistribute** it, with or without changes, as long as the license and the copyright
-  notice stay with every copy and modified copies say so.
-- **Organisations**: one legal entity may use it for its own internal needs.
+- **Use** Harness Maxxing for any purpose, personal or professional, in one company or many.
+- **Copy, modify, fork and redistribute** it, changed or not, and **sell services around it** (installation,
+  hosting, support).
 
-## What needs the owners' written consent
+## What the license asks in return
 
-- selling, reselling, renting or licensing it (or a fork), or charging for distributing it;
-- putting it in a paid product, offer or service (paid installation, setup or support built on it included);
-- running it as a paid hosted or managed service;
-- using the "Harness Maxxing" name or logo for a fork, a product or a service (saying truthfully that your work is
-  based on Harness Maxxing is fine);
-- using it for affiliates, subsidiaries, clients or other third parties of an organisation.
+- Keep the license and the notices (`LICENSE`, `NOTICE.md`) with every copy, and mark a modified version as modified.
+- Share the source code of a modified version with its users, **including users who use it over a network**: a
+  modified Harness Maxxing that you host for others must offer them its source code (AGPL section 13).
 
-For any of these, ask for a commercial license: [Harness Maxxing Enterprise](https://harness-maxxing.com/#enterprise).
-The full text is the `LICENSE` file in the code folder (`/opt/claude-maxxing/LICENSE`).
+## The name and the logo
+
+The license covers the code, not the names. "Harness Maxxing" and "Makushingu" and their logos are trademarks: a
+fork or a product needs its own name and logo, and no offer may present itself as official. Saying truthfully that
+your work is based on Harness Maxxing, or that you install or support it, is fine. The rules:
+[TRADEMARKS.md](https://github.com/makushingu/harness-maxxing/blob/main/TRADEMARKS.md).
+
+Want the authors to install, host or run Harness Maxxing for your team? Ask for a quote:
+[harness-maxxing.com/#enterprise](https://harness-maxxing.com/#enterprise).
+The full texts are in the code folder (`/opt/claude-maxxing/LICENSE`, `NOTICE.md`, `TRADEMARKS.md`).
 
 ## Saying hello (optional)
 
@@ -106,7 +112,7 @@ removes them for every browser of the server (the About page keeps its Support c
 
 ## Enterprise key (optional)
 
-Only companies in one of the cases above need a key; nobody else has anything to do. Give it in
+Nobody needs a key: Harness Maxxing is free for everyone. A server that has one can keep it or give it in
 **Settings → About** (or in the onboarding step **About you**, box "I have an Enterprise license key"), or
 `maxxing license activate`. The key is checked by `api.harness-maxxing.com` and counted on this server (one key =
 one server). It changes nothing in how Harness Maxxing works: the code and the updates keep coming from GitHub.

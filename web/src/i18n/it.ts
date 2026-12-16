@@ -4767,7 +4767,7 @@ export const it: Record<keyof typeof en, string> = {
   "settings.usage.desc": "Utilizzo del piano e token per motore, progetto, sessione.",
   "settings.about": "Informazioni",
   "settings.about.desc": "Versione, licenza e come sostenere il progetto.",
-  "about.desc": "Gratuito e fair source: lo stesso codice per tutti.",
+  "about.desc": "Gratuito e open source (AGPL-3.0): lo stesso codice per tutti.",
   "about.checkUpdates": "Cerca aggiornamenti",
   "features.pagesDesc": "Disattiva una pagina facoltativa per fermarla del tutto; non viene cancellato nulla. Cosa appare nella barra laterale, in quale ordine e con quale icona si sceglie nel pannello Apps.",
   "features.thisBrowser": "Questo browser",

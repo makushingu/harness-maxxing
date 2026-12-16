@@ -1,6 +1,6 @@
 # Contributing to Harness Maxxing
 
-Thank you for helping. Harness Maxxing is [fair source](LICENSE): the code is public and free to use, and
+Thank you for helping. Harness Maxxing is open source ([AGPL-3.0-only](LICENSE)), and
 contributions are welcome under the [Contributor License Agreement](CLA.md). This guide walks you from an idea to
 a merged pull request.
 

@@ -4787,7 +4787,7 @@ export const fr: Record<keyof typeof en, string> = {
   'settings.usage.desc': "Forfait et tokens par moteur, projet, session.",
   'settings.about': "À propos",
   'settings.about.desc': "Version, licence et comment soutenir le projet.",
-  'about.desc': "Gratuit et fair source : le même code pour tout le monde.",
+  'about.desc': "Gratuit et open source (AGPL-3.0) : le même code pour tout le monde.",
   'about.checkUpdates': "Chercher une mise à jour",
   'features.pagesDesc': "Coupez une page facultative pour l'arrêter complètement ; rien n'est effacé. Ce qui s'affiche dans la barre latérale, dans quel ordre et avec quelle icône se choisit dans le panneau Apps.",
   'features.thisBrowser': "Ce navigateur",

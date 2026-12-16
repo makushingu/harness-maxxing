@@ -110,7 +110,7 @@ DEFAULT_VOICE = {"fr": "fr_FR-tom-medium", "en": "en_US-joe-medium", "de": "de_D
                  "es": "es_ES-davefx-medium", "zh": "zh_CN-chaowen-medium"}
 INSTALL_DEFAULT = ("fr", "en")      # installed by the first "Install"; the others on request (63 MB each)
 # Languages of the interface with NO voice we may ship: Piper's only Japanese voice (hi_fi_captain) is CC BY-NC-SA
-# (non-commercial), and this product is sold under a commercial licence. Said in Settings -> Voice.
+# (non-commercial), and this product may be used and redistributed commercially (AGPL). Said in Settings -> Voice.
 NO_VOICE = ("ja",)
 PIPER_SPEC = "piper-tts>=1.3,<2"
 PIPER_ZH_SPEC = "piper-tts[zh]>=1.3,<2"   # Chinese voices turn text into pinyin first (g2pW + a tokenizer)
