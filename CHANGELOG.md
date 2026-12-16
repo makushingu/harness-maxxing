@@ -5,6 +5,9 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+Fixed:
+- **Harness Link 0.3.0 on Android.** The phone app of Harness Link 0.3.0 was still the 0.2.0 app; it is now the real 0.3.0, signed with the same key (installed phones update over it).
+
 ## 2.1.2 - 2026-12-16
 
 New:
