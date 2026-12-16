@@ -2204,6 +2204,22 @@ def test_a_task_link_waiting_for_its_new_session_survives_a_reload(tmp_path):
     assert out == [True, "t1", False]
 
 
+def test_a_task_link_left_aside_does_not_take_a_later_session(tmp_path):
+    out = _run_ts_stubbed(tmp_path, WEB / "lib" / "taskStart.ts", """
+      const now = Date.now()
+      m.giveTask('new:a', 't1', 'Docs')
+      const middle = m.takeTask('new:a', 'Update the Docs page')     // the title in the middle: something else
+      m.giveTask('new:a', 't1', 'Docs')
+      Date.now = () => now + 60 * 60_000                             // the draft was left aside an hour ago
+      const late = [m.hasTask('new:a'), m.takeTask('new:a', 'Docs')]
+      Date.now = () => now
+      m.giveTask('new:a', 't1', 'Docs')
+      return [middle, late, m.takeTask('new:a', 'Docs\\n\\nnotes')]""",
+                          prelude="const box = new Map()\nglobalThis.sessionStorage = { getItem: (k) => box.get(k) ?? null, "
+                                  "setItem: (k, v) => box.set(k, String(v)), removeItem: (k) => box.delete(k) }\n")
+    assert out == [None, [False, None], "t1"]
+
+
 CODE = WEB / "features" / "code"
 
 
