@@ -160,6 +160,7 @@ def _merge(pending: dict) -> None:
             cur[k] = {f: round(_num(row.get(f)) + add[f], 3) for f in FIELDS}
     for day in sorted(data["days"])[:-DAYS]:
         del data["days"][day]
+    config.keep_damaged(_path())             # a file that did not parse was read as empty: keep its history first
     config.write_json(_path(), data, mode=0o600)
 
 
