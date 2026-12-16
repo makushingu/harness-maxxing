@@ -852,7 +852,7 @@ def version_of(binary: str | None) -> str | None:
     except (OSError, subprocess.SubprocessError):
         return None
     m = re.search(r"(\d+\.\d+\.\d+\S*)", out)
-    got = m.group(1).rstrip(".,;:") if m else (out or None)     # ("... CLI 1.2.3." ends a sentence)
+    got = m.group(1).rstrip(".,;:")[:200] if m else (out[:200] or None)   # ("... CLI 1.2.3." ends a sentence)
     if key and got:                                               # a failure is asked again next time
         if len(_versions) > 64:
             _versions.clear()

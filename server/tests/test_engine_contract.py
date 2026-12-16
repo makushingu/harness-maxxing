@@ -536,3 +536,13 @@ def test_engine_version_is_asked_again_when_the_binary_is_rewritten_with_the_sam
     st1 = os.stat(p)
     assert (st0.st_ino, st0.st_size, st0.st_mtime_ns) == (st1.st_ino, st1.st_size, st1.st_mtime_ns)
     assert helper.version_of(str(p)) == "1.0.1"
+
+
+def test_a_huge_version_output_is_cut_before_it_is_kept_and_shown(tmp_path):
+    from maxxing.engines import helper
+    p = tmp_path / "loud"
+    p.write_text("#!/bin/sh\nhead -c 3000000 /dev/zero | tr '\\0' a\n")
+    p.chmod(0o755)
+    v = helper.version_of(str(p))
+    assert v == "a" * 200
+    assert all(len(x) <= 200 for x in helper._versions.values())
