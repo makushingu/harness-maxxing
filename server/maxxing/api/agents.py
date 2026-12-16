@@ -249,6 +249,20 @@ def create_agent(body: AgentIn):
         return agents.create(body.topic_path, body.name, fields)
 
 
+@router.get("/stats")
+def all_agents_stats(days: int = Query(7, ge=1, le=365)):
+    """How the runs of every agent went over the last `days` days (agent_stats.py)."""
+    from .. import agent_stats
+    return {"agents": agent_stats.all_stats(days)}
+
+
+@router.get("/{project}/{topic}/{name}/stats")
+def one_agent_stats(project: str, topic: str, name: str, days: int = Query(7, ge=1, le=365)):
+    """How its runs went over the last `days` days, against the days before (agent_stats.py)."""
+    from .. import agent_stats
+    return agent_stats.agent_stats(_existing(project, topic, name), days)
+
+
 @router.get("/{project}/{topic}/{name}")
 def get_agent(project: str, topic: str, name: str):
     with _errors():

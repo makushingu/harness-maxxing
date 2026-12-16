@@ -8,6 +8,7 @@
                                              (the agent on itself; the answer starts a new run); --list, --cancel ID
   maxxing agents on <agent> | off <agent>    switch an agent on or off
   maxxing agents create <p>/<t>/<a> --role … create an agent (what a session runs when the user asks for one)
+  maxxing agents stats [<agent>] [--days N] [--json]   how its runs went over N days (7): failures, time, cost
   maxxing agents check [<agent>] [--json]    readiness: keys, MCP servers, browser, paths of its role, recent runs
   maxxing agents show <agent>                its agent.json, role, triggers, cron jobs, webhook URLs (JSON)
   maxxing agents set <agent> FIELD=VALUE …   change its settings (in its own conversation, a safety setting waits for
@@ -115,6 +116,10 @@ def _configure(p) -> None:
                    help="stop reporting an item you know about (e.g. path_missing:/srv/x, role_long)")
     s.add_argument("--unignore", action="append", default=[], metavar="CODE[:SUBJECT]",
                    help="report it again")
+    s = sub.add_parser("stats", help="how an agent's runs went over a period: failures, time, cost, trend (one or all)")
+    s.add_argument("agent", nargs="?", default="")
+    s.add_argument("--days", type=int, default=7, help="the period, in days (default 7, at most 365)")
+    s.add_argument("--json", action="store_true")
     s = sub.add_parser("show", help="an agent's settings, role, triggers, cron jobs and webhook URLs (JSON)")
     s.add_argument("agent")
     s = sub.add_parser("export", help="the agent as a Claude Code agent file (.claude/agents/<name>.md)")
@@ -316,6 +321,54 @@ def _list(a) -> int:
         cost = f"${x['cost_today']:.2f}" + (f"/{budget:g}" if budget else "")
         print(f"{'on ' if x['enabled'] else 'off'}  {x['path']}  {x['display_name']}  "
               f"cron:{crons} feed:{feeds}{f' after:{after}' if after else ''}{' telegram' if x['telegram'] else ''}  today {cost}")
+    return 0
+
+
+def _pct(v) -> str:
+    return "-" if v is None else f"{v * 100:.0f}%"
+
+
+def _stat_line(r: dict) -> str:
+    d, c, ch = r["duration_s"], r["cost_usd"], r["change"]
+    usd = lambda v: "-" if v is None else f"${v:.2f}"  # noqa: E731
+    sec = lambda v: "-" if v is None else f"{v:.0f}s"  # noqa: E731
+    arrow = lambda v: "" if v is None else f" ({v * 100:+.0f}%)"  # noqa: E731
+    out = [f"{r['path']}  last {r['days']} d: {r['runs']} runs{arrow(ch['runs'])}"]
+    if r["runs"]:
+        out.append(f"  ok {r['ok']}  failed {r['failed']}  budget-stopped {r['budget_stopped']}  limit-stopped "
+                   f"{r['limit_stopped']}  (failure rate {_pct(r['failure_rate'])}{arrow(ch['failure_rate'])})")
+        out.append(f"  duration median {sec(d['median'])}{arrow(ch['duration_median'])}  p90 {sec(d['p90'])}")
+        out.append(f"  cost total {usd(c['total'])}  per run mean {usd(c['mean'])}{arrow(ch['cost_mean'])}  median "
+                   f"{usd(c['median'])}  per successful run {usd(c['per_ok_run'])}")
+        out.append(f"  tool errors per run {r['tool_errors_per_run']:.1f}")
+    if r["skipped"]:
+        out.append("  triggers refused: " + ", ".join(f"{k} {v}" for k, v in r["skipped"].items()))
+    if r["truncated"]:
+        out.append("  (its thread keeps the last ~500 messages: older runs are not counted)")
+    return "\n".join(out)
+
+
+def _stats(a) -> int:
+    """`agents stats [<agent>] [--days N]` -> 0, 2 unknown agent or bad period."""
+    from . import agent_guard, agent_stats, agents
+    if not 1 <= a.days <= agent_stats.DAYS_MAX:
+        return _fail(f"--days is between 1 and {agent_stats.DAYS_MAX}")
+    own = agent_guard.agent_turn()["path"]
+    try:
+        paths = [resolve(a.agent)] if a.agent else [own] if own and agents.exists(own) else \
+            [x["path"] for x in agents.list_agents(counts=False)]
+    except ValueError as e:
+        return _fail(str(e))
+    if own and any(p != own for p in paths):          # an agent's turn: its own runs only
+        return _fail("Refused: in an agent turn, `maxxing agents stats` shows this agent only "
+                     f"(maxxing agents stats {own}).")
+    rows = [agent_stats.agent_stats(p, a.days) for p in paths]
+    if a.json:
+        print(json.dumps(rows[0] if a.agent else rows, indent=2, ensure_ascii=False))
+    elif not rows:
+        print("No agent yet.")
+    else:
+        print("\n".join(_stat_line(r) for r in rows))
     return 0
 
 
@@ -778,7 +831,7 @@ def _special(a) -> int:
 
 def _handler(a) -> int:
     from . import agent_guard, agents
-    whole = {"list": _list, "check": _check, "create": _create, "templates": _templates, "import": _import, "group": _group,
+    whole = {"list": _list, "check": _check, "stats": _stats, "create": _create, "templates": _templates, "import": _import, "group": _group,
              "special": _special, "sandbox-setup": lambda _: _sandbox_setup()}
     if a.agents_cmd in whole:
         return whole[a.agents_cmd](a)
