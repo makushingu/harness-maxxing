@@ -5,6 +5,9 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+New:
+- **`maxxing agents stats` shows how an agent's runs went.** Over the last 7 days (or `--days N`): runs, how many failed, hit a budget or the usage limit, median and slowest durations, cost per run and per successful run, failed tool calls, and the change since the days before. One agent or all of them, `--json` for scripts.
+
 ## 2.2.0 - 2026-12-16
 
 Changed:

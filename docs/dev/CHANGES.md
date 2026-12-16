@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Agent stats: `agent_stats.py` computes, when asked, per agent over a period (and the one before it) the counts, failure kinds (`runner.BUDGET_ERROR` / `CRON_BUDGET_ERROR` prefix = budget, `crons.classify_failure` = limit), median / p90 of `duration_ms`, cost mean / median / per ok run and failed tools, from `agents._thread_all` (results of the owner's conversation sessions and group turns are not runs; a failed run's text, then its session's error, tells budget / limit; the thread keeps ~500 messages: `truncated`). `maxxing agents stats [AGENT] [--days N] [--json]` (an agent's turn: itself only), `GET /api/agents/stats` and `GET /api/agents/{p}/{t}/{a}/stats`. Nothing is stored. Tests: `test_agent_stats.py`.
+
 ## 2.2.0 - 2026-12-16
 
 - License: Fair Source 1.0 -> **AGPL-3.0-only** (`LICENSE` = verbatim FSF text, sha256 0d96a4ff...abcb0, so GitHub detects it). New `NOTICE.md` (copyright FEU and RomainPlus, SPDX, AGPL section 7 additional terms b/c/e: attribution, modified versions marked, no rights to the names/logos "Harness Maxxing" and "Makushingu") and `TRADEMARKS.md`. CLA unchanged except the outbound license name (relicensing clause kept). README, CONTRIBUTING, issue template, docs 02/23, help topic template, `about.desc` (8 languages), Settings search keywords. Enterprise key code (`license.py`, `cmd_license.py`, `LicenseKey.tsx`, `license.*` strings) left as is: removal by Romain.
