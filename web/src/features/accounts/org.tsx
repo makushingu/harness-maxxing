@@ -2,12 +2,12 @@
 // name, the domain, the default limits, the keys and the Claude connection given to accounts (Organization), the
 // product name and logo shown instead of the Harness ones (Brand), and what the administrator did (Journal).
 import * as React from 'react'
-import { ImagePlus, RefreshCw, Trash2 } from 'lucide-react'
+import { History, ImagePlus, RefreshCw, Trash2 } from 'lucide-react'
 import { tDyn, useLang, useT } from '@/i18n'
 import { useHubJournal, useHubLogo, useSaveHubClaude, useSaveHubOrg, useSecrets } from '@/lib/queries'
 import type { HubLimits, HubRuleMode, HubStatus } from '@/lib/types'
 import { fmtBytes, fmtRelative } from '@/lib/format'
-import { Badge, Button, Checkbox, EmptyState, FormField, Input, SecretInput, Segmented, Skeleton, Switch, toast } from '@/components/ui'
+import { Badge, Button, Checkbox, EmptyState, FormField, Input, SecretInput, Segmented, Skeleton, Switch, confirm, toast } from '@/components/ui'
 import { Callout } from '@/features/common'
 import { SettingsCard } from '@/pages/settings/sections/ui'
 import { LimitFields, featureLabel, useRunHubUpdate } from './accounts'
@@ -39,8 +39,8 @@ export function Rules({ st }: { st: HubStatus }) {
                 <span className="text-sm font-medium">{t(featureLabel(f))}</span>
                 <span className="text-[13px] text-muted-foreground">{t(`accounts.rules.${r.mode}Hint`, { state: t(r.value ? 'accounts.rules.on' : 'accounts.rules.off') })}</span>
               </div>
-              <Segmented size="sm" value={r.mode} onChange={(m) => set(m, r.value)} options={modes} aria-label={t(featureLabel(f))} />
-              <Switch checked={r.value} disabled={r.mode === 'free'} onCheckedChange={(v) => set(r.mode, v)} aria-label={t('accounts.rules.value')} className={r.mode === 'free' ? 'invisible' : undefined} data-testid={`accounts-rule-${f}`} />
+              <Segmented size="sm" value={r.mode} onChange={(m) => !save.isPending && set(m, r.value)} options={modes} aria-label={t(featureLabel(f))} />
+              <Switch checked={r.value} disabled={r.mode === 'free' || save.isPending} onCheckedChange={(v) => set(r.mode, v)} aria-label={t('accounts.rules.value')} className={r.mode === 'free' ? 'invisible' : undefined} data-testid={`accounts-rule-${f}`} />
             </li>
           )
         })}
@@ -55,23 +55,48 @@ export function Organization({ st }: { st: HubStatus }) {
   const save = useSaveHubOrg()
   const claude = useSaveHubClaude()
   const up = useRunHubUpdate(st)
-  const { data: secrets } = useSecrets()
-  const [name, setName] = React.useState(org.name)
-  const [domain, setDomain] = React.useState(org.domain)
+  const { data: secrets, isError: secretsFailed } = useSecrets()
+  // null = not edited here: what the server has (changed in another tab, by the CLI) is shown and never sent back
+  const [nameEdit, setName] = React.useState<string | null>(null)
+  const [domainEdit, setDomain] = React.useState<string | null>(null)
+  const name = nameEdit ?? org.name
+  const domain = domainEdit ?? org.domain
   const [limits, setLimits] = React.useState<HubLimits>(org.limits)
   const [kind, setKind] = React.useState<'api_key' | 'token'>(org.claude || 'api_key')
   const [value, setValue] = React.useState('')
   const hasAccounts = !!st.accounts?.length
   const outdated = up.outdated
   const done = { onSuccess: (d: { sync: Record<string, string> }) => synced(t, d.sync) }
-  const names = (secrets || []).map((s) => s.name)
-  const toggleKey = (n: string, on: boolean) => save.mutate({ keys: on ? [...org.keys, n] : org.keys.filter((k) => k !== n) }, done)
+  const vault = (secrets || []).map((s) => s.name)
+  // a key given to the accounts then deleted from the vault stays listed, to be unticked (the server refuses the list while it is there)
+  const gone = org.keys.filter((k) => secrets && !vault.includes(k))
+  const names = [...vault, ...gone]
+  const users = (st.accounts || []).filter((a) => a.claude === 'org').length
+  const toggleKey = async (n: string, on: boolean) => {
+    if (!on && !gone.includes(n) && !(await confirm({ title: t('accounts.keys.removeTitle', { name: n }), description: t('accounts.keys.removeDesc'), destructive: true, confirmText: t('accounts.keys.remove') }))) return
+    save.mutate({ keys: on ? [...org.keys, n] : org.keys.filter((k) => k !== n) }, done)
+  }
+  const saveOrg = () => {
+    const body: { name?: string; domain?: string } = {}
+    if (nameEdit != null && nameEdit !== org.name) body.name = nameEdit
+    if (!hasAccounts && domainEdit != null && domainEdit !== org.domain) body.domain = domainEdit
+    save.mutate(body, { onSuccess: (d) => { setName(null); setDomain(null); synced(t, d.sync) } })
+  }
+  const removeClaude = async () => {
+    const ok = await confirm({
+      title: t('accounts.orgClaude.removeTitle'),
+      description: users ? t('accounts.orgClaude.removeDesc', { count: users }) : t('accounts.orgClaude.removeDescNone'),
+      destructive: true,
+      confirmText: t('accounts.orgClaude.remove'),
+    })
+    if (ok) claude.mutate({ kind: null }, done)
+  }
   return (
     <div className="grid grid-cols-1 gap-4">
       <SettingsCard
         title={t('accounts.org.title')}
         description={t('accounts.org.desc')}
-        actions={<Button size="sm" loading={save.isPending} disabled={name === org.name && domain === org.domain} onClick={() => save.mutate({ name, domain }, done)} data-testid="accounts-org-save">{t('common.save')}</Button>}
+        actions={<Button size="sm" loading={save.isPending} disabled={name === org.name && (hasAccounts || domain === org.domain)} onClick={saveOrg} data-testid="accounts-org-save">{t('common.save')}</Button>}
       >
         <div className="grid items-start gap-3 sm:grid-cols-2">
           <FormField label={t('accounts.org.name')}>
@@ -106,14 +131,17 @@ export function Organization({ st }: { st: HubStatus }) {
         </div>
       </SettingsCard>
       <SettingsCard title={t('accounts.keys.title')} description={t('accounts.keys.desc')}>
-        {!names.length ? (
+        {secretsFailed && !secrets ? (
+          <p className="text-[13px] text-destructive">{t('accounts.readFailed')}</p>
+        ) : !names.length ? (
           <p className="text-[13px] text-muted-foreground">{t('accounts.keys.none')}</p>
         ) : (
           <ul className="grid gap-2 sm:grid-cols-2" data-testid="accounts-keys">
             {names.map((n) => (
               <li key={n}>
                 <label className="flex items-center gap-2.5 font-mono text-[13px]">
-                  <Checkbox checked={org.keys.includes(n)} onCheckedChange={(v) => toggleKey(n, v === true)} /> {n}
+                  <Checkbox checked={org.keys.includes(n)} disabled={save.isPending} onCheckedChange={(v) => void toggleKey(n, v === true)} />
+                  <span className={gone.includes(n) ? 'text-muted-foreground line-through' : undefined} title={gone.includes(n) ? t('accounts.keys.gone') : undefined}>{n}</span>
                 </label>
               </li>
             ))}
@@ -131,7 +159,7 @@ export function Organization({ st }: { st: HubStatus }) {
           <div className="flex flex-wrap items-end gap-2">
             <SecretInput className="min-w-56 flex-1" value={value} onChange={(e) => setValue(e.target.value)} aria-label={t('accounts.orgClaude.title')} placeholder={kind === 'api_key' ? 'sk-ant-api…' : 'sk-ant-oat…'} data-testid="accounts-claude-value" />
             <Button variant="outline" disabled={value.length < 20} loading={claude.isPending} onClick={() => claude.mutate({ kind, value }, { onSuccess: (d) => { setValue(''); synced(t, d.sync) } })}>{t('common.save')}</Button>
-            {org.claude && <Button variant="ghost" onClick={() => claude.mutate({ kind: null }, done)}><Trash2 /> {t('accounts.orgClaude.remove')}</Button>}
+            {org.claude && <Button variant="ghost" loading={claude.isPending} onClick={removeClaude} data-testid="accounts-claude-remove"><Trash2 /> {t('accounts.orgClaude.remove')}</Button>}
           </div>
         </div>
       </SettingsCard>
@@ -152,6 +180,9 @@ function LogoSlot({ st, dark }: { st: HubStatus; dark?: boolean }) {
   const has = dark ? st.org!.brand.logo_dark : st.org!.brand.logo
   const [rev, setRev] = React.useState(0)
   const done = { onSuccess: (d: { sync: Record<string, string> }) => { setRev((n) => n + 1); synced(t, d.sync) } }
+  const remove = async () => {
+    if (await confirm({ title: t('accounts.brand.removeTitle'), description: t('accounts.brand.removeDesc'), destructive: true, confirmText: t('accounts.brand.remove') })) logo.mutate({ file: null, dark }, done)
+  }
   return (
     <div className="grid justify-items-start gap-2">
       <span className="text-sm font-medium">{t(dark ? 'accounts.brand.logoDark' : 'accounts.brand.logo')}</span>
@@ -161,7 +192,7 @@ function LogoSlot({ st, dark }: { st: HubStatus; dark?: boolean }) {
       <input ref={input} type="file" accept="image/png,image/svg+xml,image/webp,image/jpeg" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) logo.mutate({ file: f, dark }, done) }} data-testid={`accounts-logo-${dark ? 'dark' : 'light'}`} />
       <span className="flex gap-2">
         <Button size="sm" variant="outline" loading={logo.isPending} onClick={() => input.current?.click()}>{t('accounts.brand.choose')}</Button>
-        {has && <Button size="sm" variant="ghost" onClick={() => logo.mutate({ file: null, dark }, done)} aria-label={t('accounts.brand.remove')}><Trash2 /></Button>}
+        {has && <Button size="sm" variant="ghost" disabled={logo.isPending} onClick={remove} aria-label={t('accounts.brand.remove')}><Trash2 /></Button>}
       </span>
     </div>
   )
@@ -196,8 +227,9 @@ export function Brand({ st }: { st: HubStatus }) {
 export function Journal() {
   const t = useT()
   const lang = useLang()
-  const { data, isLoading } = useHubJournal()
+  const { data, isLoading, isError, refetch } = useHubJournal()
   if (isLoading) return <Skeleton className="h-40 rounded-xl" />
+  if (isError) return <EmptyState icon={History} title={t('accounts.readFailed')} action={<Button variant="outline" onClick={() => refetch()}><RefreshCw /> {t('common.retry')}</Button>} />
   if (!data?.events.length) return <EmptyState title={t('accounts.journal.none')} />
   return (
     <SettingsCard title={t('accounts.tab.journal')} description={t('accounts.tabDesc.journal')}>

@@ -6,6 +6,7 @@ import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogH
 import { SettingRow } from '@/features/common'
 import { errorMessage, isApiError } from '@/lib/api'
 import { qk } from '@/lib/queries/keys'
+import { useSettings } from '@/lib/queries'
 import { useT } from '@/i18n'
 import { termApi, termKey } from './api'
 
@@ -16,6 +17,9 @@ export function TerminalSetting({ on }: { on: boolean }) {
   const [pw, setPw] = React.useState('')
   const [err, setErr] = React.useState('')
   const [busy, setBusy] = React.useState(false)
+  // an account of a Hub: decided by its organization (asked before the password, not after)
+  const { data: s } = useSettings()
+  const locked = !!s?.managed && 'code_mode' in s.managed.locked
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: qk.settings })
     void qc.invalidateQueries({ queryKey: termKey })
@@ -37,14 +41,18 @@ export function TerminalSetting({ on }: { on: boolean }) {
   return (
     <>
       <SettingRow label={t('term.setting')} description={t('term.settingDesc')} htmlFor="ft-terminal">
-        <Switch
-          id="ft-terminal"
-          checked={on}
-          onCheckedChange={(v) => {
-            if (v) return setAsking(true)
-            termApi.disable().then(refresh, (e) => toast.error(errorMessage(e)))
-          }}
-        />
+        <span className="flex shrink-0 items-center gap-2">
+          {locked && <span className="text-xs text-muted-foreground">{t('features.managed')}</span>}
+          <Switch
+            id="ft-terminal"
+            checked={on}
+            disabled={locked}
+            onCheckedChange={(v) => {
+              if (v) return setAsking(true)
+              termApi.disable().then(refresh, (e) => toast.error(errorMessage(e)))
+            }}
+          />
+        </span>
       </SettingRow>
       <Dialog open={asking} onOpenChange={(o) => !o && setAsking(false)}>
         <DialogContent className="sm:max-w-sm">

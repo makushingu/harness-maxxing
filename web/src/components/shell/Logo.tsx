@@ -12,7 +12,8 @@ export function LogoMark({ className, boot }: { className?: string; boot?: boole
   const mode = useUI((s) => s.customTheme?.mode ?? resolveTheme(s.theme))
   // an organization's logo (Accounts: on its Hub and in its accounts) comes before the theme's
   const brand = useAuthState().data?.brand
-  const branded = brand?.logo ? `/api/brand/logo?dark=${mode === 'dark' && brand.logo_dark ? 1 : 0}&v=${brand.rev}` : null
+  // a dark logo alone is shown in both modes (as a light one alone is)
+  const branded = brand?.logo || brand?.logo_dark ? `/api/brand/logo?dark=${brand.logo_dark && (mode === 'dark' || !brand.logo) ? 1 : 0}&v=${brand.rev}` : null
   const own = branded || (logo ? logo[mode] : null)
   const [failed, setFailed] = React.useState<string | null>(null)
   return (

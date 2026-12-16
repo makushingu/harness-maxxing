@@ -21,13 +21,18 @@ export function BrowserFeature({ link }: { link?: boolean }) {
   const { data: s } = useSettings()
   const save = useSaveSettings()
   const on = !!s?.browser_feature
+  // an account of a Hub: decided by its organization
+  const locked = !!s?.managed && 'browser_feature' in s.managed.locked
   const { data: st } = useBrowserStatus(on)
   const setup = useBrowserSetup()
   return (
     <SettingsCard title={t('browser.feature.title')} description={t('browser.feature.desc')}>
       <div className="divide-y" data-testid="browser-feature" data-tour="browser-feature">
         <SettingRow label={t('browser.feature.enable')} description={t('browser.feature.enableDesc')} htmlFor="ft-browser">
-          <Switch id="ft-browser" checked={on} onCheckedChange={(v) => save.mutate({ browser_feature: v })} />
+          <span className="flex shrink-0 items-center gap-2">
+            {locked && <span className="text-xs text-muted-foreground">{t('features.managed')}</span>}
+            <Switch id="ft-browser" checked={on} disabled={locked} onCheckedChange={(v) => save.mutate({ browser_feature: v })} />
+          </span>
         </SettingRow>
         {on && st && !st.available.ok && (
           <div className="py-3">

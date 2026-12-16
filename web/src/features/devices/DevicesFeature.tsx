@@ -15,11 +15,16 @@ export function DevicesFeature({ link }: { link?: boolean }) {
   const { data: s } = useSettings()
   const save = useSaveSettings()
   const on = !!s?.devices_feature
+  // an account of a Hub: decided by its organization
+  const locked = !!s?.managed && 'devices_feature' in s.managed.locked
   return (
     <SettingsCard title={t('devices.feature.title')} description={t('devices.feature.desc')}>
       <div className="divide-y" data-testid="devices-feature" data-tour="devices-feature">
         <SettingRow label={t('devices.feature.enable')} description={t('devices.feature.enableDesc')} htmlFor="ft-devices">
-          <Switch id="ft-devices" checked={on} onCheckedChange={(v) => save.mutate({ devices_feature: v })} />
+          <span className="flex shrink-0 items-center gap-2">
+            {locked && <span className="text-xs text-muted-foreground">{t('features.managed')}</span>}
+            <Switch id="ft-devices" checked={on} disabled={locked} onCheckedChange={(v) => save.mutate({ devices_feature: v })} />
+          </span>
         </SettingRow>
         {on && link && (
           <div className="flex flex-wrap items-center gap-2 py-3">

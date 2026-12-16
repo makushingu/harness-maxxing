@@ -5,7 +5,7 @@ import { useMut } from './util'
 import { qk } from './keys'
 
 // Accounts (api/hub.py): one container and one Harness per account, decided from this server.
-const keys = { all: ['hub'] as const, account: (id: string) => ['hub', 'account', id] as const, journal: ['hub', 'journal'] as const, dns: ['hub', 'dns'] as const }
+const keys = { all: ['hub'] as const, account: (id: string) => ['hub', 'account', id] as const, journal: ['hub', 'journal'] as const, dns: (domain: string) => ['hub', 'dns', domain] as const }
 type Synced = { org: HubOrg; sync: Record<string, string> }
 
 /** `every`: refetch every N ms (what the accounts use; a creation in progress). */
@@ -18,8 +18,8 @@ export function useHubAccount(id: string, every?: number | false) {
 }
 
 /** Does the wildcard DNS record of the accounts reach this server (asked on demand: a look-up can take seconds). */
-export function useHubDns(enabled = true) {
-  return useQuery({ queryKey: keys.dns, queryFn: () => api.get<HubDns>('/api/hub/dns'), enabled, staleTime: 60_000 })
+export function useHubDns(domain: string) {
+  return useQuery({ queryKey: keys.dns(domain), queryFn: () => api.get<HubDns>('/api/hub/dns'), enabled: !!domain, staleTime: 60_000 })
 }
 
 export function useHubJournal(enabled = true) {
@@ -27,7 +27,7 @@ export function useHubJournal(enabled = true) {
 }
 
 export function useSaveHubOrg() {
-  return useMut((v: HubOrgBody) => api.put<Synced>('/api/hub/org', v), { invalidate: [keys.all] })
+  return useMut((v: HubOrgBody) => api.put<Synced>('/api/hub/org', v), { invalidate: [keys.all, qk.authState, qk.files.all] })
 }
 
 export function useSaveHubClaude() {
@@ -54,16 +54,16 @@ export function useEditHubAccount(id: string) {
 }
 
 export function useHubAccountAction(id: string) {
-  return useMut((action: 'suspend' | 'resume' | 'retry') => api.post<Ok>(`/api/hub/accounts/${seg(id)}/${action}`, {}), { invalidate: [keys.all] })
+  return useMut((action: 'suspend' | 'resume' | 'retry') => api.post<{ account?: HubAccount; ok?: boolean }>(`/api/hub/accounts/${seg(id)}/${action}`, {}), { invalidate: [keys.all] })
 }
 
 export function useHubPassword(id: string) {
-  return useMut((password: string) => api.post<Ok>(`/api/hub/accounts/${seg(id)}/password`, { password }))
+  return useMut((password: string) => api.post<Ok>(`/api/hub/accounts/${seg(id)}/password`, { password }), { invalidate: [keys.journal] })
 }
 
-/** A one-minute link that opens the account (its owner is told). */
-export function enterHubAccount(id: string) {
-  return api.post<{ url: string }>(`/api/hub/accounts/${seg(id)}/enter`, {})
+/** A one-minute link that opens the account (its owner is told; the journal says it). */
+export function useEnterHubAccount(id: string) {
+  return useMut(() => api.post<{ url: string }>(`/api/hub/accounts/${seg(id)}/enter`, {}), { invalidate: [keys.journal], errorToast: false })
 }
 
 export function useDeleteHubAccount() {

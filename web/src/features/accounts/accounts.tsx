@@ -4,7 +4,7 @@
 import * as React from 'react'
 import { ArrowLeft, Check, Copy, Cpu, Dices, ExternalLink, HardDrive, KeyRound, LogIn, MemoryStick, MoreHorizontal, Pause, Play, RefreshCw, RotateCw, Trash2, X } from 'lucide-react'
 import { tDyn, useT, type TKey } from '@/i18n'
-import { enterHubAccount, useCreateHubAccount, useDeleteHubAccount, useEditHubAccount, useHubAccount, useHubAccountAction, useHubPassword, useUpdateHubAccounts } from '@/lib/queries'
+import { useCreateHubAccount, useEnterHubAccount, useDeleteHubAccount, useEditHubAccount, useHubAccount, useHubAccountAction, useHubPassword, useUpdateHubAccounts } from '@/lib/queries'
 import type { HubAccount, HubFeature, HubLimits, HubStatus } from '@/lib/types'
 import { fmtBytes } from '@/lib/format'
 import { cn, copyText } from '@/lib/utils'
@@ -34,7 +34,8 @@ const PRESETS: { id: 'light' | 'standard' | 'large'; limits: HubLimits }[] = [
 export type Room = { memory: number; given: number }
 export function roomFor(st: HubStatus, except = ''): Room | undefined {
   if (!st.host?.memory) return undefined
-  return { memory: Math.round(st.host.memory / GB), given: (st.accounts || []).filter((a) => a.id !== except).reduce((n, a) => n + a.limits.memory_gb, 0) }
+  // compared in bytes' worth (3.75 GB stays 3.75): rounded for display only
+  return { memory: st.host.memory / GB, given: (st.accounts || []).filter((a) => a.id !== except).reduce((n, a) => n + a.limits.memory_gb, 0) }
 }
 
 /** Processor, memory, disk: three sizes to pick from and the three numbers, the same fields for an account and for
@@ -43,10 +44,11 @@ export function LimitFields({ value, onChange, room }: { value: HubLimits; onCha
   const t = useT()
   const field = (k: keyof HubLimits, min: number) => (
     <FormField label={t(`accounts.limit.${k}`)}>
-      <Input type="number" min={min} inputMode="numeric" value={String(value[k])} onChange={(e) => onChange({ ...value, [k]: Math.max(min, Math.round(Number(e.target.value) || min)) })} data-testid={`accounts-limit-${k}`} />
+      <LimitInput min={min} value={value[k]} onChange={(n) => onChange({ ...value, [k]: n })} data-testid={`accounts-limit-${k}`} />
     </FormField>
   )
   const given = room ? room.given + value.memory_gb : 0
+  const total = room ? Math.round(room.memory * 10) / 10 : 0
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap gap-2 max-sm:grid" role="group" aria-label={t('accounts.preset.label')}>
@@ -63,11 +65,36 @@ export function LimitFields({ value, onChange, room }: { value: HubLimits; onCha
       <div className="grid gap-3 sm:grid-cols-3">{field('cpu', 1)}{field('memory_gb', 1)}{field('disk_gb', 5)}</div>
       {room &&
         (given > room.memory ? (
-          <Callout tone="warning" title={t('accounts.room.over', { given, total: room.memory })}>{t('accounts.room.overDesc')}</Callout>
+          <Callout tone="warning" title={t('accounts.room.over', { given, total })}>{t('accounts.room.overDesc')}</Callout>
         ) : (
-          <p className="text-[13px] text-muted-foreground" data-testid="accounts-room">{t('accounts.room.ok', { given, total: room.memory })}</p>
+          <p className="text-[13px] text-muted-foreground" data-testid="accounts-room">{t('accounts.room.ok', { given, total })}</p>
         ))}
     </div>
+  )
+}
+
+/** A whole number of at least `min`: what is typed stays as typed (10 can be typed on the way to 1 then 0), a
+ * number below `min` is only bounded when the field is left. */
+function LimitInput({ min, value, onChange, ...rest }: { min: number; value: number; onChange: (n: number) => void; 'data-testid'?: string }) {
+  const [text, setText] = React.useState<string | null>(null)
+  return (
+    <Input
+      type="number"
+      min={min}
+      inputMode="numeric"
+      value={text ?? String(value)}
+      onChange={(e) => {
+        const v = e.target.value
+        setText(v)
+        const n = Math.round(Number(v))
+        if (v.trim() && Number.isFinite(n) && n >= min) onChange(n)
+      }}
+      onBlur={() => {
+        if (text != null) onChange(Math.max(min, Math.round(Number(text)) || min))
+        setText(null)
+      }}
+      {...rest}
+    />
   )
 }
 
@@ -168,17 +195,21 @@ export function NewAccount({ st, done }: { st: HubStatus; done: (id?: string) =>
   const [limits, setLimits] = React.useState<HubLimits>(org.limits)
   const [claude, setClaude] = React.useState<'own' | 'org'>('own')
   const clean = id.trim().toLowerCase()
-  const valid = /^[a-z][a-z0-9-]{1,30}$/.test(clean) && password.length >= 8
+  const idError = !clean ? '' : RESERVED.has(clean) ? t('accounts.new.idReserved') : !ID_RE.test(clean) || clean.endsWith('-') ? t('accounts.new.idHint') : ''
+  const valid = !!clean && !idError && password.length >= 8
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!valid) return
-    create.mutate({ id: clean, name: name.trim(), password, limits, claude }, { onSuccess: () => { handover.set(clean, password); done(clean) } })
+    // the organization's connection may have been removed meanwhile: what the form shows is what is sent
+    const body = { id: clean, name: name.trim(), password, limits, claude: st.org?.claude ? claude : ('own' as const) }
+    // the promise, not mutate()'s callbacks: the password to hand over is kept even if this page was left meanwhile
+    create.mutateAsync(body).then(() => { handover.set(clean, password); done(clean) }, () => undefined)
   }
   return (
     <form onSubmit={submit} className="grid grid-cols-1 gap-4" data-testid="accounts-new-form">
       <SettingsCard title={t('accounts.new.who')} description={t('accounts.new.whoDesc')}>
         <div className="grid items-start gap-3 sm:grid-cols-2">
-          <FormField label={t('accounts.new.id')} hint={clean ? `${clean}.${org.domain}` : t('accounts.new.idHint')}>
+          <FormField label={t('accounts.new.id')} hint={clean && !idError ? `${clean}.${org.domain}` : clean ? undefined : t('accounts.new.idHint')} error={idError || undefined}>
             <Input value={id} onChange={(e) => setId(e.target.value)} autoFocus autoCapitalize="none" spellCheck={false} placeholder="alice" data-testid="accounts-new-id" />
           </FormField>
           <FormField label={t('accounts.new.name')}>
@@ -219,6 +250,10 @@ function ClaudeChoice({ st, value, onChange }: { st: HubStatus; value: 'own' | '
     </SettingsCard>
   )
 }
+
+// the same rule as the server (hub/__init__.py ID_RE, RESERVED): a name it refuses is said before sending
+const ID_RE = /^[a-z][a-z0-9-]{1,30}$/
+const RESERVED = new Set(['www', 'mail', 'hub', 'admin', 'api', 'app', 'root', 'host', 'default', 'template', 'smtp', 'imap', 'ns'])
 
 const STEPS = ['container', 'network', 'code', 'install', 'rules', 'address'] as const
 
@@ -281,6 +316,7 @@ export function AccountDetail({ st, id, back }: { st: HubStatus; id: string; bac
   const act = useHubAccountAction(id)
   const del = useDeleteHubAccount()
   const pw = useHubPassword(id)
+  const enterLink = useEnterHubAccount(id)
   const [limits, setLimits] = React.useState<HubLimits | null>(null)
   const [password, setPassword] = React.useState('')
   const [, redraw] = React.useReducer((n: number) => n + 1, 0)
@@ -290,11 +326,26 @@ export function AccountDetail({ st, id, back }: { st: HubStatus; id: string; bac
   const perAccount = (st.features || []).filter((f) => st.org?.features[f]?.mode === 'account')
   const enter = async () => {
     if (!(await confirm({ title: t('accounts.enter.title', { name: a.name || a.id }), description: t('accounts.enter.desc'), confirmText: t('accounts.enter.go') }))) return
+    // the window is opened by the click (a pop-up opened after a request can be blocked), then sent to the link
+    const w = window.open('', '_blank')
+    if (!w) return void toast.error(t('sessions.popupBlocked'))
     try {
-      window.open((await enterHubAccount(id)).url, '_blank', 'noopener')
+      const { url } = await enterLink.mutateAsync()
+      w.opener = null
+      w.location.href = url
     } catch (e) {
+      w.close()
       toast.error(t('accounts.enter.failed'), (e as Error).message)
     }
+  }
+  const setClaude = async (v: 'own' | 'org') => {
+    if (v === a.claude) return
+    const ok = await confirm({
+      title: t(v === 'org' ? 'accounts.claude.toOrgTitle' : 'accounts.claude.toOwnTitle', { name: a.name || a.id }),
+      description: t(v === 'org' ? 'accounts.claude.toOrgDesc' : 'accounts.claude.toOwnDesc'),
+      confirmText: t('accounts.claude.change'),
+    })
+    if (ok) edit.mutate({ claude: v })
   }
   const remove = async () => {
     if (!(await confirm({ title: t('accounts.delete.title', { name: a.id }), description: t('accounts.delete.desc'), destructive: true, typeToConfirm: a.id, confirmText: t('accounts.delete.go') }))) return
@@ -349,7 +400,7 @@ export function AccountDetail({ st, id, back }: { st: HubStatus; id: string; bac
       >
         <LimitFields value={lim} onChange={setLimits} room={roomFor(st, id)} />
       </SettingsCard>
-      {!!st.org?.claude && <ClaudeChoice st={st} value={a.claude} onChange={(v) => edit.mutate({ claude: v })} />}
+      {!!st.org?.claude && <ClaudeChoice st={st} value={a.claude} onChange={setClaude} />}
       {perAccount.length > 0 && (
         <SettingsCard title={t('accounts.rules.forThis')} description={t('accounts.rules.forThisDesc')}>
           <div className="divide-y">
@@ -367,7 +418,8 @@ export function AccountDetail({ st, id, back }: { st: HubStatus; id: string; bac
             className="flex flex-wrap items-end gap-2"
             onSubmit={(e) => {
               e.preventDefault()
-              if (password.length >= 8) pw.mutate(password, { onSuccess: () => { handover.set(id, password); setPassword(''); toast.success(t('accounts.password.done')) } })
+              if (password.length >= 8)
+                pw.mutateAsync(password).then(() => { handover.set(id, password); setPassword(''); toast.success(t('accounts.password.done')) }, () => undefined)
             }}
           >
             <SecretInput className="min-w-56 flex-1" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" aria-label={t('accounts.password.title')} data-testid="accounts-password" />

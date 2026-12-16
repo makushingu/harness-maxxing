@@ -4,12 +4,13 @@
 // did. An account opens as a page (?a=<id>), a new one too (?new=1): no dialog. The tab is in the URL (?tab=rules).
 import * as React from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { Building2, Check, History, MessageSquarePlus, Palette, Plus, RefreshCw, Settings2, SlidersHorizontal, Users } from 'lucide-react'
+import { Building2, Check, CircleAlert, History, MessageSquarePlus, Palette, Plus, RefreshCw, Settings2, SlidersHorizontal, Users } from 'lucide-react'
 import { useT } from '@/i18n'
 import { useHub, useHubDns, useSettings } from '@/lib/queries'
 import type { HubStatus } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Button, EmptyState, Skeleton, StatusDot } from '@/components/ui'
+import { Callout } from '@/features/common'
 import { Page } from '@/components/shell/Page'
 import { PageList } from '@/components/shell/PageList'
 import { draftUrl } from '@/features/agents/EditWithClaude'
@@ -68,8 +69,9 @@ function Setup({ st, go }: { st: HubStatus; go: (p: Record<string, string>) => v
   const topic = useHarnessTopic()
   const problems = (st.check?.problems || []).filter((p) => p !== 'no_disk_quota')
   const domain = st.org?.domain || ''
-  const { data: dns, isFetching, refetch } = useHubDns(!!domain)
-  if (!problems.length && dns?.ok !== false) return null
+  const { data: dns, isFetching, refetch } = useHubDns(domain)
+  // hidden only once the record is known to be right (not while it is asked, nor when it cannot be told)
+  if (!problems.length && dns?.ok === true) return null
   const server = problems.filter((p) => p !== 'no_domain')
   const prompt = [
     'Prepare this server for the Accounts page (skill maxxing-accounts).',
@@ -139,7 +141,7 @@ export default function AccountsPage() {
   const creating = params.get('new') === '1'
   const asked = params.get('tab') as Tab | null
   const tab: Tab = asked && TABS.includes(asked) ? asked : 'accounts'
-  const { data: st, isLoading } = useHub(on, 5000)
+  const { data: st, isLoading, isError, refetch } = useHub(on, 5000)
   const go = (p: Record<string, string>) => setParams(new URLSearchParams(p))
 
   if (s && !on)
@@ -167,7 +169,11 @@ export default function AccountsPage() {
         width="wide"
         actions={tab === 'accounts' && !account && !creating && ready ? <Button onClick={() => go({ new: '1' })} data-testid="accounts-new"><Plus /> {t('accounts.new.button')}</Button> : undefined}
       >
-        {isLoading || !st?.org ? (
+        {!st && isError ? (
+          <EmptyState icon={CircleAlert} title={t('accounts.readFailed')} action={<Button variant="outline" onClick={() => refetch()}><RefreshCw /> {t('common.retry')}</Button>} />
+        ) : st && !st.on ? (
+          <EmptyState icon={Building2} title={t('accounts.off')} description={t('accounts.offDesc')} />
+        ) : isLoading || !st?.org ? (
           <div className="grid gap-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-28 rounded-xl" />)}</div>
         ) : account ? (
           <AccountDetail key={account} st={st} id={account} back={() => go({})} />
@@ -176,6 +182,7 @@ export default function AccountsPage() {
         ) : tab === 'accounts' ? (
           <div className="grid grid-cols-1 gap-4">
             <Setup st={st} go={go} />
+            {st.check?.problems.includes('no_disk_quota') && <Callout tone="info">{t('accounts.problem.no_disk_quota')}</Callout>}
             <AccountList st={st} open={(id) => go({ a: id })} />
           </div>
         ) : tab === 'rules' ? (
