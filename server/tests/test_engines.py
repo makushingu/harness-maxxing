@@ -717,6 +717,27 @@ def test_a_resumed_codex_rollout_never_shows_its_old_quotas_as_current(tmp_path,
     assert [w["pct"] for w in lim["windows"]] == [90.0] and lim["seen_at"] < 1_800_000_000
 
 
+@pytest.mark.parametrize("ts", ["9999-12-31T00:00:00Z", 1e300, "inf", "nan"])
+def test_a_codex_record_dated_in_the_future_never_freezes_the_quotas(tmp_path, monkeypatch, ts):
+    """sessions/ is writable by a walled turn (and clocks drift): a reading from the future, or an Infinity / NaN
+    time, must not hide every later reading."""
+    from maxxing.engines import codex
+    monkeypatch.setattr(codex, "codex_home", lambda: tmp_path)
+    monkeypatch.setattr(codex, "home", lambda: tmp_path)
+    monkeypatch.setattr(codex, "_rollouts", {})
+    d = tmp_path / "sessions/2026/12/15"
+    d.mkdir(parents=True)
+    ev = json.loads(_cx_tokens(1000))
+    ev["payload"]["rate_limits"] = {"primary": {"used_percent": 99.0, "window_minutes": 300}}
+    line = json.dumps(ev)[:-1] + ', "timestamp": ' + (json.dumps(ts) if isinstance(ts, str) and ts[0] == "9"
+                                                     else {"inf": "Infinity", "nan": "NaN"}.get(ts, repr(ts))) + "}"
+    (d / f"rollout-2026-12-15T00-00-00-{CX_THREAD}.jsonl").write_text(line + "\n")
+    codex.Rollout(CX_THREAD).poll()
+    assert [w["pct"] for w in codex.limits()["windows"]] == [99.0]
+    codex.record_rate_limits({"primary": {"used_percent": 5.0, "window_minutes": 300}}, time.time())  # seen now
+    lim = codex.limits()
+    assert [w["pct"] for w in lim["windows"]] == [5.0] and lim["seen_at"] <= time.time()
+
 def _cx_run(tmp_path, monkeypatch, servers=None, instr=""):
     """A Codex helper run whose profile is written in tmp_path, without Settings or the topic's files."""
     from maxxing.engines import codex, contract as C, helper

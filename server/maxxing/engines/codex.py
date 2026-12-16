@@ -102,6 +102,7 @@ def record_rate_limits(rl: object, at: float | None = None) -> None:
         return
     path = limits_file()
     if at is not None:
+        at = min(at, time.time())                          # a record dated in the future would hide every later one
         try:
             if float(json.loads(path.read_text()).get("at") or 0) >= at:
                 return
@@ -354,7 +355,7 @@ def _when(ev: dict) -> float | None:
     ts = ev.get("timestamp")
     try:
         if isinstance(ts, (int, float)) and not isinstance(ts, bool):
-            return float(ts)
+            return float(ts) if math.isfinite(ts) else None   # Infinity / NaN: no time
         if isinstance(ts, str) and ts:
             import datetime
             return datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
