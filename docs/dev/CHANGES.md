@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `team.summarize`: without `ids`, the range after the last summary is compared on `recv` (arrival here), falling back to `at` for local messages, for the messages and for the last summary. A contact with a slow clock no longer drops out of the default summary.
+
 ## 2.1.2 - 2026-12-16
 
 - Audit 15/12 (gpt-6.3-astra, 205 fixes, one commit + test each): see `git log v2.1.1..v2.1.2`. Contract changes are in API.md (files write `create_only` / `409 exists`, `409 ambiguous`, mail `cursor`/`next`, messaging `/link` `409 off`, code undo `400 too_many`, files move of a project/topic `400 bad_path`, backup restore `crons_error`). Link protocol: `file_write` `part`/`done` (PROTOCOL.md). Engines: a budget is refused on a model without a list price; swept sandbox files moved to `<state>/engines/swept/`. Harness Link 0.3.0 (link.json); the APK is still 0.2.0.
