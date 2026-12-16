@@ -174,6 +174,12 @@ def list_agents():
     return {"agents": agents.list_agents(with_status=True), "avatar": {k: list(v) for k, v in agents.AVATAR.items()}}
 
 
+@router.get("/flow")
+def agent_flow_view(project: Optional[str] = Query(default=None, max_length=64)):
+    from .. import agent_flow
+    return agent_flow.flow(agents.list_agents(counts=False), project or None)
+
+
 @router.get("/templates")
 def list_templates(lang: Optional[str] = Query(default=None, max_length=8)):
     """The gallery of ready-made agents, texts in `lang` (default: the UI language)."""

@@ -8,6 +8,7 @@
                                              (the agent on itself; the answer starts a new run); --list, --cancel ID
   maxxing agents on <agent> | off <agent>    switch an agent on or off
   maxxing agents create <p>/<t>/<a> --role … create an agent (what a session runs when the user asks for one)
+  maxxing agents flow [--project P] [--mermaid] [--json]   how agents are chained (links, chains, loops, dangling)
   maxxing agents check [<agent>] [--json]    readiness: keys, MCP servers, browser, paths of its role, recent runs
   maxxing agents show <agent>                its agent.json, role, triggers, cron jobs, webhook URLs (JSON)
   maxxing agents set <agent> FIELD=VALUE …   change its settings (in its own conversation, a safety setting waits for
@@ -107,6 +108,10 @@ def _configure(p) -> None:
     s.add_argument("--usd-per-day", type=float, help="daily budget in $ (default 2, 0 = none)")
     s.add_argument("--runs-per-hour", type=int, help="default 6, 0 = no limit")
     s.add_argument("--off", action="store_true", help="create it switched off")
+    s.add_argument("--json", action="store_true")
+    s = sub.add_parser("flow", help="how agents are chained (the \"after\" triggers): links, chains, loops, dangling")
+    s.add_argument("--project", default="", help="only the links that touch this project")
+    s.add_argument("--mermaid", action="store_true", help="a mermaid graph instead of text")
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("check", help="what would stop an agent's runs (keys, MCP servers, paths...): one or all")
     s.add_argument("agent", nargs="?", default="")
@@ -316,6 +321,13 @@ def _list(a) -> int:
         cost = f"${x['cost_today']:.2f}" + (f"/{budget:g}" if budget else "")
         print(f"{'on ' if x['enabled'] else 'off'}  {x['path']}  {x['display_name']}  "
               f"cron:{crons} feed:{feeds}{f' after:{after}' if after else ''}{' telegram' if x['telegram'] else ''}  today {cost}")
+    return 0
+
+
+def _flow(a) -> int:
+    from . import agent_flow, agents
+    f = agent_flow.flow(agents.list_agents(counts=False), a.project or None)
+    print(json.dumps(f, indent=2) if a.json else agent_flow.render_mermaid(f) if a.mermaid else agent_flow.render_text(f))
     return 0
 
 
@@ -778,7 +790,7 @@ def _special(a) -> int:
 
 def _handler(a) -> int:
     from . import agent_guard, agents
-    whole = {"list": _list, "check": _check, "create": _create, "templates": _templates, "import": _import, "group": _group,
+    whole = {"list": _list, "flow": _flow, "check": _check, "create": _create, "templates": _templates, "import": _import, "group": _group,
              "special": _special, "sandbox-setup": lambda _: _sandbox_setup()}
     if a.agents_cmd in whole:
         return whole[a.agents_cmd](a)
