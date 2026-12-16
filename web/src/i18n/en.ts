@@ -216,6 +216,7 @@ export const en = {
   'sessions.newSession': 'New session',
   'sessions.newIn': 'New session in this topic',
   'sessions.open': 'Open',
+  'sessions.artifact.claude': 'claude.ai',
   'sessions.rename': 'Rename session',
   'sessions.renameHint': 'Click to rename',
   'sessions.closeColumn': 'Close column',

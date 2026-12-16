@@ -213,6 +213,7 @@ export const zh: Record<keyof typeof en, string> = {
   "sessions.newSession": "新建会话",
   "sessions.newIn": "在此主题中新建会话",
   "sessions.open": "打开",
+  "sessions.artifact.claude": "claude.ai",
   "sessions.rename": "重命名会话",
   "sessions.renameHint": "点击重命名",
   "sessions.closeColumn": "关闭此列",

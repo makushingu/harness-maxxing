@@ -309,6 +309,11 @@ into another app, the content arrives as plain text (a file as its path).
   **GIFs** move in the thread (up to 8 MB; a bigger one shows a still, marked GIF).
   Thumbnails follow the files: when Claude rewrites a picture under the same name, the new version shows as soon as
   the tool has run (also in the viewer).
+- **Web pages**: an `.html` page of the server that Claude names in an answer runs right under it (two at most), in
+  the same sealed frame as the file viewer (the page cannot reach your session); **Open** shows it full size. A page
+  Claude publishes as a **Claude artifact** shows the same way under the tool's card, with a **claude.ai** button
+  once it is published (see [Claude artifacts](#claude-artifacts)). Select text in the page and the **Quote** pill
+  of the answers appears: the text goes to your message, to another session or to a new one.
 - **Right click** a picture, a video, an attachment or a file path (long press on Android): **Open**, **Download**,
   **Quote** (adds the file to your next message as one line with its path - Claude reads it only if needed, the
   picture does not fill the context), **Send to a session** and **New session with it** (the same, in the message
@@ -335,6 +340,24 @@ into another app, the content arrives as plain text (a file as its path).
 - **Choose what the line shows**: click the ⚙ at its end (it appears on hover; always there on a touch screen),
   or **Settings → Features → Line under each answer**. The choice applies to every device; hiding the cost also
   hides the session total in the header.
+
+## Claude artifacts
+
+Claude Code can publish a page it wrote as an **artifact** on claude.ai (its `Artifact` tool): a link you open
+anywhere, share, and comment on; Claude reads the comments back. In Harness the page shows in the thread under the
+tool's card (see [What you see](#what-you-see)), with a **claude.ai** button to its published page.
+
+Anthropic turns the tool on per account, and Claude Code offers it only when it is signed in to **claude.ai** itself:
+1. Sign Claude in with the CLI on the server: in a terminal (Code mode, Ctrl+J), run `claude auth login`, open the
+   link, paste the code. A long-lived token (`claude setup-token`) or an API key does not give artifacts: remove the
+   one stored in **Settings -> Engine -> Claude Code** (Harness then uses the CLI sign-in, see
+   [Claude authentication](11-settings-and-keys.md#claude-authentication)).
+2. Let Claude Code load its options: Harness starts it without them to start faster. Set `"claude_quiet_start": false`
+   in `config.json`.
+3. Start a new session and ask Claude to "publish this page as an artifact".
+
+The artifact lives on your claude.ai account, not on your server: publish only what you would share there. If Claude
+says artifacts are not available, the account does not have them yet, or one of the two steps above is missing.
 
 ## Plan mode
 

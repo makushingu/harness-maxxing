@@ -214,6 +214,7 @@ export const fr: Record<keyof typeof en, string> = {
   'sessions.newSession': 'Nouvelle session',
   'sessions.newIn': 'Nouvelle session dans ce sujet',
   'sessions.open': 'Ouvrir',
+  'sessions.artifact.claude': 'claude.ai',
   'sessions.rename': 'Renommer la session',
   'sessions.renameHint': 'Cliquer pour renommer',
   'sessions.closeColumn': 'Fermer la colonne',

@@ -29,7 +29,7 @@ import { gripRef } from './contentDrag'
 import { ListenItem } from '@/features/voice/listen'
 import { toolKind, toolLabel } from './toolLabel'
 import { McpAuthButton } from '@/features/mcp/AuthButton'
-import { artifactPaths, audioPaths, baseName, diffStats, FILE_HREF, fileHrefPath, fmtCost, fmtMs, fmtTokens, isAudio, isImage, isVideo, kindOf, lineDiff, linkifyMarkdown, mediaPaths, modelLabel, noteOf, scopeOf, quotedFile, QUOTE_BAR, relPath, relPaths, splitQuotes, toolIcon, toolName, type DiffLine } from './util'
+import { artifactPaths, audioPaths, claudeArtifactFile, claudeArtifactLink, baseName, diffStats, FILE_HREF, fileHrefPath, fmtCost, fmtMs, fmtTokens, isAudio, isImage, isVideo, kindOf, lineDiff, linkifyMarkdown, mediaPaths, modelLabel, noteOf, scopeOf, quotedFile, QUOTE_BAR, relPath, relPaths, splitQuotes, toolIcon, toolName, type DiffLine } from './util'
 
 export type ItemCtx = {
   filesRoot: string | null
@@ -107,7 +107,14 @@ export const ItemRow = React.memo(function ItemRow({
     case 'thinking':
       return <Thinking text={item.ev.text} />
     case 'tool':
-      return <ToolCard item={item} live={live} />
+      return item.use.name === 'Artifact' ? (
+        <>
+          <ToolCard item={item} live={live} />
+          <ClaudeArtifact item={item} />
+        </>
+      ) : (
+        <ToolCard item={item} live={live} />
+      )
     case 'init':
       return <InitRow model={item.ev.model} />
     case 'result':
@@ -569,6 +576,22 @@ export function useFileLink() {
 }
 
 const ArtifactEmbed = React.lazy(() => import('./ArtifactEmbed'))
+
+/** A Claude artifact Claude published (Claude Code's `Artifact` tool): the page itself under its card, from the disk
+ *  (sandboxed, Quote works in it), with its claude.ai link once published. Not for an agent's scoped answers. */
+function ClaudeArtifact({ item }: { item: Extract<Item, { kind: 'tool' }> }) {
+  const { filesRoot, scope, topicDir = null } = React.useContext(ItemContext)
+  const open = useOpenPreview()
+  const input = (item.use.input && typeof item.use.input === 'object' ? item.use.input : {}) as Record<string, unknown>
+  const file = claudeArtifactFile(item.use.name, input, topicDir)
+  const path = React.useMemo(() => (file && !scope ? (artifactPaths(file, filesRoot, 1)[0] ?? null) : null), [file, scope, filesRoot])
+  if (!path || item.result?.is_error) return null
+  return (
+    <React.Suspense fallback={<div className="h-[26rem] max-w-3xl rounded-lg border bg-muted" />}>
+      <ArtifactEmbed path={path} link={claudeArtifactLink(item.result?.text)} onOpen={() => open(path)} />
+    </React.Suspense>
+  )
+}
 
 /** The pictures, videos and sounds a message names (paths of the files root, see ItemContext): thumbnails that open
  *  the viewer and audio players, under the text. A file written after the message shows up once it exists (Thumb). */

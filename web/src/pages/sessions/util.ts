@@ -269,6 +269,20 @@ export function artifactPaths(text: string, root: PathRoots, max = 2): string[] 
 export function audioPaths(text: string, root: PathRoots, max = 4): string[] {
   return pathsOf(text, root, isAudio, max)
 }
+/** A Claude artifact (Claude Code's `Artifact` tool, published on claude.ai): the page it publishes from the disk,
+ *  made absolute from the topic folder, or null for any other call (read, list, comments...). */
+export function claudeArtifactFile(name: string, input: Record<string, unknown>, topicDir: string | null): string | null {
+  if (name !== 'Artifact' || (input.action !== undefined && input.action !== 'publish')) return null
+  const f = typeof input.file_path === 'string' ? input.file_path.trim() : ''
+  if (!f || !isHtml(f)) return null
+  if (f.startsWith('/')) return f
+  return topicDir ? `${topicDir.replace(/\/+$/, '')}/${f.replace(/^\.\//, '')}` : null
+}
+/** The claude.ai link of a published artifact, in the tool's answer. */
+export function claudeArtifactLink(text: string | undefined | null): string | null {
+  const m = /https:\/\/(?:preview\.)?claude\.ai\/(?:code\/)?artifacts?\/[A-Za-z0-9_-]+/.exec(text ?? '')
+  return m ? m[0] : null
+}
 function pathsOf(text: string, root: PathRoots, keep: (p: string) => boolean, max: number): string[] {
   const seen = new Set<string>()
   for (const [, , p] of findPaths(text, root)) if (keep(p)) seen.add(p)

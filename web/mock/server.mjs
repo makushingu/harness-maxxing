@@ -359,7 +359,13 @@ function conversation(s, d) {
     return ev
   }
 
-  ev.push({ type: 'assistant', text: answerMarkdown(s, d) + (isSite ? `\n\nThe new pricing block, live: ${cwd}/preview/pricing.html` : ''), at: at() })
+  if (isSite) {
+    // a Claude artifact: the page published on claude.ai with Claude Code's Artifact tool, shown under its card
+    const a = tid()
+    ev.push({ type: 'tool_use', id: a, name: 'Artifact', kind: 'other', input: { action: 'publish', file_path: `${cwd}/preview/pricing.html`, title: 'Pricing block' }, summary: 'Artifact: preview/pricing.html', at: at() })
+    ev.push({ type: 'tool_result', tool_use_id: a, text: 'Published "Pricing block": https://claude.ai/code/artifact/3f2b7c1e-8a4d-4e6b-9c0f-5d1a2b3c4d5e', is_error: false, at: at() })
+  }
+  ev.push({ type: 'assistant', text: answerMarkdown(s, d), at: at() })
   ev.push({ type: 'result', ok: true, cost_usd: +(s.cost_usd / Math.max(1, s.turns) * 1.3).toFixed(4), duration_ms: 41250, model,
     usage: { input: 1840, output: 1265, cache_read: 21430, cache_write: 4120 }, at: at() })
 

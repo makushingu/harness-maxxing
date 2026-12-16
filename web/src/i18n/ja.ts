@@ -213,6 +213,7 @@ export const ja: Record<keyof typeof en, string> = {
   "sessions.newSession": "新規セッション",
   "sessions.newIn": "このトピックで新規セッション",
   "sessions.open": "開く",
+  "sessions.artifact.claude": "claude.ai",
   "sessions.rename": "セッション名を変更",
   "sessions.renameHint": "クリックして名前を変更",
   "sessions.closeColumn": "列を閉じる",
