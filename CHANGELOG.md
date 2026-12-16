@@ -12,6 +12,9 @@ New:
 Fixed:
 - **Changes view: a file with a tab in its name shows its real line counts** instead of +0 -0.
 
+Fixed:
+- **A Team summary is no longer paid for on almost nothing.** "Joined" or "left" lines and deleted messages no longer count toward the two messages a summary needs, and the summary's message count leaves them out.
+
 ## 2.1.2 - 2026-12-16
 
 New:

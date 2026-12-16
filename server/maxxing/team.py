@@ -649,7 +649,8 @@ def summarize(cid: str, ids: list[str] | None = None, since: float | None = None
             raise TeamError(409, "busy", "A summary of this chat is already being written")
         doc = _load()
         chat = _writable(doc, cid)           # a group left: refused before Claude is paid (the summary could not be posted)
-        msgs = [m for m in chat["messages"] if m.get("kind") != "summary"]
+        # only what Claude reads counts (a summary, a "joined" line or a deleted message has no line for it)
+        msgs = [m for m in chat["messages"] if m.get("kind") not in ("summary", "info") and not m.get("deleted")]
         if ids:
             want = set(ids)
             part = [m for m in msgs if m["id"] in want]

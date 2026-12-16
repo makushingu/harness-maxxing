@@ -39,6 +39,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   - Upgrade note to write at release: add to `<workspace>/CLAUDE.md` the row `maxxing hub ...` (commands table) and
     the row `maxxing-accounts` (skills table) from the template; `55-accounts.md` row of the `help` topic index.
 - `codediff._numstat`: the `--numstat -z` head is split with `split("\t", 2)`, so a path holding a tab keeps its counts (it was cut at the first tab and the lookup by path missed).
+- `team.summarize`: info lines (`kind: info`) and deleted messages are filtered out before the two-message check and the `SUMMARY_MESSAGES` cut, so `409 nothing_new` is raised before `engines.quick` runs and `summary.count` only counts transcript lines.
 
 ## 2.1.2 - 2026-12-16
 
