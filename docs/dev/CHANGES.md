@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+## 2.2.0 - 2026-12-16
+
 - License: Fair Source 1.0 -> **AGPL-3.0-only** (`LICENSE` = verbatim FSF text, sha256 0d96a4ff...abcb0, so GitHub detects it). New `NOTICE.md` (copyright FEU and RomainPlus, SPDX, AGPL section 7 additional terms b/c/e: attribution, modified versions marked, no rights to the names/logos "Harness Maxxing" and "Makushingu") and `TRADEMARKS.md`. CLA unchanged except the outbound license name (relicensing clause kept). README, CONTRIBUTING, issue template, docs 02/23, help topic template, `about.desc` (8 languages), Settings search keywords. Enterprise key code (`license.py`, `cmd_license.py`, `LicenseKey.tsx`, `license.*` strings) left as is: removal by Romain.
 - Installer: Claude Code optional with another engine. `claude_install_failed` returns 0 with `STEP_STATUS=warn` when
   `ENGINE != claude-code` (`run_step` passes `STEP_STATUS` to `step_end`, new state `warn` = yellow `!`, log shown in

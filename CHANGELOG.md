@@ -5,6 +5,8 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+## 2.2.0 - 2026-12-16
+
 Changed:
 - **No more license key.** Settings -> About, the welcome steps and the installer no longer ask for or show an Enterprise key; the `maxxing license` command is gone. Nothing changes for you: Harness Maxxing installs and updates from GitHub as before.
 
