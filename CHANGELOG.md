@@ -8,6 +8,9 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 New:
 - **Claude artifacts and web pages in the thread.** A page Claude publishes as a Claude artifact (Claude Code's `Artifact` tool, on claude.ai) now runs under its card, with a **claude.ai** button to the published page; an `.html` page of the server named in an answer shows the same way. The page stays sealed from your session, and text selected in it gets the **Quote** pill of the answers. Artifacts need Claude signed in to claude.ai on the server and `claude_quiet_start` off: Sessions -> Claude artifacts in the docs.
 
+Fixed:
+- **A Team summary is no longer paid for on almost nothing.** "Joined" or "left" lines and deleted messages no longer count toward the two messages a summary needs, and the summary's message count leaves them out.
+
 ## 2.1.2 - 2026-12-16
 
 New:
