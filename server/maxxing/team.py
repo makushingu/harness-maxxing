@@ -654,9 +654,9 @@ def summarize(cid: str, ids: list[str] | None = None, since: float | None = None
             want = set(ids)
             part = [m for m in msgs if m["id"] in want]
         else:
-            if since is None:
-                since = next((m["at"] for m in reversed(chat["messages"]) if m.get("kind") == "summary"), 0)
-            part = [m for m in msgs if m["at"] > since]
+            if since is None:                # on this server's clock: a contact's clock may be slow (`at` is theirs)
+                since = next((m.get("recv", m["at"]) for m in reversed(chat["messages"]) if m.get("kind") == "summary"), 0)
+            part = [m for m in msgs if m.get("recv", m["at"]) > since]
         part = part[-SUMMARY_MESSAGES:]
         if len(part) < 2:
             raise TeamError(409, "nothing_new", "Choose at least two messages to summarize")

@@ -808,3 +808,17 @@ def test_the_restart_cleanup_never_follows_a_linked_month_folder(mx, tmp_path):
     (root / "2026-11").symlink_to(outside, target_is_directory=True)
     team.fail_stale_downloads()
     assert (outside / "victim.txt").exists() and (outside / "keep.12345678.part").exists()
+
+
+def test_the_default_summary_follows_arrival_not_the_senders_clock(client, sent, monkeypatch):
+    seen: list[str] = []
+    _fake_claude(monkeypatch, seen)
+    cid = team.create_chat("dm", [teampeer.pid(LEA)])["id"]
+    team.send(cid, "one")
+    team.send(cid, "two")
+    first = team.summarize(cid)
+    for i, t in enumerate(("three", "four")):          # Lea's clock is 5 minutes slow: her messages say they were
+        team.apply_remote(LEA, True, {"type": "message", "chat": cid,  # written before the summary, they came after
+                                      "message": {"id": f"m_0123abc{i}", "at": first["at"] - 300 + i, "text": t}})
+    m = team.summarize(cid)
+    assert m["summary"]["count"] == 2 and "three" in seen[-1] and "four" in seen[-1] and "one" not in seen[-1]
