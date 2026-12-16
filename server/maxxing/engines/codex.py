@@ -763,9 +763,11 @@ def _prices() -> dict[str, dict]:
     f = home() / "prices.json"
     try:
         hit = json.loads(f.read_text())
+        if not isinstance(hit, dict) or not isinstance(hit.get("models") or {}, dict):
+            raise ValueError("damaged prices cache")
         if time.time() - float(hit.get("at") or 0) < PRICES_MAX_AGE:
             return hit.get("models") or {}
-    except (OSError, ValueError):
+    except (OSError, ValueError, TypeError):       # missing, truncated, rewritten as a list...: fetched again
         hit = {}
     if time.time() - _prices_failed["at"] < PRICES_RETRY_S:    # the catalogue did not answer: never once per event
         return hit.get("models") or {}

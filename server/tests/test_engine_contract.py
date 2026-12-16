@@ -4,6 +4,8 @@ import os
 import time
 from pathlib import Path
 
+import pytest
+
 from maxxing.engines import claude_code, contract as C
 from maxxing.sessions import journal, normalize
 
@@ -431,6 +433,23 @@ def test_codex_prices_are_not_asked_again_at_each_event_when_the_catalogue_is_do
         assert codex.cost_of("gpt-6.2-sol", {"input": 10, "output": 10}) == 0.0
     assert len(calls) == 1
 
+
+
+@pytest.mark.parametrize("text", ["[]", "3", json.dumps({"at": 9e18, "models": []}), json.dumps({"at": [1]}),
+                                  json.dumps({"at": 9e18, "models": "x"})])
+def test_a_damaged_codex_prices_cache_never_breaks_the_cost(tmp_path, monkeypatch, text):
+    """prices.json truncated or rewritten (a list, a number, odd fields): no estimate, never a crash of the turn's
+    accounting."""
+    import urllib.request
+    from maxxing.engines import codex
+    monkeypatch.setattr(codex, "home", lambda: tmp_path)
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(OSError("no network")))
+    monkeypatch.setattr(codex, "_prices_failed", {"at": 0.0})
+    monkeypatch.setattr(codex, "_prices_mem", {"at": 0.0, "models": None})
+    (tmp_path / "prices.json").write_text(text)
+    assert codex.cost_of("gpt-6.2-sol", {"input": 10, "output": 10}) == 0.0
+    monkeypatch.setattr(codex, "_prices_mem", {"at": 0.0, "models": None})     # then within the retry delay
+    assert codex.cost_of("gpt-6.2-sol", {"input": 10, "output": 10}) == 0.0
 
 def test_non_finite_number_at_any_depth_drops_only_its_item():
     good = [json.dumps({"type": "mx_user", "text": "hi", "at": 1.0}),
