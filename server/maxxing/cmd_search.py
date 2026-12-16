@@ -20,6 +20,8 @@ def _configure(p) -> None:
     p.add_argument("--in", dest="within", default="", help="only under this workspace path (projects/<p>/topics/<t>)")
     p.add_argument("--session", default="", help="a session id: its matching messages, with more text around")
     p.add_argument("--limit", type=int, default=8)
+    p.add_argument("--semantic", action="store_true",
+                   help="also rank by meaning (hybrid mode: config `search_embed_model`); plain text search when it is off")
     p.add_argument("--json", action="store_true")
 
 
@@ -44,17 +46,20 @@ def _under(path: str, folder: str) -> bool:
     return path == folder or path.startswith(folder + "/")      # projects/a, not projects/ab
 
 
-def find(q: str, kinds: list[str] | None, limit: int, within: str = "", snippet: int = 16) -> tuple[list[dict], bool]:
+def find(q: str, kinds: list[str] | None, limit: int, within: str = "", snippet: int = 16,
+         semantic: bool = False) -> tuple[list[dict], bool]:
     """-> (results, loose): every word, else any word; never the session that asks."""
     from . import search
     me = os.environ.get("MAXXING_SESSION") or ""
     within = _rel(within)
-    for loose in (False, True):
-        res = search.search(q, kinds, limit * (6 if within else 1), loose=loose, not_session=me, snippet=snippet)["results"]
+    semantic = semantic and bool(search.embed_model())          # off: exactly the usual text search
+    run = search.hybrid if semantic else search.search
+    for loose in ((True,) if semantic else (False, True)):     # hybrid: any word, the meaning ranks the rest
+        res = run(q, kinds, limit * (6 if within else 1), loose=loose, not_session=me, snippet=snippet)["results"]
         if within:
             res = [r for r in res if _under(_rel(r.get("path") or ""), within)]
         if res:
-            return res[:limit], loose
+            return res[:limit], loose and not semantic
     return [], False
 
 
@@ -100,7 +105,7 @@ def _handler(a) -> int:
         else:
             print("\n\n".join(f"[{_day(h['at'])}] {h['text']}" for h in hits) or "nothing in this session")
         return 0
-    res, loose = find(q, [k.strip() for k in a.kind.split(",") if k.strip()] or None, limit, a.within)
+    res, loose = find(q, [k.strip() for k in a.kind.split(",") if k.strip()] or None, limit, a.within, semantic=a.semantic)
     if a.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0

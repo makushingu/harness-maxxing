@@ -24,6 +24,7 @@ async def _loop() -> None:
     while True:
         try:
             await asyncio.to_thread(engine.refresh, True, None)    # memory files each pass, a full walk every FILES_EVERY_S
+            await asyncio.to_thread(engine.embed_pending)          # hybrid mode only: vectors of the new rows
             n += 1
             if n % 120 == 0:                               # about once an hour: merge FTS segments
                 await asyncio.to_thread(engine.optimize)
@@ -50,7 +51,8 @@ async def shutdown() -> None:
 
 
 @router.get("")
-async def search(request: Request, q: str = "", kinds: str = "", limit: int = Query(30, ge=1, le=100)):
+async def search(request: Request, q: str = "", kinds: str = "", limit: int = Query(30, ge=1, le=100),
+                 mode: str = Query("text", pattern="^(text|hybrid)$")):
     wanted = [k for k in kinds.split(",") if k] or list(engine.KINDS)
     from .. import agents
     if not agents.feature_on():                  # Agents off: no group conversations in the results
@@ -60,7 +62,7 @@ async def search(request: Request, q: str = "", kinds: str = "", limit: int = Qu
     # The palette aborts a query when the next keystroke comes: its worker thread (shared with the whole API)
     # stops too, instead of ranking for nobody.
     gone = threading.Event()
-    job = asyncio.ensure_future(asyncio.to_thread(engine.search, q, wanted, limit, gone.is_set))
+    job = asyncio.ensure_future(asyncio.to_thread(engine.hybrid if mode == "hybrid" else engine.search, q, wanted, limit, gone.is_set))
     while not job.done():
         await asyncio.wait({job}, timeout=0.1)
         if not job.done() and not gone.is_set() and await request.is_disconnected():
