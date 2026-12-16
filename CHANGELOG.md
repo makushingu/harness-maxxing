@@ -14,6 +14,7 @@ New:
 - **Accounts: several people on one server.** A new page (Settings -> Features -> Accounts) gives each person a Harness of their own on your server, in a separate container with the processor, memory and disk you choose. You decide what every account may use, give them keys or a Claude connection, show your own product name and logo, and update them all from your Harness. A shared folder, off by default, can be read and written by your Harness and every account. [Show me](#show:accounts)
 
 Fixed:
+- **Harness Link 0.3.0 on Android.** The phone app of Harness Link 0.3.0 was still the 0.2.0 app; it is now the real 0.3.0, signed with the same key (installed phones update over it).
 - **Changes view: a file with a tab in its name shows its real line counts** instead of +0 -0.
 - **The installer no longer stops when Anthropic refuses the server and you chose another engine.** With Codex, OpenCode or another engine, a Claude Code download refused (a country Anthropic does not serve, a blocked address range) only warns and the installation goes on; the dependency updates no longer retry it either. A refused download is now named as such (403) instead of "not reachable", with a hint when IPv4 works.
 
