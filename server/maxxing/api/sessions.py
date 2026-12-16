@@ -64,6 +64,7 @@ class CreateIn(_Text):
     message: str | None = None
     title: str | None = None
     model: str | None = None
+    engine: str | None = Field(None, max_length=40)   # the session's own engine ("" / None: Harness's, Settings -> Engine)
     effort: str | None = None         # low | medium | high | xhigh | max ("" = Claude Code's default)
     attachments: list[str] = Field(default_factory=list)
     plan_mode: bool = False
@@ -76,6 +77,7 @@ class CreateIn(_Text):
 class PatchIn(_Text):
     title: str | None = None
     model: str | None = None
+    engine: str | None = Field(None, max_length=40)   # "" = back to the engine of the whole of Harness
     effort: str | None = None
     archived: bool | None = None
     notify: bool | None = None
@@ -125,6 +127,19 @@ async def _call(fn: Callable[..., Any], *args: Any, **kw: Any) -> Any:
         raise HTTPException(e.status, detail={"error": e.code, "message": e.message}) from None
 
 
+async def _engine_ready(engine: str | None) -> None:
+    """A session's own engine is only taken when it can answer now (installed, signed in or its key chosen): 409
+    with what is missing, as "Switch all of Harness to ..." (api/engines.check_switch). None / "": nothing to check."""
+    if not engine:
+        return
+    from . import engines as engines_api
+    try:
+        await asyncio.to_thread(engines_api.check_switch, engine)
+    except ValueError as e:
+        code, msg = e.args
+        raise HTTPException(409 if code == "not_ready" else 400, detail={"error": code, "message": msg}) from None
+
+
 def _found(s: dict | None) -> dict:
     if s is None:
         raise HTTPException(404, detail={"error": "not_found", "message": "Session not found"})
@@ -163,8 +178,9 @@ async def create_session(body: CreateIn):
               "copy_env": body.worktree.copy_env}
         if body.worktree.remember:
             await asyncio.to_thread(_remember_copy, body.worktree)
+    await _engine_ready(body.engine)
     return await _call(service.create_session, body.path, message=body.message, title=body.title,
-                       model=body.model, effort=body.effort, attachments=body.attachments, source="web",
+                       model=body.model, engine=body.engine, effort=body.effort, attachments=body.attachments, source="web",
                        plan_mode=body.plan_mode, voice_path=body.voice, client_id=body.client_id, worktree=wt,
                        push=body.push)
 
@@ -213,8 +229,9 @@ async def get_session(sid: str):
 
 @router.patch("/sessions/{sid}")
 async def patch_session(sid: str, body: PatchIn):
+    await _engine_ready(body.engine)
     return await _call(service.update_session, sid, title=body.title, model=body.model, effort=body.effort,
-                       archived=body.archived, notify=body.notify, plan_mode=body.plan_mode,
+                       engine=body.engine, archived=body.archived, notify=body.notify, plan_mode=body.plan_mode,
                        favorite=body.favorite, path=body.path, push=body.push)
 
 

@@ -7,7 +7,8 @@ An engine is the coding agent that does the work: it reads your files, runs comm
 the whole of Harness**: every session (archived ones too), agent, Jarvis, scheduled job and Telegram message, plus the
 small calls Harness makes for you (session titles, summaries, commit messages). Nothing changes until you switch: a new
 installation runs on Claude Code (or the engine chosen at installation), and looking at the other engines in Settings
-never moves anything.
+never moves anything. **A session can run on another engine than the rest**: you choose it in the session, where you
+choose its model (see [Another engine for one session](#another-engine-for-one-session)).
 
 ## The principle
 
@@ -225,6 +226,27 @@ another engine behind your back. In the chat, these stay in their place, greyed,
 (in their description, or their tooltip on a computer and a line under them on a phone): plan mode (the session's options, a new session, `/plan`), **Question** and **Add to task** on the
 messages waiting during a turn, and a favourite model whose provider has no key (**no key**). Change the setting
 (permission mode, plan mode, the agent's settings) or switch to an engine that can.
+
+## Another engine for one session
+
+The engine of Settings -> Engine is the default of everything. A session can use another one, chosen like its model:
+
+- open the **model menu** of the session (in the message box) or of a new session. When more than one engine is ready
+  (installed, and signed in or with its key selected), the menu lists them above the models; the one marked
+  **default** is the engine of the whole of Harness;
+- pick an engine: the menu then lists **its** models, and the session's **next message** runs on it. The model goes
+  back to that engine's default when the one you had is not one of its models;
+- the new engine **catches up** as after a switch of the whole of Harness: it is given what was said since it last
+  took part, and the session shows a line saying so. Past 50k tokens of context the menu asks first, because that first
+  message costs more (the new engine reads the conversation as plain text, without cache). Coming back to the previous
+  engine goes on with its own thread;
+- pick the engine marked **default** to follow Settings -> Engine again;
+- from a terminal: `maxxing sessions new acme/blog "..." --engine codex`.
+
+What the session's engine cannot do is greyed or refused with the reason, as above: plan mode, **Question**, **Add
+to task**, and the rules of its topic outside the Sandbox mode (see Rules and the Sandbox). An engine that is not ready
+is not listed: finish it in Settings -> Engine. Agents, scheduled jobs, Jarvis, Telegram and the small calls (titles,
+summaries) stay on the engine of the whole of Harness. A model picked from Telegram is taken from that engine's list.
 
 ## An engine of your own
 

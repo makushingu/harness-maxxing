@@ -223,6 +223,13 @@ def active(cfg: dict) -> str:
     return e if usable(e) else DEFAULT
 
 
+def of_session(meta: dict, cfg: dict) -> str:
+    """The engine the next turns of a session run on: its own choice (meta `engine_choice`, the chat's picker) while
+    this version can run it, else the engine of the whole of Harness (Settings -> Engine)."""
+    e = str((meta or {}).get("engine_choice") or "")
+    return e if e and usable(e) else active(cfg)
+
+
 def state(engine: str, *parts: str) -> Path:
     from maxxing import config
     return config.state_dir("engines", engine, *parts)

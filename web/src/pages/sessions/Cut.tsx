@@ -17,6 +17,8 @@ export type CutActions = {
   model?: React.ReactNode
   /** Why the session stopped, as the server keeps it (sign-in lost, out of memory…). */
   error?: string | null
+  /** The name of the session's engine (its own, else Harness's). */
+  engine?: string
 }
 export const CutContext = React.createContext<CutActions>({})
 
@@ -29,8 +31,9 @@ const bare = (detail = '') => detail.replace(/^Turn failed: /, '')
 
 export function CutCard({ cut, last, children }: { cut: Cut; /** The thread ends on this turn. */ last: boolean; /** The result line of the turn, if it has one. */ children?: React.ReactNode }) {
   const t = useT()
-  const engine = useActiveEngine().caps?.label || 'Claude Code'   // the card names the engine that stopped
-  const { resume, model, error } = React.useContext(CutContext)
+  const active = useActiveEngine().caps?.label
+  const { resume, model, error, engine: own } = React.useContext(CutContext)
+  const engine = own || active || 'Claude Code'      // the card names the engine that stopped
   const [open, setOpen] = React.useState(false)
   const kind = kindOf(cut)
   const Icon = ICON[kind]

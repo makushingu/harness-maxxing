@@ -490,7 +490,7 @@ class Runner:
                     "auto": True, "idle": True, "at": time.time()}
         m["queue"], m["state"], m["pid"] = q, "running", os.getpid()
         # the server may send SIGUSR1 (steer) / SIGUSR2 (inject) - when the session's engine can take them
-        m["runner_caps"] = engines.runner_caps(engines.active(cfg))
+        m["runner_caps"] = engines.runner_caps(engines.of_session(m, cfg))
         # Before releasing the lock: a steer can only target this turn once its id is known.
         self.turn_id = m["turn_id"] = uuid.uuid4().hex[:12]
         # Still under the lock: a Stop / steer for THIS turn can only be sent once the item is popped, so it is
@@ -571,9 +571,9 @@ class Runner:
         agent = agents.run_settings(meta.get("path") or "", env.get("MAXXING_AGENT_OUTSIDE") == "1",
                                     session=self.sid, group=str(env.get("MAXXING_AGENT_GROUP") or ""),
                                     manager=agents.manager_turn(meta))
-        eng = engines.active(cfg)                       # one engine for the whole of Harness (Settings -> Engine)
+        eng = engines.of_session(meta, cfg)             # the session's own engine, else Harness's (Settings -> Engine)
         # the session's, else the agent's choice when it is one of this engine's models, else the engine's default
-        # (a session chosen on another engine keeps its choice for when Harness comes back to that engine)
+        # (a session chosen on another engine keeps its choice for when it comes back to that engine)
         own = (meta.get("model") or "").strip()
         model = own if own and engines.model_fits(eng, own) else \
             engines.resolve_model(eng, (agent.get("model") or "").strip(), cfg)

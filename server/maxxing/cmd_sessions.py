@@ -14,7 +14,7 @@
   maxxing sessions list --topic P/T [--days N] [--json]
                                               a topic's recent sessions for Jarvis: about (title, last answer), who
                                               started it, reusable / why_not (running, owner_active, context_full)
-  maxxing sessions new TOPIC [TEXT...] [--title T] [--model M] [--effort E] [--file P] [--report-to S] [--fresh REASON] [--json]
+  maxxing sessions new TOPIC [TEXT...] [--title T] [--engine E] [--model M] [--effort E] [--file P] [--report-to S] [--fresh REASON] [--json]
                                               start a session in a topic (TOPIC = <project>/<topic> or its path) with
                                               a first message; from a turn, the message says which session sent it
   --report-to me|<session>                    its answers come back to that session when its turns end (the
@@ -44,6 +44,8 @@ def _configure(p) -> None:
     n.add_argument("topic", help="<project>/<topic>, or its path projects/<project>/topics/<topic>")
     n.add_argument("text", nargs="*", help="the first message (none: an empty session)")
     n.add_argument("--title", default="", help="its title (default: made from the first message)")
+    n.add_argument("--engine", default="", help="its own engine, e.g. codex (default: the engine of the whole of "
+                                                "Harness, Settings -> Engine); see `maxxing engines list`")
     n.add_argument("--model", default="", help="its model (default: the server's)")
     n.add_argument("--effort", default="", help="low, medium, high, xhigh, max (default: Claude Code's)")
     n.add_argument("--file", action="append", default=[], help="attach a file (absolute path), repeatable")
@@ -161,6 +163,13 @@ def _new(a) -> int:
     except (OSError, ValueError, RuntimeError) as e:    # a NUL byte, an unknown ~user
         print(f"--file: {e}", file=sys.stderr)
         return 2
+    if a.engine:                                       # refused before anything is created, with what is missing
+        from .api import engines as engines_api
+        try:
+            engines_api.check_switch(a.engine)
+        except ValueError as e:
+            print(f"--engine: {e.args[1]}", file=sys.stderr)
+            return 2
     reuse = _reusable_first(meta, path, a.fresh, f"{a.title} {text}")
     if reuse:
         print(reuse, file=sys.stderr)
@@ -175,7 +184,7 @@ def _new(a) -> int:
         from . import jarvis
         root = bool(meta) and meta.get("path") == jarvis.PATH and jarvis.feature_on() and jarvis.settings()["root"]
         s = service.create_session(path, title=a.title or (titles.provisional(text) if text else None),
-                                   model=a.model or None, effort=a.effort or None,
+                                   model=a.model or None, effort=a.effort or None, engine=a.engine or None,
                                    source="session" if meta else "cli", auto_title=not a.title and bool(text),
                                    permission_mode="bypass" if root else "",
                                    push=not meta or meta.get("push") is not False)   # a muted session's start stays muted

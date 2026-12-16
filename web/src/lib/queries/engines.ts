@@ -3,7 +3,8 @@ import { api } from '../api'
 import type { ChatModels, EngineAccounts, EngineLogin, EngineCatalog, EngineImpact, EnginesState, ProvidersState } from '../types'
 import { useMut } from './util'
 
-// Engines (api/engines.py): ONE active engine for the whole of Harness. The bus topic `engines` refreshes every key
+// Engines (api/engines.py): ONE active engine for the whole of Harness; a session may run on another one it chose
+// (Session.engine_choice, the model picker). The bus topic `engines` refreshes every key
 // below (BUS_KEYS), the providers' too.
 const engineKeys = {
   all: ['engines'] as const,
@@ -23,6 +24,16 @@ export function useActiveEngine() {
   const { data } = useEngines()
   const id = data?.active || data?.default || ''
   return { id, caps: data?.engines.find((e) => e.id === id) || null }
+}
+
+/** The engine a session's next turns run on: its own choice (Session.engine_choice, a new session's pick) while the
+ *  server knows it, else the active one. `own`: it is the session's choice, not Harness's engine. */
+export function useSessionEngine(choice?: string | null) {
+  const { data } = useEngines()
+  const active = data?.active || data?.default || ''
+  const picked = (choice && data?.engines.find((e) => e.id === choice && e.status !== 'planned')) || null
+  const id = picked ? picked.id : active
+  return { id, caps: picked || data?.engines.find((e) => e.id === id) || null, own: !!picked && picked.id !== active, active }
 }
 
 export type EngineSettingsPatch = { model?: string; small_model?: string; favorites?: string[] }

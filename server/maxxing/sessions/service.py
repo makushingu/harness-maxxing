@@ -49,6 +49,15 @@ def _thread_engine(m: dict) -> str:
     return engines.thread_engine(m)
 
 
+def _check_engine(engine: str | None) -> str:
+    """A session's own engine ("" = the engine of the whole of Harness): one this version can run. Whether it is
+    installed and connected is the caller's check (api/engines.check_switch) and, at each turn, the runner's."""
+    engine = (engine or "").strip()
+    if engine and not engines.usable(engine):
+        raise SessionError(400, "bad_engine", "Unknown engine")
+    return engine
+
+
 def _check_model(model: str | None) -> str:
     model = (model or "").strip()
     if model and not _MODEL_ID.fullmatch(model):
@@ -214,7 +223,7 @@ def public(meta: dict, exits_waiting: dict[str, dict] | None = None) -> dict:
             "browser_asks": _browser_waiting(m["id"]),
             "browser_exit": _exit_waiting(m["id"]) if exits_waiting is None else exits_waiting.get(m["id"]),
             "device_asks": _devices_waiting(m["id"]), "compact_tokens": _own_compact(m),
-            "engine": _thread_engine(m)}
+            "engine": _thread_engine(m), "engine_choice": _text(m.get("engine_choice"))}
 
 
 def _own_compact(m: dict) -> int | None:
@@ -422,7 +431,8 @@ def create_session(path: str, message: str | None = None, title: str | None = No
                    client_id: str | None = None, silent_ok: bool = False, ref: str | None = None,
                    effort: str | None = None, worktree: dict | None = None, call: str | None = None,
                    sender: dict | None = None, shown: str | None = None, push: bool = True,
-                   budget_usd: float | None = None, mcp_loaded: list[str] | None = None) -> dict:
+                   budget_usd: float | None = None, mcp_loaded: list[str] | None = None,
+                   engine: str | None = None) -> dict:
     """Its turns run on the active engine of the moment (Settings -> Engine), like every session's.
     `mcp_loaded`: MCP servers loaded in every turn of it (an agent's pinned servers, agents.py; `maxxing mcp load`).
     `budget_usd`: a scheduled job's cap per run (runner.py); `push`: False = this session never rings the phones (Mobile notifications, api/push.py).
@@ -444,7 +454,8 @@ def create_session(path: str, message: str | None = None, title: str | None = No
     given = (title or "").strip()[:120]
     model = _check_model(model)
     effort = _check_effort(effort)
-    meta = store.new_meta(p, given or _default_title(p, message), model=model or "",
+    engine = _check_engine(engine)                      # its own engine ("" = the engine of the whole of Harness)
+    meta = store.new_meta(p, given or _default_title(p, message), model=model or "", engine=engine,
                           source=source, notify=notify, cron=cron, env=env, timeout_s=timeout_s, plan_mode=plan_mode,
                           permission_mode=permission_mode)
     if not push:
@@ -899,8 +910,13 @@ def _signal(pid: int, sig: int) -> None:
 def update_session(sid: str, title: str | None = None, model: str | None = None,
                    archived: bool | None = None, notify: bool | None = None,
                    plan_mode: bool | None = None, favorite: bool | None = None,
-                   path: str | None = None, effort: str | None = None, push: bool | None = None) -> dict:
+                   path: str | None = None, effort: str | None = None, push: bool | None = None,
+                   engine: str | None = None) -> dict:
+    """`engine`: the session's own engine for its next turns ("" = back to the engine of the whole of Harness). A model
+    the new engine does not run is dropped with it (its default answers), unless `model` names another one."""
     cur = _require(sid)
+    if engine is not None:
+        engine = _check_engine(engine)
     if model is not None:
         model = _check_model(model)
     if effort is not None:
@@ -914,6 +930,13 @@ def update_session(sid: str, title: str | None = None, model: str | None = None,
             m["title"] = title.strip()[:120]
         if model is not None:
             m["model"] = model
+        if engine is not None and engine != _text(m.get("engine_choice")):
+            if engine:
+                m["engine_choice"] = engine
+            else:
+                m.pop("engine_choice", None)
+            if model is None and not engines.model_fits(engines.of_session(m, config.load_config()), _text(m.get("model"))):
+                m["model"] = ""
         if effort is not None:
             m["effort"] = effort
         if archived is not None:
@@ -1043,7 +1066,8 @@ def handoff(sid: str) -> dict:
                          model=old["model"], source=old["source"], notify=old["notify"],
                          env=meta.get("env"), timeout_s=meta.get("timeout_s"),
                          # what limited this session limits its continuation (a pull request read in plan mode...)
-                         plan_mode=bool(meta.get("plan_mode")), permission_mode=meta.get("permission_mode") or "")
+                         plan_mode=bool(meta.get("plan_mode")), permission_mode=meta.get("permission_mode") or "",
+                         engine=_text(meta.get("engine_choice")))
     if meta.get("budget_usd"):
         new["budget_usd"] = meta["budget_usd"]
     if meta.get("favorite"):                 # the continuation stays in the user's favorites

@@ -2,7 +2,8 @@
 import { Check, ChevronDown, Cpu } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
-import { useActiveEngine, useChatModels, useClaudeStatus } from '@/lib/queries'
+import { useChatModels, useClaudeStatus, useEngines, useSessionEngine } from '@/lib/queries'
+import { EngineLogo } from '@/engines/EngineLogo'
 import { Badge, confirm, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, StatusDot, Tooltip } from '@/components/ui'
 import { EFFORTS, type Effort, type Session } from '@/lib/types'
 import { windowOf, fmtTokens, modelLabel } from './util'
@@ -63,7 +64,18 @@ export function ModelPicker({
   effort,
   onEffort,
   defaultModel,
+  engine,
+  onEngine,
+  lastEngine,
 }: {
+  /** The engine that answered the last turn (Session.engine): when the next turns run on another one, the button
+   *  shows what comes next, not the model of an engine that is no longer the session's. */
+  lastEngine?: string
+  /** The session's own engine ("" = the engine of the whole of Harness): its models are the ones listed. */
+  engine?: string
+  /** Shown with it: the engines that are ready, to run the next turns on another one (the model goes back to that
+   *  engine's default). Absent: the list of engines is not offered. */
+  onEngine?: (engine: string) => void
   /** Model chosen for the next turns ("" = default). */
   chosen: string
   /** Model that answered the last turn (null before the first answer). */
@@ -80,16 +92,37 @@ export function ModelPicker({
   defaultModel?: string
 }) {
   const t = useT()
-  // the active engine's list (one engine for all Harness): its own models, then the favourites of Settings -> Engine
-  const { data } = useChatModels()
-  const { caps } = useActiveEngine()
+  // the list of the session's engine (its own choice, else Harness's): its own models, then the favourites of
+  // Settings -> Engine
+  const eng = useSessionEngine(engine)
+  const { data } = useChatModels(eng.id)
+  const { caps } = eng
+  const { data: all_engines } = useEngines()
+  // the engines that can answer now; a choice is only offered when there is one to make
+  const ready = (all_engines?.engines || []).filter((e) => e.ready || e.id === eng.id)
+  const engines = onEngine && ready.length > 1 ? ready : []
+  const pickEngine = async (id: string) => {
+    if (id === eng.id) return
+    const ctx = contextTokens ?? 0
+    if (real && ctx >= SWITCH_WARN_TOKENS) {
+      const ok = await confirm({
+        title: t('engpick.switch'),
+        // the same cost as a change of model: the new engine reads the conversation once without cache
+        description: t('sessions.switchModel.desc', { tokens: `${Math.round(ctx / 1000)}k` }),
+        confirmText: t('sessions.switchModel.confirm'),
+      })
+      if (!ok) return
+    }
+    onEngine?.(id === eng.active ? '' : id)
+  }
   const all = data?.models || []
   const models = all.map((m) => ({ ...m, label: m.label || shortModel(m.id) }))
   const def = defaultModel || data?.default || ''
   const next = chosen || def
-  const shown = real || next
-  const differs = !!real && !!next && !matchesModel(real, next)
-  const label = shown ? modelLabel(shown, models) : t('sessions.model.default')
+  const moved = !!real && !!lastEngine && !!eng.id && lastEngine !== eng.id   // the next turn changes engine
+  const shown = moved ? next : real || next
+  const differs = !moved && !!real && !!next && !matchesModel(real, next)
+  const label = shown ? modelLabel(shown, models) : moved || eng.own ? caps?.label || eng.id : t('sessions.model.default')   // no model named: the engine's name says more than "Default"
   const canEffort = !!onEffort && !!caps?.effort.length
   const tip = differs
     ? t('sessions.model.differs', { real: modelLabel(real, models), next: modelLabel(next, models) })
@@ -138,7 +171,7 @@ export function ModelPicker({
               compact && 'h-7 px-1.5',
             )}
           >
-            <Cpu className="size-3.5 shrink-0" />
+            {eng.own ? <EngineLogo id={eng.id} label={caps?.label} className="size-3.5" /> : <Cpu className="size-3.5 shrink-0" />}
             {/* narrow composer (the gauge's ring look): the icon only, the tooltip and the menu name the model */}
             <span className="truncate @max-md:hidden">{label}</span>
             {canEffort && effort && <span className="shrink-0 text-[10px] text-muted-foreground/80 @max-md:hidden">· {t(`effort.${effort}`)}</span>}
@@ -156,7 +189,23 @@ export function ModelPicker({
           {data?.label && <span className="block font-medium text-foreground" data-testid="model-engine">{data.label}</span>}
           {real ? t('sessions.model.answered', { model: modelLabel(real, models) }) : t('sessions.model.nextTurn')}
         </DropdownMenuLabel>
-        <DropdownMenuSeparator />
+        {engines.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <div role="group" aria-label={t('engpick.label')} data-testid="engine-choice">
+              {engines.map((e) => (
+                <DropdownMenuItem key={e.id} onSelect={() => void pickEngine(e.id)} data-testid={`engine-${e.id}`}>
+                  <span className="flex size-4 items-center justify-center">{e.id === eng.id && <Check className="!text-foreground" />}</span>
+                  <EngineLogo id={e.id} label={e.label} className="size-4" />
+                  <span className="min-w-0 flex-1 truncate">{e.label}</span>
+                  {e.id === eng.active && <span className="shrink-0 text-[10px] text-muted-foreground">{t('engpick.default')}</span>}
+                </DropdownMenuItem>
+              ))}
+            </div>
+            <DropdownMenuLabel className="pt-2 text-xs font-normal text-muted-foreground">{t('sessions.model.label')}</DropdownMenuLabel>
+          </>
+        )}
+        {engines.length === 0 && <DropdownMenuSeparator />}
         <DropdownMenuItem onSelect={() => void pick('')}>
           <span className="flex size-4 items-center justify-center">{!chosen && <Check className="!text-foreground" />}</span>
           <span className="flex-1">{t('sessions.model.default')}</span>

@@ -34,7 +34,10 @@ export function useSessions(path?: string | null, archived = false, enabled = tr
 export function useSession(id: string | null | undefined) {
   return useQuery({ ...sessionQuery(id || ''), enabled: !!id })
 }
-
+/** The engine that answered a session last (Session.engine), without drawing again when its other fields move. */
+export function useAnsweredBy(id: string | null | undefined): string {
+  return useQuery({ ...sessionQuery(id || ''), enabled: !!id, select: (s: Session) => s.engine || '' }).data || ''
+}
 
 /** Fields that move on every metadata write of a running turn (tokens, cost, preview text, timestamps). */
 const TICKING = new Set<string>(['updated', 'cost_usd', 'context_tokens', 'context_window', 'real_model', 'last_text'])
@@ -103,6 +106,7 @@ export function usePatchSession() {
     optimistic: ({ id, ...b }) => {
       const change: Partial<Session> = {}
       for (const k of INSTANT_FIELDS) if (b[k] !== undefined) Object.assign(change, { [k]: b[k] })
+      if (b.engine !== undefined) change.engine_choice = b.engine   // the picker lists that engine's models at once
       if (!Object.keys(change).length) return []
       return [
         { key: qk.sessions.one(id), update: (s: Session) => ({ ...s, ...change }) },

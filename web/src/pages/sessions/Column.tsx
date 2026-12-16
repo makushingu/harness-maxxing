@@ -49,7 +49,7 @@ import {
   useWorkspace,
   uploadAttachment,
   sessionsQuery,
-  useActiveEngine,
+  useSessionEngine,
 } from '@/lib/queries'
 import { api, errorMessage, isApiError, seg } from '@/lib/api'
 import type { Effort, SentMention, Session, SessionEvent } from '@/lib/types'
@@ -655,7 +655,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
 
   const tgLinked = !!tg?.configured && !!tg?.chat
   // a session on another engine (Settings -> Engine) does not need Claude's sign-in
-  const eng = useActiveEngine()                     // one engine for all Harness: what the chat offers comes from it
+  const eng = useSessionEngine(session?.engine_choice)   // the session's engine (its own, else Harness's): what the chat offers comes from it
   const planOk = !eng.caps || eng.caps.plan_mode      // no plan mode: greyed (an old one can still be switched off)
   // what the active engine cannot do is greyed with this reason, never hidden
   const notWith = t('engoff.notWith', { engine: eng.caps?.label || eng.id })
@@ -682,6 +682,8 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
   const actions = {
     rename: (title: string) => patch.mutate({ id: sid, title }),
     model: (model: string) => patch.mutate({ id: sid, model }),
+    // its own engine for the next turns ("" = Harness's); the server drops a model that engine does not run
+    engine: (engine: string) => patch.mutate({ id: sid, engine }),
     effort: (effort: Effort | '') => patch.mutate({ id: sid, effort }),
     notify: () => session && patch.mutate({ id: sid, notify: !session.notify }),
     archive: () =>
@@ -719,24 +721,27 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
 
   // The card of a failed turn the thread ends on (Cut.tsx): Resume is a message like any other, and the model of
   // the next turn is the composer's picker.
-  const cutDo = React.useRef({ send: onSend, model: actions.model })
-  cutDo.current = { send: onSend, model: actions.model }
+  const cutDo = React.useRef({ send: onSend, model: actions.model, engine: actions.engine })
+  cutDo.current = { send: onSend, model: actions.model, engine: actions.engine }
   const endsOnCut = useLogSelect(sid, (st) => !!endingCut(st.items))
   const cutModel = session?.model
   const cutReal = session?.real_model
   const cutTokens = session?.context_tokens
   const cutError = session?.state === 'error' ? session.error : null
   const cutOff = !session || !!authReason
+  const cutEngine = session?.engine_choice || ''
+  const cutLabel = eng.caps?.label                  // the card names the session's engine, not Harness's
   const cut = React.useMemo<CutActions>(
     () =>
       cutOff
-        ? { error: cutError }
+        ? { error: cutError, engine: cutLabel }
         : {
+            engine: cutLabel,
             resume: (text) => void cutDo.current.send(text, []),
-            model: <ModelPicker chosen={cutModel || ''} real={cutReal} contextTokens={cutTokens} onChange={(m) => cutDo.current.model(m)} />,
+            model: <ModelPicker chosen={cutModel || ''} real={cutReal} contextTokens={cutTokens} onChange={(m) => cutDo.current.model(m)} engine={cutEngine} onEngine={(e) => cutDo.current.engine(e)} />,
             error: cutError,
           },
-    [cutOff, cutModel, cutReal, cutTokens, cutError],
+    [cutOff, cutModel, cutReal, cutTokens, cutError, cutEngine, cutLabel],
   )
 
   // The composer's "/" menu: the commands of this session, then the skills of its topic.
@@ -1002,7 +1007,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
             toolbar={
               session ? (
                 <>
-                  <ModelPicker chosen={session.model} real={session.real_model} contextTokens={session.context_tokens} onChange={actions.model} effort={session.effort || ''} onEffort={actions.effort} />
+                  <ModelPicker chosen={session.model} real={session.real_model} contextTokens={session.context_tokens} onChange={actions.model} effort={session.effort || ''} onEffort={actions.effort} engine={session.engine_choice || ''} onEngine={actions.engine} lastEngine={session.engine} />
                   <CompactGauge tokens={session.context_tokens} window={session.context_window} model={session.model} realModel={session.real_model} setting={session.compact_tokens} />
                   {session.plan_mode && <PlanChip session={session} />}
                   <VoiceCall sid={sid} running={running} queueCount={session.queue || 0} onSend={(text, atts, call) => onSend(text, atts, undefined, undefined, call)} onStop={onStop} />
@@ -1056,7 +1061,7 @@ function ColumnHeader({
 }) {
   const t = useT()
   const billed = useCostIsBilled()
-  const engineId = useActiveEngine().id
+  const engineId = useSessionEngine(session?.engine_choice).id
   const showCost = !useResultLine().hidden.includes('cost')
   const maxxing = useMaxxingEnabled()
   const cost = session && session.cost_usd > 0 && showCost && (
@@ -1343,7 +1348,8 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
   const [effort, setEffort] = React.useState<Effort | ''>('')
   const [planMode, setPlanMode] = React.useState(false)
   const copy = useNewCopy(col.path, hasTask(`new:${col.path}`))
-  const eng = useActiveEngine()
+  const [engine, setEngine] = React.useState('')   // the new session's own engine ("" = Harness's)
+  const eng = useSessionEngine(engine)
   const planOk = !eng.caps || eng.caps.plan_mode
   const newCommands = useSlashCommands(col.path, { model, onModel: setModel, effort, onEffort: setEffort, plan: planMode, onPlan: planOk ? () => setPlanMode((p) => !p) : undefined, planOff: planOk ? undefined : t('engoff.notWith', { engine: eng.caps?.label || eng.id }), copy: copy.want, onCopy: copy.available ? () => copy.toggle(!copy.want) : undefined })
   const composer = React.useRef<ComposerHandle>(null)
@@ -1378,7 +1384,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
     }
     if (copy.failed) toast.info(t('copy.detectFailed'))
     try {
-      const s = await create.mutateAsync({ path: col.path, title: title.trim() || undefined, model: model || undefined, effort: (eng.caps?.effort.length !== 0 && effort) || undefined, plan_mode: (planOk && planMode) || undefined, worktree: copy.value, ...body })
+      const s = await create.mutateAsync({ path: col.path, title: title.trim() || undefined, model: model || undefined, engine: (eng.own && engine) || undefined, effort: (eng.caps?.effort.length !== 0 && effort) || undefined, plan_mode: (planOk && planMode) || undefined, worktree: copy.value, ...body })
       made.current = s.id
       const task = takeTask(`new:${col.path}`, body.message || '')
       if (task) void api.post(`/api/tasks/${seg(task)}/session`, { session: s.id }).catch(() => undefined)   // the task follows this session
@@ -1512,7 +1518,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
           placeholder={planMode ? t('plan.placeholder') : t('sessions.new.placeholder')}
           toolbar={
             <>
-              <ModelPicker chosen={model} onChange={setModel} effort={effort} onEffort={setEffort} />
+              <ModelPicker chosen={model} onChange={setModel} effort={effort} onEffort={setEffort} engine={engine} onEngine={(e) => { setEngine(e); setModel('') }} />
               {/* plan mode (`/plan`) shows once on, as in a session: a click turns it off */}
               {planOk && planMode && (
                 <Tooltip content={t('plan.chipTip')}>

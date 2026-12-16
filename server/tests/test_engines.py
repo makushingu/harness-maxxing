@@ -78,12 +78,57 @@ def _turns(client, sid: str, n: int) -> dict:
                     and x["state"] in ("idle", "error") and x)
 
 
-def test_claude_code_by_default_and_no_engine_per_session(client, topic, oc, mx):
+def test_a_session_runs_on_its_own_engine_and_the_others_stay_on_harness_s(client, topic, oc, mx):
+    _key()
     assert engines.active(config.load_config()) == "claude-code"
     s = client.post("/api/sessions", json={"path": topic, "message": "hello", "engine": "opencode"}).json()
-    assert s["engine"] == "claude-code"                        # the field is gone: one engine for all
+    assert s["engine_choice"] == "opencode"
     wait_idle(client, s["id"])
-    assert _calls(oc) == [] and _claude(mx)
+    assert _calls(oc) and _claude(mx) == []                    # its turn ran on OpenCode
+    assert client.get(f"/api/sessions/{s['id']}").json()["engine"] == "opencode"
+    other = client.post("/api/sessions", json={"path": topic, "message": "hello"}).json()
+    assert other["engine_choice"] == ""
+    wait_idle(client, other["id"])
+    assert len(_calls(oc)) == 1 and _claude(mx)                # Harness's engine did not change
+    assert engines.active(config.load_config()) == "claude-code"
+
+
+def test_a_session_changes_engine_like_it_changes_model_and_comes_back(client, topic, oc, mx):
+    _key()
+    s = client.post("/api/sessions", json={"path": topic, "message": "the code word is MANGO",
+                                           "model": "sonnet"}).json()
+    wait_idle(client, s["id"])
+    claude_first = _claude(mx)[-1]["argv"]
+    r = client.patch(f"/api/sessions/{s['id']}", json={"engine": "opencode"})
+    assert r.status_code == 200 and r.json()["engine_choice"] == "opencode"
+    assert r.json()["model"] == ""                             # a Claude model is not OpenCode's: its default answers
+    client.post(f"/api/sessions/{s['id']}/messages", json={"text": "on opencode"})
+    _turns(client, s["id"], 2)
+    p = _calls(oc)[-1]["prompt"]
+    assert "OpenCode takes this conversation over" in p and "MANGO" in p and "on opencode" in p
+    assert client.post(f"/api/sessions/{s['id']}/ask", json={"question": "what?"}).json()["error"] == "engine_unsupported"
+    r = client.patch(f"/api/sessions/{s['id']}", json={"engine": ""})      # back to the engine of Harness
+    assert r.status_code == 200 and r.json()["engine_choice"] == ""
+    client.post(f"/api/sessions/{s['id']}/messages", json={"text": "back on claude"})
+    _turns(client, s["id"], 3)
+    back = _claude(mx)[-1]
+    assert back["argv"][back["argv"].index("--resume") + 1] == claude_first[claude_first.index("--session-id") + 1]
+    assert "[USER] on opencode" in back["prompt"] and "[USER] the code word is MANGO" not in back["prompt"]
+    assert engines.active(config.load_config()) == "claude-code"
+
+
+def test_a_session_only_takes_an_engine_that_is_ready(client, topic, oc, mx):
+    s = client.post("/api/sessions", json={"path": topic}).json()
+    r = client.patch(f"/api/sessions/{s['id']}", json={"engine": "opencode"})   # no key chosen for its provider
+    assert r.status_code == 409 and r.json()["error"] == "not_ready"
+    assert client.patch(f"/api/sessions/{s['id']}", json={"engine": "nope"}).status_code == 400
+    assert client.post("/api/sessions", json={"path": topic, "engine": "opencode"}).status_code == 409
+    assert client.get(f"/api/sessions/{s['id']}").json()["engine_choice"] == ""
+    _key()
+    r = client.patch(f"/api/sessions/{s['id']}", json={"engine": "opencode", "model": "openrouter/x/y:free"})
+    assert r.status_code == 200 and r.json()["model"] == "openrouter/x/y:free"   # a model given with it is kept
+    r = client.patch(f"/api/sessions/{s['id']}", json={"title": "renamed"})       # another change keeps the choice
+    assert r.json()["engine_choice"] == "opencode"
 
 
 def test_an_opencode_session_runs_through_its_helper_and_resumes_its_thread(client, topic, oc, mx):

@@ -5,6 +5,9 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+New:
+- **Another engine for one session.** With more than one engine ready, the model menu of a session (and of a new session) now lists the engines above the models: pick Codex, OpenCode or another one for this session only, and change it later as you change its model. The next message runs on it, the new engine is given what was said before, and coming back goes on with the previous engine's own thread. The engine of Settings -> Engine stays the default of everything else (agents, scheduled jobs, Jarvis, Telegram). Also from a terminal: `maxxing sessions new ... --engine codex`. See the page Engines of the documentation.
+
 Fixed:
 - **Signal:** an unreadable signal.json no longer wipes the linked account.
 - **Signal:** two attachments without a name in one message no longer overwrite each other.

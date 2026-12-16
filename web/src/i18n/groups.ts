@@ -30,6 +30,8 @@ export const GROUPS = {
   // what the active engine cannot do, as the chat says it (greyed buttons, a favourite without its key): with the
   // sessions page, a few lines
   engoff: ['engoff'],
+  // the engines listed in the model menu of a session (shown with two engines ready): when that menu first opens
+  engpick: ['engpick'],
   // the Local models page (/local-models)
   local: ['local'],
   // the Accounts page (/accounts: the Hub)

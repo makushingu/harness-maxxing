@@ -47,14 +47,14 @@ def ask(sid: str, question: str) -> dict:
         raise SessionError(413, "too_long", f"Side question too long ({len(question)} characters, at most "
                                             f"{QUESTION_MAX}): shorten it.")
     from .. import engines
-    eng = engines.active(config.load_config())
+    eng = engines.of_session(m, config.load_config())   # the engine of its next turns (its own, else Harness's)
     if not engines.caps(eng)["aside"]:
         raise SessionError(409, "engine_unsupported",
-                           f"Side questions are not available with {engines.caps(eng)['label']} (Settings -> Engine).")
+                           f"Side questions are not available with {engines.caps(eng)['label']}.")
     if engines.thread_engine(m) != eng:                 # its thread is another engine's (`csid_engine` is a thread
         # key: `claude-code@openrouter` is still Claude Code's, asked with the session's own model)
         raise SessionError(409, "no_thread", f"Nothing to ask about yet: {engines.caps(eng)['label']} has not "
-                                             "answered in this session since Harness switched engine.")
+                                             "answered in this session since the engine changed.")
     csid = m.get("csid")
     first = bool(m.get("fresh", True))                  # no turn of this thread has ended yet
     if not csid or (first and m.get("state") != "running"):

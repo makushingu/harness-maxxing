@@ -19,8 +19,16 @@ What an engine is, the principle that governs everything below, the words used, 
 
 An **engine** is the coding agent CLI that runs Harness's turns. **One engine is active for the whole of Harness**
 (config `engine`, Settings -> Engine, `maxxing engines use <id>`): every session (archived ones too), agent, Jarvis,
-cron, Telegram message and short internal call runs on it. There is no per-session engine and no hidden fallback.
-Claude Code is the default.
+cron, Telegram message and short internal call runs on it. There is no hidden fallback. Claude Code is the default.
+
+**A session may choose its own engine** (meta `engine_choice`, API `engine` of `POST /api/sessions` and
+`PATCH /api/sessions/{id}`, `maxxing sessions new --engine`, the chat's model picker): `engines.of_session(meta, cfg)`
+is the engine of its next turns (its choice while `usable`, else `active(cfg)`). The runner, its `runner_caps` and the
+side question read it; everything else (agents, crons, Jarvis, Telegram's model list, `engines.quick`, remote runs'
+check) reads `active(cfg)`. Changing it is a thread switch like any other (`Runner._switch_thread`: catch-up text,
+`engine_threads`); `update_session` drops a model the new engine does not run. The API refuses an engine that is not
+ready (`api/engines.check_switch`: 409 `not_ready`, 400 `bad_engine`); at turn time `engines.unsupported` and
+`providers.missing_for` still refuse with the reason. `Session.engine` stays the engine that answered last.
 
 **The principle: Harness sits on top of an existing engine. It does not force or patch an engine to behave like
 Claude Code.** Harness speaks its own language (a turn, what a turn may do, what an engine says) and a driver

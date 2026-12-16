@@ -808,7 +808,8 @@ optional auth scheme word) or a `PLAIN_HEADERS` header; URL userinfo and query v
 0600 temp file + `os.replace`.
 
 ## maxxing.engines  (stdlib only, also used by the runner) - Engines
-ONE active engine for the whole of Harness (docs/dev/ENGINES.md):
+ONE active engine for the whole of Harness (docs/dev/ENGINES.md); a session may choose its own
+(`of_session(meta, cfg)`: meta `engine_choice`, else `active(cfg)`):
 - `CAPS` / `ORDER`: the capability matrix; `active(cfg)` (config `engine`, unknown / planned = Claude Code), `caps(id)`,
   `usable(id)`, `command(id)` (argv replacing `claude`; tests: `MAXXING_ENGINE_<ID>_CMD`), `runner_caps(id)`,
   `provider_of(model)`, `model_fits(id, model)`, `settings_of(cfg, id)` / `settings_changes(cfg, id, patch)`

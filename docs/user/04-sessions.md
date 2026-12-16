@@ -404,7 +404,9 @@ the switch, the bar and the shortcut below only appear then (turning it off ther
 ## Models
 
 Each session can use its own model (menu in the session header). Empty = the default model from
-Settings -> Engine -> Claude Code. The label always shows the model that really answered the last turn; if it
+Settings -> Engine -> Claude Code. With more than one engine ready, the same menu also lists the **engines**: a
+session can run on another engine than the rest of Harness, and change it like its model (see
+[Engines](engines#another-engine-for-one-session)). The label always shows the model that really answered the last turn; if it
 differs from your choice, a marker tells you. Each model has its own prompt cache: on a session past 50k tokens of
 context, switching asks first, because the new model reads the whole conversation once without cache (Compact first
 to make the switch cheap).

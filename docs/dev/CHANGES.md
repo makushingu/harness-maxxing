@@ -7,6 +7,16 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Engine per session. Session meta `engine_choice` (absent = Harness's engine), `engines.of_session(meta, cfg)`
+  read by `Runner.turn`, `runner_caps` and `sessions/aside.py`; everything else keeps `engines.active`. API: `engine`
+  on `POST /api/sessions` and `PATCH /api/sessions/{id}` (`""` clears it; 400 `bad_engine`, 409 `not_ready` through
+  `api/engines.check_switch`), `Session.engine_choice`; `update_session` drops a model the new engine does not run
+  (`model_fits`) unless one is sent with it; a hand-off keeps the choice. CLI `maxxing sessions new --engine`. Web:
+  `useSessionEngine(choice)` (queries/engines.ts) replaces `useActiveEngine` in the session column, the new-session
+  composer and the cut card; `ModelPicker` takes `engine` / `onEngine` and lists the ready engines only when there
+  are at least two (texts `engpick.*`, a group of their own loaded when the menu shows them: the first-load budget of /sessions); the result line reads the engine that answered
+  (`useAnsweredBy`). Not per session: agents, crons, Jarvis, Telegram's `/model` list, remote runs' probe. The test
+  `test_claude_code_by_default_and_no_engine_per_session` is replaced by three tests of the new behaviour.
 - Audit of the 170 files never audited (17/12): 170 fixes. Notable internals: per-engine install lock (`engines` install refused while one runs, page and CLI); fallback entries checked against the provider key of their own model and refused when their engine cannot run that model (also on cron update / topic rename); `cmd_engines` rereads settings under lock before saving model/favorite, favorite list full = error; engine accounts get unique labels, `use` refuses an ambiguous label; Grok `version()` no longer mutates `os.environ["HOME"]`, refused `set_model` fails the turn; `mailserver` uninstall restores the latest pre-install snapshot and only the services that were running/enabled, SPF evaluated first-match, more `--json` outputs; `memory-review learn --write` skips an existing skill; `hub` without sub-command = status, `hub keys/claude` exit non-zero when an account failed; Signal keeps signal-cli data when `signal.json` is unreadable, unique names for unnamed attachments. Web: `features/desktop/unsaved.ts` (unsaved-file guard, lazy desktop chunk), `features/mcp/visible.ts` (mirror of the server's MCP visibility rules), `LoadFailed` in `features/common.tsx` (error + Retry); `web/sw/sw.js` gives each share its own id; VersionCard waits for the post-update record (`after` of `/api/system/version`), "no result" after 15 min; /welcome scrolls on touch despite the global scroll lock.
 
 ## 2.2.0 - 2026-12-16

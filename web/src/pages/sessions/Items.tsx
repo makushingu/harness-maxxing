@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { authServer as authServerOf, legacyKind, ownCostTexts } from '@/engines'
 import { useActiveEngine } from '@/lib/queries/engines'
+import { useAnsweredBy } from '@/lib/queries/sessions'
 import { AlertTriangle, Brain, FolderSearch, Check, ChevronRight, CircleAlert, Copy, FileText, GripVertical, History, Info, MessageSquarePlus, Mic, Paperclip, Pause, Pencil, Play, ScrollText, Trash2, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useT, useLang, withGroups } from '@/i18n'
@@ -1031,7 +1032,8 @@ function ResultRow({ ev, ms, changes, stopped }: { ev: Extract<Item, { kind: 're
   const { models, sid } = React.useContext(ItemContext)
   const { hidden } = useResultLine()
   const billed = useCostIsBilled()
-  const ownCost = ownCostTexts(useActiveEngine().id)
+  const active = useActiveEngine().id
+  const ownCost = ownCostTexts(useAnsweredBy(sid) || active)   // the engine that answered this session, else Harness's
   const [details, setDetails] = React.useState(false)
   const show = (f: ResultField) => !hidden.includes(f)
   const u = ev.usage
