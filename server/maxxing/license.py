@@ -1,39 +1,28 @@
-"""License: the optional Enterprise key of this server, and the move of old installs to git.
+"""License: the move of old installs to git.
 
-Harness Maxxing is fair source (2.0.0a87): every install gets its code from the public git repository (`stable`).
-An Enterprise key is only recorded (`activate`: the license server checks it and counts this server, one key = one
-server); it never changes how the server runs nor where its code comes from.
+Every install gets its code from the public git repository (`stable`, since 2.0.0a87).
 
 Installs from before 2.0.0a87 got their code from signed archives (`license_token` in secrets.json, `enabled()`).
 Their old code still downloads the newest archive; as soon as this code runs there, `move_to_git()` turns the code
 directory into a clone of the public repository on `stable` (same version, customizations kept), triggered at
 start, every few hours and by `maxxing update` (see api/system.py and cmd_core.cmd_update). Downloading,
 verifying and importing archives is gone from this code: those servers never need it again.
+
+`API`, `USER_AGENT` and `read_answer` are shared with register.py (the optional hello to the authors).
 """
 from __future__ import annotations
 
-import hashlib
-import http.client
-import json
 import math
 import os
-import platform
-import socket
 import subprocess
-import tempfile
 import threading
 import time
-import urllib.error
-import urllib.request
-import uuid
 from pathlib import Path
 
 from . import __version__, config
 
 API = os.environ.get("MAXXING_LICENSE_API", "https://api.harness-maxxing.com").rstrip("/")
-KEY = "license_key"          # secrets.json
 TOKEN = "license_token"      # secrets.json: set only on a server still on signed archives (before a87)
-SEAT = "license_seat"        # secrets.json (activation token of a key: only to free the seat, `release`)
 USER_AGENT = f"harness-maxxing/{__version__}"
 
 
@@ -49,62 +38,7 @@ def enabled() -> bool:
     return bool(config.get_secret(TOKEN))
 
 
-_id_lock = config.ProcessLock("machine-id")    # first write of state/machine-id (threads and processes)
-SYSTEM_IDS = ("/etc/machine-id", "/var/lib/dbus/machine-id")
-
-
-def machine_id() -> str:
-    """One-way fingerprint of this machine (the raw id never leaves the server)."""
-    for p in SYSTEM_IDS:
-        try:
-            raw = Path(p).read_text().strip()
-            if raw:
-                break
-        except (OSError, ValueError):                   # ValueError: not UTF-8, not an id
-            continue
-    else:
-        raw = _state_machine_id()
-    return hashlib.sha256(f"harness-maxxing:{raw}".encode()).hexdigest()
-
-
-def _state_machine_id() -> str:
-    """The id kept in the state folder of a machine without a system one (containers). Written atomically: an
-    empty file left by a cut write is made again, else every such server would share the same fingerprint."""
-    f = config.state_dir() / "machine-id"
-    with _id_lock:                      # two first calls at once: one id, never one each (the seat would leak)
-        try:
-            raw = f.read_text().strip()
-        except FileNotFoundError:
-            raw = ""
-        except ValueError:                              # damaged (not UTF-8): no id, made again
-            raw = ""
-        if not raw:
-            raw = uuid.uuid4().hex
-            fd, tmp = tempfile.mkstemp(prefix=".machine-id.", suffix=".tmp", dir=f.parent)
-            try:
-                with os.fdopen(fd, "w") as h:
-                    h.write(raw)
-                    h.flush()
-                    os.fsync(h.fileno())
-                os.replace(tmp, f)
-            except BaseException:
-                Path(tmp).unlink(missing_ok=True)
-                raise
-    return raw
-
-
-def os_name() -> str:
-    try:
-        for line in Path("/etc/os-release").read_text().splitlines():
-            if line.startswith("PRETTY_NAME="):
-                return line.split("=", 1)[1].strip().strip('"')
-    except OSError:
-        pass
-    return platform.platform()
-
-
 ANSWER_MAX = 1 << 20                                   # bytes of a cloud answer: more is not an answer
-TOKEN_MAX = 512                                        # chars of an activation token: kept in secrets.json
 ANSWER_DEADLINE = 30                                   # seconds for a whole answer
 
 
@@ -126,33 +60,6 @@ def read_answer(r, deadline: float | None = None) -> bytes | None:
             return None
 
 
-def _post(path: str, body: dict, timeout: float = 25) -> dict:
-    req = urllib.request.Request(API + path, data=json.dumps(body).encode(), method="POST",
-                                 headers={"content-type": "application/json", "user-agent": USER_AGENT})
-    deadline = time.monotonic() + ANSWER_DEADLINE
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            raw = read_answer(r, deadline)
-            out = json.loads(raw or b"{}") if raw is not None else None
-    except urllib.error.HTTPError as e:
-        try:
-            raw = read_answer(e, deadline)
-            j = json.loads(raw or b"{}") if raw is not None else {}
-        except (ValueError, RecursionError, OSError, http.client.HTTPException):
-            j = {}
-        j = j if isinstance(j, dict) else {}
-        msg = j.get("message")
-        msg = msg[:300] if isinstance(msg, str) and msg else f"license server answered HTTP {e.code}"
-        raise LicenseError(msg, j.get("error") or f"http_{e.code}", j) from None
-    except RecursionError:                              # JSON nested too deep: not an answer
-        raise LicenseError("the license server sent an answer this version does not read", "bad_answer") from None
-    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as e:
-        raise LicenseError(f"cannot reach the license server ({API}): {e}", "network") from None
-    if not isinstance(out, dict):
-        raise LicenseError("the license server sent an answer this version does not read", "bad_answer")
-    return out
-
-
 def _field(v):
     """A license field as the UI can show it: a short text, a finite number or None (1e999, [..], {..} -> None)."""
     if isinstance(v, str):
@@ -168,24 +75,23 @@ def _section(cfg: dict) -> dict:
     return v if isinstance(v, dict) else {}
 
 
-def _save_info(lic: dict | None = None, **extra) -> dict:
-    with config._lock:                  # read and written at once: a remove_key in between would come back
+def _save_info(**extra) -> dict:
+    with config._lock:                  # read and written at once
         cur = dict(_section(config.load_config()))
-        if lic:
-            cur.update({k: _field(lic.get(k)) for k in ("email", "kind", "status", "max_servers", "updates_until",
-                                                        "expires_at", "channel")})
         cur.update(extra)
         config.update_config(license=cur)
     return cur
 
 
+STATUS_FIELDS = ("moved_to_git", "move_error", "move_tried_at")
+
+
 def status() -> dict:
-    """What the UI / doctor show (no secret). `enabled` = still on signed archives; `has_key` = an Enterprise key
-    is recorded (fair source: the key is a right of use, it changes nothing in how the server runs)."""
-    info = {k: _field(v) for k, v in _section(config.load_config()).items()}   # stored before _field
-    key = config.get_secret(KEY)
-    key = key if isinstance(key, str) else ""            # a secrets.json edited by hand: a number is no key
-    info.update(enabled=enabled(), has_key=bool(key), key_hint=("HM-…" + key[-4:]) if key else "", api=API)
+    """What the UI / doctor show: `enabled` = still on signed archives, and how its move to git went. Only these
+    fields: what an older version stored there (the details of a former license key) is never shown."""
+    sec = _section(config.load_config())
+    info = {k: _field(sec.get(k)) for k in STATUS_FIELDS}
+    info["enabled"] = enabled()
     return info
 
 
@@ -200,52 +106,6 @@ def disk_version(code: Path | None = None) -> str:
         return _version_in(((code or config.CODE) / "server" / "maxxing" / "__init__.py").read_text()) or __version__
     except OSError:
         return __version__
-
-
-def activate(key: str, version: str | None = None) -> dict:
-    """Record an Enterprise key on this server: the license server checks it and counts this server (one key =
-    one server) -> its answer. Since 2.0.0a88 the code keeps coming from git: the activation token only frees
-    the seat later (SEAT), it no longer switches the server to signed archives (TOKEN)."""
-    r = _post("/v1/activate", {"key": key.strip(), "machine_id": machine_id(), "hostname": socket.gethostname(),
-                               "os": os_name(), "version": version or disk_version()})
-    from . import vault
-    if (not isinstance(r.get("token"), str) or not r["token"] or len(r["token"]) > TOKEN_MAX
-            or not vault._is_text(r["token"])):                       # UTF-8 only, a token and not a file
-        raise LicenseError("the license server sent no activation token", "bad_answer", r)
-    if not isinstance(r.get("license", {}), dict):                      # checked before anything is written
-        raise LicenseError("the license server sent an answer this version does not read", "bad_answer")
-    # still on archives (a pre-a87 install): TOKEN, it moves to git soon
-    config.set_secrets({KEY: key.strip().upper(), TOKEN if enabled() else SEAT: r["token"]})
-    _save_info(r.get("license"), activation_id=_field(r.get("activation_id")), activated_at=time.time(), message="")
-    return r
-
-
-def remove_key() -> dict:
-    """Forget the Enterprise key; frees its seat on the license server when it can (offline: forgotten anyway)."""
-    freed = False
-    if config.get_secret(SEAT) and not enabled():
-        try:
-            release()
-            freed = True
-        except LicenseError:
-            pass
-    config.set_secrets({KEY: None, SEAT: None})
-    with config._lock:                     # replaced, not merged: update_config would keep the old info
-        cfg = config.load_config()
-        cfg["license"] = {k: v for k, v in _section(cfg).items() if k in ("moved_to_git",)}
-        config.save_config(cfg)
-    return {"ok": True, "freed": freed}
-
-
-def release() -> dict:
-    """Free this server's place on the license (moving to another server)."""
-    tok = config.get_secret(TOKEN) or config.get_secret(SEAT)
-    if not tok:
-        raise LicenseError("this server has no license", "no_license")
-    r = _post("/v1/release", {"token": tok, "machine_id": machine_id()})
-    config.set_secret(SEAT, None)       # TOKEN stays on a server still on archives: it marks the move to git to do
-    _save_info(released_at=time.time())
-    return r
 
 
 def _git(code: Path, *args: str, env: dict | None = None, timeout: float = 120) -> str:
@@ -276,7 +136,7 @@ def move_to_git(code: Path | None = None) -> dict:
     """Harness Maxxing is fair source: a licensed install leaves the signed archives for the public repository.
     The code directory gets `origin` = GIT_URL, its branch becomes `stable` at the same version (the GitHub commit
     with the same files, else the same version number) with the customizations rebased on top, and the activation
-    token is forgotten (the key stays: Settings -> About). Then `maxxing update` works as on any git install.
+    token is forgotten. Then `maxxing update` works as on any git install.
     Never raises: {ok, moved?, skipped?, error?}. Nothing changes until the very end; a failure is retried later."""
     if not _move_lock.acquire(blocking=False):
         return {"ok": False, "error": "already moving"}
@@ -341,7 +201,7 @@ def _move_to_git(code: Path | None) -> dict:
         _git(code, "update-ref", "-d", f"refs/remotes/origin/{cur}")
     except (LicenseError, OSError, subprocess.TimeoutExpired) as e:
         return {"ok": False, "error": str(e)[-300:]}
-    config.set_secrets({SEAT: config.get_secret(TOKEN), TOKEN: None})  # the key keeps its seat (freed by `remove_key`)
+    config.set_secrets({TOKEN: None, "license_key": None, "license_seat": None})   # the old keys: no use any more
     _save_info(moved_to_git=time.time(), move_error="")
     return {"ok": True, "moved": True, "branch": GIT_BRANCH, "commit": target, "version": version}
 

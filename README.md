@@ -193,9 +193,8 @@ curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | REPO=you
 bash /path/to/harness-maxxing/install.sh       # from a local copy (a clone with web/dist): no download, updates = a newer copy
 ```
 
-No key and no account. Companies that need an Enterprise license give their key afterwards in Settings → About
-(optional): see [docs/user/23-license.md](docs/user/23-license.md). Servers installed with a key before 2.0.0a87
-switch to the public git repository by themselves.
+No key and no account. Servers installed with a key before 2.0.0a87 switch to the public git repository by
+themselves.
 
 An anonymous counter (once a day: a random id, the version, the system and a few health codes; no name, no IP, no
 content) is on by default; turn it off in Settings → Profile, or with `MAXXING_NO_TELEMETRY=1` (or `DO_NOT_TRACK=1`)

@@ -42,7 +42,6 @@ CHECK_TIMEOUT_S = 90
 CHECK_TOOLS = ("read", "search")     # read-only: the check looks things up, it changes nothing
 MAX_ANSWER = 6000
 MAX_PROMPT = 4000
-ENTERPRISE_URL = "https://harness-maxxing.com/#enterprise"
 _check_lock = threading.Lock()     # one check at a time (each is a claude process)
 
 CHECK_PROMPT = """You are the Harness Maxxing installed on this server. Its user is about to send a message to the \
@@ -76,7 +75,6 @@ fails (not the product around it): say so, and offer to fix it here in a session
 - how Claude itself is tuned (model, effort or thinking level, context, cache): Claude Code decides these by \
 itself unless a setting or an environment variable says otherwise. A wish for one more control over it is not an \
 idea for the team: say how it works today, and that you can build the control on this installation if they want it;
-- the price or the terms of the enterprise licence, paid support: point to __ENTERPRISE__.
 Answer short and concrete (where to click, which command), in the language of the message. When you are not sure, \
 look it up in the documentation of the installed version (__DOCS__) before answering: a few quick lookups, not a \
 research.
@@ -239,7 +237,7 @@ def _ask(kind: str, message: str, topics: list[dict]) -> str | None:
         cwd = str(workspace.topic_dir(workspace.topic_path("system", "help")))
     except (OSError, ValueError):
         cwd = str(config.state_dir("claude-titles"))
-    system = CHECK_PROMPT.replace("__DOCS__", str(docs)).replace("__ENTERPRISE__", ENTERPRISE_URL)
+    system = CHECK_PROMPT.replace("__DOCS__", str(docs))
     lines = [f"Type chosen by the user: {kind if kind in TYPES else 'other'}",
              f"Harness Maxxing version: {license.disk_version()}",
              "What this installation changed (a bug there is not the team's):", *_local_changes(),

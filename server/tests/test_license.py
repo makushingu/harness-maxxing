@@ -1,17 +1,13 @@
-"""License: the optional Enterprise key, and installs from before 2.0.0a87 (code of a signed archive) moving to the
-public git repository - including a server whose OLD code installs this version from an archive (fake license
-server on localhost - never the real api.harness-maxxing.com)."""
+"""License: installs from before 2.0.0a87 (code of a signed archive) moving to the public git repository - including
+a server whose OLD code installs this version from an archive. The optional key of a company is gone (no
+activation, no command, no page): what an older version stored is forgotten at the move and never shown."""
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import json
 import subprocess
 import tarfile
 import tempfile
-import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -19,51 +15,6 @@ import pytest
 from maxxing import config, license
 from test_cmd_core import _git, env, repos, run_cli  # noqa: F401  (fixtures)
 from test_customs import _upstream_release, code  # noqa: F401  (fixture)
-
-
-class FakeServer:
-    """Minimal license server: /v1/activate, /v1/release."""
-
-    def __init__(self):
-        self.calls: list[tuple[str, dict]] = []
-        self.refuse: dict | None = None
-        srv = self
-
-        class H(BaseHTTPRequestHandler):
-            def log_message(self, *a):
-                pass
-
-            def _send(self, code, obj):
-                body = json.dumps(obj).encode()
-                self.send_response(code)
-                self.send_header("content-type", "application/json")
-                self.send_header("content-length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-            def do_POST(self):
-                b = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
-                srv.calls.append((self.path, b))
-                if srv.refuse:
-                    return self._send(403, srv.refuse)
-                lic = {"email": "buyer@example.com", "kind": "paid", "max_servers": 1, "expires_at": None}
-                if self.path == "/v1/activate":
-                    return self._send(200, {"ok": True, "activation_id": "a" * 32, "token": "a1.tok", "license": lic})
-                if self.path == "/v1/release":
-                    return self._send(200, {"ok": True})
-                self._send(404, {"ok": False})
-
-        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), H)
-        self.url = f"http://127.0.0.1:{self.httpd.server_port}"
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-
-
-@pytest.fixture
-def server(monkeypatch):
-    s = FakeServer()
-    monkeypatch.setattr(license, "API", s.url)
-    yield s
-    s.httpd.shutdown()
 
 
 # ---- what the code of an install from before 2.0.0a87 did (it is no longer in this code) ---------------------
@@ -125,161 +76,31 @@ def _licensed_with_custom(code, tmp_path, monkeypatch):
     from maxxing import cmd_core as _cc
     monkeypatch.setattr(_cc, "signature_mode", lambda branch: "off")    # this fake GitHub publishes unsigned versions
     config.set_secret(license.TOKEN, "a1.tok")
-    config.set_secret(license.KEY, "HM-ABCD-EFGH-JKMN-PQRS")
+    config.set_secret("license_key", "HM-ABCD-EFGH-JKMN-PQRS")      # an old key, as an older version stored it
     (opt / "server" / "maxxing" / "rules.py").write_text("LIMIT = 50\nNAME = 'product'\n")
     assert run_cli("custom", "save", "Raise the limit to 50", "--why", "many sessions") == 0
     return opt
 
 
-# ---- the Enterprise key --------------------------------------------------------------------------------------
-def test_machine_id_is_a_stable_hash(mx):
-    a, b = license.machine_id(), license.machine_id()
-    assert a == b and len(a) == 64 and int(a, 16) >= 0
-
-
-def test_machine_id_empty_state_file_gives_shared_id(mx, monkeypatch):
-    """Without a system id the state file is the id: an empty one (a cut first write) is made again, never hashed."""
-    monkeypatch.setattr(license, "SYSTEM_IDS", ())
-    f = config.state_dir() / "machine-id"
-    f.write_text("")
-    a = license.machine_id()
-    assert f.read_text().strip() and a == license.machine_id()
-    assert a != hashlib.sha256(b"harness-maxxing:").hexdigest()
-
-
-def test_machine_id_binary_state_file_breaks_activate(mx, monkeypatch):
-    """A damaged (not UTF-8) state id raised UnicodeDecodeError out of activate: a bare 500 on PUT /license."""
-    monkeypatch.setattr(license, "SYSTEM_IDS", ())
-    f = config.state_dir() / "machine-id"
-    f.write_bytes(b"\xff\xfe\x00")
-    a = license.machine_id()
-    assert len(a) == 64 and a == license.machine_id() and f.read_text().strip()
-
-
-def test_machine_id_concurrent_first_calls_agree(mx, monkeypatch):
-    """Two first calls at once each wrote their own id: activate kept one, release sent the other."""
-    monkeypatch.setattr(license, "SYSTEM_IDS", ())
-    real = license.uuid.uuid4
-
-    def slow():
-        time.sleep(0.2)
-        return real()
-    monkeypatch.setattr(license.uuid, "uuid4", slow)
-    got: list[str] = []
-    threads = [threading.Thread(target=lambda: got.append(license.machine_id())) for _ in range(2)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
-    assert len(got) == 2 and got[0] == got[1] == license.machine_id()
-
-
-def test_save_info_racing_remove_key_resurrects_info(mx, monkeypatch):
-    """_save_info read the section, then wrote it whole: a key removed in between came back in config.json."""
-    license._save_info({"email": "boss@example.com", "kind": "enterprise"})
-    real = config.update_config
-    remover = threading.Thread(target=license.remove_key)
-
-    def update(**changes):
-        if not remover.is_alive() and remover.ident is None:
-            remover.start()
-            remover.join(0.5)                        # the removal runs now, unless a lock makes it wait
-        return real(**changes)
-    monkeypatch.setattr(config, "update_config", update)
-    license._save_info(moved_to_git=1.0)
-    remover.join()
-    assert "email" not in license._section(config.load_config())
-
-
-def test_activate_stores_the_seat_and_the_license(server, mx, capsys):
-    # --no-fetch: a no-op kept because install.sh passes it (for the old code of a pre-a87 install)
-    assert run_cli("license", "activate", "hm-abcd-efgh-jkmn-pqrs", "--no-fetch") == 0
-    assert not config.get_secret(license.TOKEN) and config.get_secret(license.SEAT) == "a1.tok"
-    assert config.get_secret(license.KEY) == "HM-ABCD-EFGH-JKMN-PQRS"
-    st = license.status()
-    assert not st["enabled"] and st["has_key"] and st["email"] == "buyer@example.com" and st["kind"] == "paid"
-    assert st["key_hint"] == "HM-…PQRS"  # 4 of the 16 secret characters at most
-    assert not any(part in st["key_hint"] for part in ("ABCD", "EFGH", "JKMN"))
-    assert "Enterprise key recorded" in capsys.readouterr().out
-    path, body = server.calls[0]
-    assert path == "/v1/activate" and len(body["machine_id"]) == 64 and body["hostname"]
-
-
-def test_refused_activation_shows_the_message(server, mx, capsys):
-    server.refuse = {"ok": False, "error": "limit", "message": "already on 1 server",
-                     "servers": [{"hostname": "old-vps", "last_seen": 1}]}
-    assert run_cli("license", "activate", "HM-ABCD-EFGH-JKMN-PQRS") == 1
-    out = capsys.readouterr().out
-    assert "already on 1 server" in out and "old-vps" in out
-    assert not license.enabled() and not config.get_secret(license.KEY)
-
-
+# ---- what is gone ----------------------------------------------------------------------------------------------
 def test_the_archive_commands_are_gone(mx, capsys):
     for act in ("check", "ping"):
         with pytest.raises(SystemExit):
             run_cli("license", act)
     with pytest.raises(SystemExit):
         run_cli("update", "--allow-downgrade")
-    for name in ("fetch_latest", "check", "ping", "download", "import_release", "verify_signature", "PUBKEYS"):
+    for name in ("fetch_latest", "check", "ping", "download", "import_release", "verify_signature", "PUBKEYS",
+                 "activate", "remove_key", "release", "machine_id", "KEY", "SEAT"):
         assert not hasattr(license, name), name
+    for act in ("status", "activate", "remove", "release"):                 # the key command is gone too
+        with pytest.raises(SystemExit):
+            run_cli("license", act)
 
 
-def test_release_frees_the_seat(server, mx):
-    config.set_secret(license.SEAT, "a1.tok")
-    license.release()
-    assert not config.get_secret(license.SEAT) and server.calls[-1][0] == "/v1/release"
-
-
-def test_release_on_a_server_still_on_archives_keeps_the_move_to_do(server, mx):
-    config.set_secret(license.TOKEN, "a1.tok")
-    license.release()
-    assert license.enabled() and server.calls[-1][0] == "/v1/release"
-
-
-def test_removing_the_key_frees_its_seat(server, mx, capsys):
-    license.activate("HM-ABCD-EFGH-JKMN-PQRS")
-    assert run_cli("license", "remove") == 0
-    assert "Enterprise key removed" in capsys.readouterr().out
-    assert server.calls[-1][0] == "/v1/release"
-    assert not config.get_secret(license.KEY) and not config.get_secret(license.SEAT)
-    assert not license.status()["has_key"]
-
-
-def test_remove_key_forgets_the_license_info(server, mx):
-    config.set_secret(license.KEY, "HM-ABCD-EFGH-JKMN-PQRS")
-    license._save_info({"email": "boss@example.com", "kind": "enterprise", "status": "active", "max_servers": 3},
-                       activation_id="a1", moved_to_git=True)
-    license.remove_key()
-    lic = config.load_config().get("license") or {}
-    assert lic == {"moved_to_git": True}, lic
-    assert "email" not in license.status()
-
-
-def test_activate_without_token_leaves_no_key(mx, monkeypatch):
-    monkeypatch.setattr(license, "_post", lambda *a, **k: {"ok": True, "license": {"email": "boss@example.com"}})
-    with pytest.raises(license.LicenseError):
-        license.activate("HM-ABCD-EFGH-JKMN-PQRS")
-    assert not config.get_secret(license.KEY) and not config.get_secret(license.SEAT)
-    assert not (config.load_config().get("license") or {}).get("email")
-
-
-def test_activate_refuses_a_huge_token(mx, monkeypatch):
-    monkeypatch.setattr(license, "_post", lambda *a, **k: {"ok": True, "token": "t" * (1 << 20), "license": {}})
-    with pytest.raises(license.LicenseError):
-        license.activate("HM-ABCD-EFGH-JKMN-PQRS")
-    assert not config.get_secret(license.KEY) and not config.get_secret(license.SEAT)
-
-
-def test_the_key_from_the_api(server, client):
-    c = client
-    assert c.get("/api/settings/license").json()["has_key"] is False
-    assert c.put("/api/settings/license", json={"key": "nope"}).status_code == 400
-    r = c.put("/api/settings/license", json={"key": "HM-ABCD-EFGH-JKMN-PQRS"}).json()
-    assert r["has_key"] and r["kind"] == "paid" and r["enabled"] is False and "HM-ABCD-EFGH-JKMN-PQRS" not in str(r)
-    server.refuse = {"ok": False, "error": "limit", "message": "already on 1 server"}
-    r = c.put("/api/settings/license", json={"key": "HM-ABCD-EFGH-JKMN-PQRS"})
-    assert r.status_code == 400 and "already on 1 server" in r.text
-    assert c.delete("/api/settings/license").json()["has_key"] is False
+def test_the_key_page_is_gone(mx, client):
+    assert client.get("/api/settings/license").status_code in (404, 405)
+    assert client.put("/api/settings/license", json={"key": "HM-ABCD-EFGH-JKMN-PQRS"}).status_code in (404, 405)
+    assert client.delete("/api/settings/license").status_code in (404, 405)
 
 
 # ---- installs from before 2.0.0a87 move to the git repository --------------------------------------------------
@@ -307,7 +128,7 @@ def test_an_old_server_that_installs_this_version_from_an_archive_ends_on_stable
     assert _g(opt, "rev-parse", "HEAD~1") == _g(work, "rev-parse", "HEAD")   # 1.1.0 of GitHub + the customization
     assert (opt / "NEW.md").exists() and "LIMIT = 50" in (opt / "server" / "maxxing" / "rules.py").read_text()
     assert [c["title"] for c in customs.list_customs()] == ["Raise the limit to 50"]
-    assert config.get_secret(license.KEY) == "HM-ABCD-EFGH-JKMN-PQRS" and config.get_secret(license.SEAT) == "a1.tok"
+    assert not config.get_secret("license_key") and not config.get_secret("license_seat")   # the old key is forgotten
     # from now on a plain git update
     _upstream_release(work, "1.2.0")
     _git("push", "-q", "origin", "HEAD:stable", cwd=work)
@@ -412,38 +233,34 @@ def test_the_move_starts_from_the_installed_version_not_a_fetched_one(code, tmp_
     assert "LIMIT = 50" in (opt / "server" / "maxxing" / "rules.py").read_text()
 
 
-def test_a_moved_install_keeps_the_seat_of_its_key(code, tmp_path, monkeypatch):
+def test_a_moved_install_forgets_its_old_key(code, tmp_path, monkeypatch):
     _licensed_with_custom(code, tmp_path, monkeypatch)
     _git("push", "-q", "origin", "HEAD:stable", cwd=code["work"])
     assert license.move_to_git()["moved"]
-    assert config.get_secret(license.SEAT) == "a1.tok" and not license.enabled() and license.status()["has_key"]
+    assert not license.enabled() and not config.get_secret(license.TOKEN)
+    assert not config.get_secret("license_key") and not config.get_secret("license_seat")
 
 
-@pytest.mark.parametrize("lic", [["pro"], "pro", 3])
-def test_activate_with_a_license_that_is_not_an_object_leaves_no_key(mx, monkeypatch, lic):
-    monkeypatch.setattr(license, "_post", lambda *a, **k: {"ok": True, "token": "tok", "license": lic})
-    with pytest.raises(license.LicenseError) as e:
-        license.activate("HM-ABCD-EFGH-JKMN-PQRS")
-    assert e.value.code == "bad_answer"
-    assert not config.get_secret(license.KEY) and not config.get_secret(license.SEAT)
-
-
-def test_license_numbers_out_of_range_do_not_break_the_settings(mx, monkeypatch, client):
-    """max_servers 1e999 (inf) was stored as is: GET /api/settings/license answered 500 until the key was removed."""
-    monkeypatch.setattr(license, "_post", lambda *a, **k: {
-        "ok": True, "token": "tok", "activation_id": {"x": 1},
-        "license": {"email": "boss@example.com", "max_servers": float("inf"), "expires_at": float("nan"),
-                    "kind": ["paid"], "updates_until": 10 ** 400}})
-    license.activate("HM-ABCD-EFGH-JKMN-PQRS")
-    r = client.get("/api/settings/license")
+def test_the_status_shows_only_the_move(mx, client):
+    """The details of a former key (email, kind, dates) an older version stored are never shown; odd numbers
+    (inf, nan, 10 ** 400) stay readable."""
+    config.set_secret("license_key", "HM-ABCD-EFGH-JKMN-PQRS")
+    config.update_config(license={"email": "boss@example.com", "kind": "paid", "max_servers": float("inf"),
+                                  "moved_to_git": float("nan"), "move_error": "later", "move_tried_at": 10 ** 400})
+    st = license.status()
+    assert set(st) == {"enabled", "moved_to_git", "move_error", "move_tried_at"}
+    assert st["moved_to_git"] is st["move_tried_at"] is None and st["move_error"] == "later"
+    r = client.get("/api/system/version")
     assert r.status_code == 200, r.text
-    j = r.json()
-    assert j["email"] == "boss@example.com" and j["has_key"]
-    assert j["max_servers"] is j["expires_at"] is j["kind"] is None
-    info = license.status()
-    assert info["updates_until"] is info["activation_id"] is None
-    config.update_config(license={"max_servers": float("inf")})           # stored by a version before this one
-    assert client.get("/api/settings/license").json()["max_servers"] is None
+    assert set(r.json()["license"]) == {"enabled", "moved_to_git", "move_error"}
+
+
+@pytest.mark.parametrize("section", ["x", [], 3])
+def test_a_damaged_license_section_keeps_the_status_and_the_doctor(mx, section):
+    from maxxing import cmd_core
+    config.update_config(license=section)
+    assert license.status()["enabled"] is False
+    assert cmd_core.check_license()["level"] == cmd_core.INFO
 
 
 class _Endless:
@@ -469,12 +286,7 @@ class _Endless:
 def test_a_huge_answer_from_the_license_server_is_not_read_whole(monkeypatch):
     from maxxing import register
     answer = _Endless()
-    monkeypatch.setattr(license.urllib.request, "urlopen", lambda *a, **k: answer)
-    with pytest.raises(license.LicenseError) as e:
-        license._post("/v1/activate", {})
-    assert e.value.code == "bad_answer"
-    assert answer.sent <= license.ANSWER_MAX + (1 << 16)
-    answer.sent = 0
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: answer)
     assert register._call("POST", "/v1/feedback", {}) == {"ok": False, "error": "bad_answer"}
     assert answer.sent <= license.ANSWER_MAX + (1 << 16)
 
@@ -492,63 +304,14 @@ class _Drip(_Endless):
 
 
 def test_an_answer_sent_drop_by_drop_ends_on_a_deadline(monkeypatch):
-    """urlopen's timeout counts per socket read: one byte every 20 s kept an activation (and a thread) forever."""
+    """urlopen's timeout counts per socket read: one byte every 20 s kept a call (and a thread) forever."""
     from maxxing import register
     monkeypatch.setattr(license, "ANSWER_DEADLINE", 0.3)
-    monkeypatch.setattr(license.urllib.request, "urlopen", lambda *a, **k: _Drip())
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: _Drip())
     t = time.monotonic()
-    with pytest.raises(license.LicenseError) as e:
-        license._post("/v1/activate", {})
-    assert e.value.code == "network"
     with pytest.raises(TimeoutError):                    # offline for the callers, as a socket timeout
         register._call("POST", "/v1/feedback", {})
     assert time.monotonic() - t < 3
-
-
-def test_license_status_shows_a_date_that_is_not_a_number(mx, capsys):
-    """expires_at "2027-01-01" (kept by license._field) made `maxxing license status` end in a ValueError."""
-    config.set_secret(license.KEY, "HM-ABCD-EFGH-JKMN-PQRS")
-    config.update_config(license={"expires_at": "2027-01-01", "kind": "paid"})
-    assert run_cli("license", "status") == 0
-    assert "ends 2027-01-01" in capsys.readouterr().out
-
-
-def test_activate_answers_without_license_or_with_odd_servers_end_cleanly(server, mx, monkeypatch, capsys):
-    with monkeypatch.context() as m:
-        m.setattr(license, "_post", lambda *a, **k: {"ok": True, "token": "tok"})
-        assert run_cli("license", "activate", "HM-ABCD-EFGH-JKMN-PQRS") == 0
-    assert "Enterprise key recorded" in capsys.readouterr().out
-    server.refuse = {"ok": False, "error": "limit", "message": "already on 1 server", "servers": [1, {"hostname": "old-vps"}]}
-    assert run_cli("license", "activate", "HM-ABCD-EFGH-JKMN-PQRS") == 1
-    out = capsys.readouterr().out
-    assert "already on 1 server" in out and "old-vps" in out
-
-
-def test_a_license_key_that_is_not_text_does_not_break_the_page(mx, client):
-    config.set_secrets({license.KEY: 12345})
-    r = client.get("/api/settings/license")
-    assert r.status_code == 200 and r.json()["has_key"] is False and r.json()["key_hint"] == ""
-
-
-@pytest.mark.parametrize("section", ["x", [], 3])
-def test_a_damaged_license_section_keeps_the_page_the_removal_and_the_activation(mx, client, monkeypatch, capsys,
-                                                                                 section):
-    config.update_config(license=section)
-    assert config.load_config()["license"] == section
-    assert client.get("/api/settings/license").status_code == 200
-    assert run_cli("license", "status") == 0
-    assert client.delete("/api/settings/license").status_code == 200
-    config.update_config(license=section)
-    monkeypatch.setattr(license, "_post", lambda *a, **k: {"ok": True, "token": "tok", "license": {"kind": "paid"}})
-    license.activate("HM-ABCD-EFGH-JKMN-PQRS")
-    assert config.load_config()["license"]["kind"] == "paid"
-
-
-def test_an_activation_token_that_is_not_utf8_leaves_no_key(mx, monkeypatch):
-    monkeypatch.setattr(license, "_post", lambda *a, **k: {"ok": True, "token": "tok\ud800", "license": {}})
-    with pytest.raises(license.LicenseError):
-        license.activate("HM-ABCD-EFGH-JKMN-PQRS")
-    assert not config.get_secret(license.KEY) and not config.get_secret(license.SEAT)
 
 
 @pytest.mark.parametrize("bad", ["abc", [1], {"a": 1}, "nan", 1e999, 1e300])

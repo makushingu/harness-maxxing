@@ -110,37 +110,16 @@ after a **Feedback** is sent. They are only links: they open
 Lightning or Bitcoin), and the app never talks to a payment service. **Settings → About → Hide the Donate buttons**
 removes them for every browser of the server (the About page keeps its Support card).
 
-## Enterprise key (optional)
-
-Nobody needs a key: Harness Maxxing is free for everyone. A server that has one can keep it or give it in
-**Settings → About** (or in the onboarding step **About you**, box "I have an Enterprise license key"), or
-`maxxing license activate`. The key is checked by `api.harness-maxxing.com` and counted on this server (one key =
-one server). It changes nothing in how Harness Maxxing works: the code and the updates keep coming from GitHub.
-**Remove the key** (Settings → About, or `maxxing license remove`) frees its place for another server.
-
-| Command | What it does |
-|---|---|
-| `maxxing license status` | the key of this server (type, email, end date), or "no Enterprise key" |
-| `maxxing license activate` | record a key (asked hidden; or `HM-…`, or `--key-from-stdin`) |
-| `maxxing license remove` | forget the key and free its place |
-
-The installer still accepts `LICENSE=HM-…` (scripts written before): the key is recorded at the end, the code
-comes from GitHub like every install.
-
-### Servers installed with a key before 2.0.0a87
+## Servers installed with a key before 2.0.0a87
 
 They used to update from signed archives. Since 2.0.0a87 they **move to the public git repository by themselves**:
 a few minutes after their next update (or at the next `maxxing update`) the code follows the `stable` branch of
-`github.com/makushingu/harness-maxxing`, at the same version, with the customizations kept; the key stays (Settings
-→ About). If it cannot move yet (no network, uncommitted changes in the code folder, an update being finished) it
-tries again every few hours and `maxxing doctor` says why.
+`github.com/makushingu/harness-maxxing`, at the same version, with the customizations kept. If it cannot move yet
+(no network, uncommitted changes in the code folder, an update being finished) it tries again every few hours and
+`maxxing doctor` says why.
 
-## What is sent to the license server
+## What is never sent
 
-Only when a key is recorded or removed: the key, a one-way fingerprint of the machine (never the raw machine id),
-its hostname, operating system and Harness Maxxing version; the license server also sees the IP address. Nothing
-else, and nothing on a schedule (the daily status of the old signed-archive servers is gone).
-
-Never sent: your files, sessions, prompts, memory, keys, project or topic names (a **Feedback** message carries only
+Your files, sessions, prompts, memory, keys, project or topic names are never sent (a **Feedback** message carries only
 what you typed and the screenshot you chose to add, see above).
 Details: [harness-maxxing.com/privacy](https://harness-maxxing.com/privacy).

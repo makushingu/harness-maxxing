@@ -8,7 +8,6 @@
 #
 #  Install from the public git repository (no key needed; updates come from git):
 #    curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash
-#  An Enterprise key (optional, companies only) can be given too: LICENSE=HM-XXXX-XXXX-XXXX-XXXX (recorded, nothing else changes)
 #  From a private fork or mirror (read token): GH_TOKEN=$T REPO=owner/name bash install.sh
 #  Install from a local copy of the code (an unpacked archive or a clone, web/dist built), no network
 #  for the code itself (updates then come from a new copy: SOURCE_DIR=... bash install.sh again):
@@ -24,7 +23,6 @@
 #  Unattended: answer with variables and ASSUME_YES=1, e.g.
 #    curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | ACCESS=domain DOMAIN=ui.example.com ASSUME_YES=1 bash
 #  Variables (default):
-#    LICENSE (optional: an Enterprise key, recorded - or later in Settings -> License)  LICENSE_API (https://api.harness-maxxing.com)
 #    REPO (makushingu/harness-maxxing)  BRANCH (stable)  GH_TOKEN (private fork or mirror only)  INSTALL_DIR (/opt/claude-maxxing)
 #    WORKSPACE (/root/maxxing)  STATE_DIR (/var/lib/claude-maxxing)  PORT (8787)
 #    ACCESS (domain|tailscale|local)  DOMAIN  ASSUME_YES (0)
@@ -52,7 +50,7 @@
 #      already used and CLAUDE_DIR is not set, the installer asks: own folder ~/.claude-harness (default) or share)
 #
 #  Re-runnable: every step keeps what exists. The server never listens on a public interface.
-#  Secrets (license key, tokens) are best typed at the prompts (hidden) or set with `read -rs NAME; export NAME`:
+#  Secrets (tokens) are best typed at the prompts (hidden) or set with `read -rs NAME; export NAME`:
 #  never on the command line, where they stay in the shell history and are visible in `ps`.
 # =============================================================================================
 set -euo pipefail
@@ -80,11 +78,9 @@ unset BASH_ENV ENV CDPATH PYTHONPATH PYTHONHOME PYTHONSTARTUP LD_PRELOAD LD_LIBR
   GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT 2>/dev/null || true
 
 REPO="${REPO:-makushingu/harness-maxxing}"
-# every install follows `stable` (published versions); an Enterprise key changes nothing there (2.0.0a88)
+# every install follows `stable` (published versions)
 BRANCH="${BRANCH:-stable}"
 GH_TOKEN="${GH_TOKEN:-}"
-LICENSE="${LICENSE:-}"
-LICENSE_API="${LICENSE_API:-https://api.harness-maxxing.com}"
 LICENSED=0          # 1 = an install from before 2.0.0a87 still on signed archives: kept, it moves to git by itself
 
 # ---- third-party downloads ------------------------------------------------------------------
@@ -133,7 +129,7 @@ CLAUDE_DIR="${CLAUDE_DIR:-}"
 RESTORE_TRUST="${RESTORE_TRUST:-0}"
 ALLOW_UNPROTECTED="${ALLOW_UNPROTECTED:-0}"
 # secrets stay in shell variables: no child process (apt, curl, npm, the Claude installer...) inherits them
-export -n LICENSE GH_TOKEN RESTORE_TOKEN CLAUDE_TOKEN ANTHROPIC_API_KEY 2>/dev/null || true
+export -n GH_TOKEN RESTORE_TOKEN CLAUDE_TOKEN ANTHROPIC_API_KEY 2>/dev/null || true
 unset MAXXING_GITHUB_TOKEN 2>/dev/null || true
 WORK=$(mktemp -d /tmp/harness-install.XXXXXXXX)   # every download, script and log of this run (removed at exit)
 WORK0=$WORK                                        # the one on_exit removes (tests point WORK elsewhere)
@@ -515,7 +511,7 @@ check_inputs() {
   not_system_dir INSTALL_DIR "$INSTALL_DIR"; not_system_dir WORKSPACE "$WORKSPACE"; not_system_dir STATE_DIR "$STATE_DIR"
   [ -z "$CLAUDE_DIR" ] || not_system_dir CLAUDE_DIR "$CLAUDE_DIR"
   local v
-  for v in BRANCH REPO RESTORE_FROM TIMEZONE DOMAIN LICENSE_API; do
+  for v in BRANCH REPO RESTORE_FROM TIMEZONE DOMAIN; do
     one_line "${!v:-}" || die "$v must be on one line"
   done
   case "$PORT" in ''|*[!0-9]*) die "PORT must be a number" ;; esac
@@ -527,7 +523,6 @@ check_inputs() {
   if [ -n "$RESTORE_FROM" ] && ! printf '%s' "$RESTORE_FROM" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
     die "RESTORE_FROM must be owner/name (got '$RESTORE_FROM')"
   fi
-  url_ok "$LICENSE_API" || die "LICENSE_API must be an https:// address (got '$LICENSE_API')"
   case "$RESTORE_TRUST" in 0|1) ;; *) die "RESTORE_TRUST must be 0 or 1" ;; esac
   case "$ALLOW_UNPROTECTED" in 0|1) ;; *) die "ALLOW_UNPROTECTED must be 0 or 1" ;; esac
   case "$FIREWALL" in auto|add|0|1) ;; *) die "FIREWALL must be auto, 1 or 0" ;; esac
@@ -561,7 +556,6 @@ usage() {
   cat <<'USAGE'
 Harness Maxxing installer
   curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash   install or repair from the public git repository (re-runnable)
-  ... | LICENSE=HM-XXXX-XXXX-XXXX-XXXX bash                 the same, recording an Enterprise key (companies only)
   GH_TOKEN=<token> REPO=owner/name bash install.sh         from a private fork or mirror
   bash /opt/claude-maxxing/install.sh --update              update (= maxxing update)
   bash /opt/claude-maxxing/install.sh --uninstall [--purge] [--purge-workspace]
@@ -569,7 +563,7 @@ Harness Maxxing installer
   bash ./install.sh                                          from an unpacked copy of the code (or SOURCE_DIR=DIR)
   bash /opt/claude-maxxing/install.sh --secure              security updates, SSH by key, fail2ban, firewall (FIREWALL=0, SSH_HARDEN=0)
   curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash -s -- --check   look at this server first, change nothing
-Variables: LICENSE LICENSE_API REPO BRANCH GH_TOKEN INSTALL_DIR WORKSPACE STATE_DIR PORT ACCESS(domain|tailscale|local)
+Variables: REPO BRANCH GH_TOKEN INSTALL_DIR WORKSPACE STATE_DIR PORT ACCESS(domain|tailscale|local)
            FIREWALL(auto|1|0) SSH_HARDEN(auto|1|0) SYSTEM_CLOCK(auto|follow|keep) DOMAIN TIMEZONE ASSUME_YES=1 RESTORE_FROM RESTORE_TOKEN
            ENGINE(claude-code|codex|opencode|kimi|deepseek-harness|qwen|copilot|vibe|grok|antigravity) CLAUDE_TOKEN ANTHROPIC_API_KEY CLAUDE_DIR (own Claude Code folder, default ~/.claude) VOICE TOOLS SWAP SOURCE_DIR CACHE_DIR
 USAGE
@@ -1846,14 +1840,6 @@ init_state() {
   if [ "$TOKEN_USED" = 1 ] && [ -n "$GH_TOKEN" ]; then
     printf '%s' "$GH_TOKEN" | mx init --quiet --no-crons --secret-from-stdin github_update_token \
       && ok "update token stored in $STATE_DIR/secrets.json (used by maxxing update)"
-  fi
-  if [ -n "$LICENSE" ]; then                       # optional Enterprise key: recorded, checked by the license server
-    LICENSE=$(printf '%s' "$LICENSE" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')
-    local lic_env=()
-    [ "$LICENSE_API" = https://api.harness-maxxing.com ] || lic_env=(MAXXING_LICENSE_API="$LICENSE_API")
-    printf '%s\n' "$LICENSE" | env ${lic_env[@]+"${lic_env[@]}"} MAXXING_STATE="$STATE_DIR" "$BIN" license activate --key-from-stdin --no-fetch >/dev/null \
-      && ok "Enterprise key recorded (Settings -> License, maxxing license status)" \
-      || warn "could not record the Enterprise key (…${LICENSE: -4}) - Settings -> License, or: maxxing license activate"
   fi
   if [ -n "$CLAUDE_TOKEN" ]; then
     printf '%s' "$CLAUDE_TOKEN" | mx init --quiet --no-crons --secret-from-stdin claude_oauth_token && ok "Claude token stored"

@@ -13,8 +13,8 @@ every step also exists in Settings.
 
 1. **Language & time zone** – the interface language (English, French, Spanish, German, Italian, Brazilian
    Portuguese, Simplified Chinese or Japanese) and the time zone used by scheduled jobs.
-2. **About you** (all optional) – your pseudo, an email for security alerts (and the product news if you want),
-   and, only for companies that have one, an **Enterprise license key**. The anonymous installation counter follows
+2. **About you** (all optional) – your pseudo and an email for security alerts (and the product news if you want).
+   The anonymous installation counter follows
    what was answered at the installation; change it in Settings → Profile. See [License](license).
 3. **Connect Claude** – the wizard detects whether Claude Code is signed in. Otherwise:
    - run `claude setup-token` on any machine with a browser and paste the long-lived token, or

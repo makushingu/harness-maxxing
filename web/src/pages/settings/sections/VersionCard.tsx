@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { RefreshCw, Sparkles, Wrench, KeyRound, GitBranch } from 'lucide-react'
+import { RefreshCw, Sparkles, Wrench, GitBranch } from 'lucide-react'
 import { useWhatsNew } from '@/features/whatsnew/store'
 import { applyUpdate } from '@/pwa'
 import { useCheckVersion, useUpdate, useAutoUpdate, useVersion } from '@/lib/queries'
@@ -110,22 +110,16 @@ export function VersionCard() {
         {v.behind == null && v.checked_at && !v.checking && !check.isPending ? (
           <p className="text-[13px] text-muted-foreground">{t('system.unknownLatestDesc')}</p>
         ) : null}
-        {v.license?.enabled && (
+        {v.license?.enabled && !!v.license.move_error && (
           <p className="text-[13px] text-muted-foreground">
-            <KeyRound className="mr-1.5 inline size-3.5 align-[-2px]" />
-            {t('system.license', { key: v.license.key_hint, kind: t(v.license.kind === 'beta' ? 'system.licenseKind.beta' : v.license.kind === 'gift' ? 'system.licenseKind.gift' : v.license.kind === 'enterprise' ? 'system.licenseKind.enterprise' : 'system.licenseKind.paid'), email: v.license.email || '' })}
-            {' · '}
-            {v.license.updates_until
-              ? t(v.license.updates_until * 1000 < Date.now() ? 'system.licenseUpdatesEnded' : 'system.licenseUpdatesUntil', { date: new Date(v.license.updates_until * 1000).toLocaleDateString(lang) })
-              : t('system.licenseUpdatesForever')}
-            {v.license.message ? <span className="block">{v.license.message}</span> : null}
-            {v.license.move_error ? <span className="block">{t('system.licenseMoving', { error: v.license.move_error })}</span> : null}
+            <GitBranch className="mr-1.5 inline size-3.5 align-[-2px]" />
+            {t('system.licenseMoving', { error: v.license.move_error })}
           </p>
         )}
         {!v.license?.enabled && !!v.license?.moved_to_git && (
           <p className="text-[13px] text-muted-foreground">
             <GitBranch className="mr-1.5 inline size-3.5 align-[-2px]" />
-            {t('system.movedToGit', { key: v.license.key_hint, date: new Date(v.license.moved_to_git * 1000).toLocaleDateString(lang) })}
+            {t('system.movedToGit', { date: new Date(v.license.moved_to_git * 1000).toLocaleDateString(lang) })}
           </p>
         )}
         {!!v.custom?.count && (

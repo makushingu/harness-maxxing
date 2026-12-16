@@ -122,7 +122,7 @@ def test_installer_never_pipes_a_download_into_a_shell_nor_uses_fixed_tmp_paths(
                      if not ln.lstrip().startswith("#") and "get.harness-maxxing.com" not in ln)
     assert not re.search(r"curl[^\n|]*\|\s*(sudo\s+)?(ba)?sh\b", code.replace("tailscale.com/install.sh | sh", ""))
     assert not re.search(r"/tmp/(maxxing|claude|node|harness)[-\w.]*", code.replace("/tmp/harness-install.XXXXXXXX", ""))
-    assert "umask 077" in text and "export -n LICENSE GH_TOKEN" in text
+    assert "umask 077" in text and "export -n GH_TOKEN RESTORE_TOKEN" in text
 
 
 def test_installer_library_mode_runs_nothing():

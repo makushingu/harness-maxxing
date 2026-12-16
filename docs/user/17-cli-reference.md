@@ -84,17 +84,6 @@ keys with `gpg --import` or `gpg.ssh.allowedSignersFile`). In the mode `"stable"
 with a git older than 2.34 cannot check: it says so and updates. With `true`, such a server stops and `maxxing update` and `maxxing doctor` say what to install (or to turn the check off). `false` turns the check off;
 `maxxing doctor` and Settings -> Security tell whether the check is on.
 
-## maxxing license
-
-| Command | Effect |
-|---|---|
-| `maxxing license status [--json]` | the optional Enterprise key of this server (type, email, end date) and where updates come from |
-| `maxxing license activate [HM-…]` | record an Enterprise key, checked by the license server (asked hidden; `--key-from-stdin` reads it from stdin) |
-| `maxxing license remove` | forget the key and free its place on the license |
-| `maxxing license release` | free the key's place without forgetting it |
-
-See [License](license).
-
 ## maxxing video, maxxing pdf
 
 | Command | Effect |

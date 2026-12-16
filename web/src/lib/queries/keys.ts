@@ -54,7 +54,6 @@ export const qk = {
   profile: ['settings', 'profile'] as const,
   register: ['settings', 'register'] as const,
   feedback: ['settings', 'feedback'] as const,
-  license: ['settings', 'license'] as const,
   secrets: ['secrets'] as const,
   secretFiles: ['secret-files'] as const,
   health: ['health'] as const,
@@ -112,7 +111,6 @@ export const BUS_KEYS: Record<BusTopic, readonly (readonly unknown[])[]> = {
   // Team shows the user's own face too
   profile: [qk.profile, ['team']],
   register: [qk.register, qk.onboarding],
-  license: [qk.license, ['system']],
   infra: [['infra']],
   team: [['team']],
   // an agent was created, changed or removed (templates and the sandbox check do not move with it); the groups show

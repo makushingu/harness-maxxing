@@ -103,9 +103,6 @@ def test_a_cut_answer_is_unreachable_not_a_500(client, mx, monkeypatch):
     monkeypatch.setattr("urllib.request.urlopen", cut)
     r = client.post("/api/settings/feedback", json={"email": "a@b.io", "message": "hello"})
     assert r.status_code == 502 and r.json()["error"] == "unreachable"
-    with pytest.raises(license.LicenseError) as e:
-        license.activate("HM-ABCD-EFGH-JKMN-PQRS")
-    assert e.value.code == "network" and not config.get_secret(license.KEY)
 
 
 def test_unreachable_or_offline_cloud(client, mx, monkeypatch):
@@ -134,14 +131,11 @@ class _Answer:
 @pytest.mark.parametrize("body", [b"[1]", b'"ok"', b"3", b"[" * 100000 + b"]" * 100000],
                          ids=["list", "string", "number", "deep"])
 def test_an_answer_that_is_not_an_object_is_a_clean_error(client, mx, monkeypatch, body):
-    """[1] from the cloud: AttributeError on .get -> 500 (feedback, register) or a raw exception (license)."""
+    """[1] from the cloud: AttributeError on .get -> 500 (feedback, register)."""
     monkeypatch.setattr(register, "_offline", lambda: False)
     monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: _Answer(body))
     r = client.post("/api/settings/feedback", json={"email": "a@b.io", "message": "hello"})
     assert r.status_code == 400 and r.json()["error"] == "bad_answer"
-    with pytest.raises(license.LicenseError) as e:
-        license.activate("HM-ABCD-EFGH-JKMN-PQRS")
-    assert e.value.code == "bad_answer" and not config.get_secret(license.KEY)
     register.save(count=True)
     assert register.state()["error"] == "bad_answer" and not config.get_secret(register.TOKEN)
 

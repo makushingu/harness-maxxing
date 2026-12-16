@@ -1091,7 +1091,7 @@ def test_a_new_install_ends_jobs_background_programs(env):
 
 
 def test_no_license_is_never_a_warning(env, tmp_path, monkeypatch, capsys):
-    """Fair source: a server without a license key is normal - doctor and `maxxing license status` say where the
+    """Fair source: a server without a license key is normal - doctor says where the
     updates come from (git or a local copy), never a warning asking for a key."""
     code = tmp_path / "code"
     code.mkdir()
@@ -1102,10 +1102,6 @@ def test_no_license_is_never_a_warning(env, tmp_path, monkeypatch, capsys):
     _git("remote", "add", "origin", str(tmp_path / "somewhere.git"), cwd=code)
     c = cmd_core.check_license()                               # a git install, public repository: no token
     assert c["level"] == cmd_core.INFO and "git repository" in c["title"]
-    capsys.readouterr()
-    assert run_cli("license", "status") == 0
-    out = capsys.readouterr().out
-    assert "– no Enterprise key (none is needed" in out and "updates come from the git repository" in out and "  ! " not in out
 
 
 @pytest.mark.parametrize("branch", ["--upload-pack=touch {mark};git-upload-pack", "-x", "a..b", "a b", "a;b", "/a",

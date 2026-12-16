@@ -40,7 +40,7 @@ const MOCK_PASSWORD = process.env.MOCK_PASSWORD || ''
 // Live meters (MOCK_METERS=off for the old near-still values): CPU swings 35-96 % over 30 s (crosses the panel's
 // 75 % / 90 % thresholds), RAM wanders, the Claude 5-hour window swings 40-98 % over 40 s (crosses 70 % / 90 %), the
 // week creeps. The values follow the clock; a bus push every METER_PUSH_MS makes open pages refetch them (the UI only
-// polls every 60 s): `health` refetches /api/system/health, `license` refetches every ['system', ...] query (usage).
+// polls every 60 s): `health` refetches /api/system/health and the services (the usage meters follow on the 60 s poll).
 const LIVE_METERS = process.env.MOCK_METERS !== 'off'
 const METER_PUSH_MS = 3000
 const wave = (periodS, phase = 0) => Math.sin((2 * Math.PI * Date.now()) / (periodS * 1000) + phase)
@@ -680,7 +680,7 @@ function sseOpen(req, res) {
 }
 const sseSend = (res, event, data) => { try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) } catch {} }
 
-if (LIVE_METERS) setInterval(() => { if (busClients.size) bus('health', 'license') }, METER_PUSH_MS).unref()
+if (LIVE_METERS) setInterval(() => { if (busClients.size) bus('health') }, METER_PUSH_MS).unref()
 
 function bus(...topics) {
   const data = { topics: [...new Set(topics)] }

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../api'
-import type { LicenseState, Ok, Profile, RegisterState, Settings } from '../types'
+import type { Ok, Profile, RegisterState, Settings } from '../types'
 import { qk } from './keys'
 import { useMut } from './util'
 
@@ -99,13 +99,3 @@ export function useSaveRegister() {
   })
 }
 
-// optional Enterprise key (Settings -> License, onboarding step "About you")
-export function useLicense() {
-  return useQuery({ queryKey: qk.license, queryFn: () => api.get<LicenseState>('/api/settings/license') })
-}
-export function useSaveLicense() {
-  return useMut((key: string) => api.put<LicenseState>('/api/settings/license', { key }), { invalidate: [qk.license, ['system']], errorToast: false })
-}
-export function useRemoveLicense() {
-  return useMut(() => api.del<LicenseState>('/api/settings/license'), { invalidate: [qk.license, ['system']] })
-}

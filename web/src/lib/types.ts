@@ -560,7 +560,7 @@ export type SessionEventsBackPage = {
 export type SessionStreamEvents = { events: SessionEvent[]; next: number }
 
 /* ---------------------------------------------------------------- Global bus */
-export type BusTopic = 'agents' | 'agents_layout' | 'agent-groups' | 'sessions' | 'workspace' | 'tasks' | 'crons' | 'telegram' | 'backup' | 'health' | 'extensions' | 'trash' | 'feed' | 'profile' | 'register' | 'license' | 'infra' | 'mcp' | 'team' | 'team_live' | 'approvals' | 'open_sessions' | 'browser' | 'devices' | 'jarvis' | 'webhooks' | 'engines' | 'messaging'
+export type BusTopic = 'agents' | 'agents_layout' | 'agent-groups' | 'sessions' | 'workspace' | 'tasks' | 'crons' | 'telegram' | 'backup' | 'health' | 'extensions' | 'trash' | 'feed' | 'profile' | 'register' | 'infra' | 'mcp' | 'team' | 'team_live' | 'approvals' | 'open_sessions' | 'browser' | 'devices' | 'jarvis' | 'webhooks' | 'engines' | 'messaging'
 
 /* ---------------------------------------------------------------- MCP servers (Settings -> MCP) */
 export type McpState = 'connected' | 'needs_auth' | 'failed' | 'pending' | 'unknown'
@@ -1050,7 +1050,6 @@ export type ProfileColor = 'clay' | 'blue' | 'violet' | 'green' | 'amber' | 'ros
 /** `photo`: version of the profile photo ("" = none); `photo_url`: where to show it (wins over emoji and initials). */
 export type Profile = { name: string; color: ProfileColor | ''; emoji: string; photo?: string; photo_url?: string }
 /** Saying hello to the authors (all optional): anonymous counter, email (+ product news). */
-export type LicenseState = { has_key: boolean; key_hint: string; kind?: string | null; email?: string | null; max_servers?: number | null; expires_at?: number | null; activated_at?: number | null; enabled: boolean; moved_to_git?: number | null }
 export type RegisterState = { count: boolean; /** MAXXING_NO_TELEMETRY / DO_NOT_TRACK set on the server: counter off whatever `count`. */ count_blocked: boolean; email: string; news: boolean; asked: boolean; registered: boolean; error: string; synced_at: number }
 
 /* ---------------------------------------------------------------- Settings & secrets */
@@ -1123,7 +1122,7 @@ export type Settings = {
   archive_keep_days: number
   /** Parts of the line under each answer that are hidden (every browser of the installation). */
   result_line_hidden?: ResultField[]
-  /** Settings -> About: hide the donation links of What's new, Feedback and License (every browser). */
+  /** Settings -> About: hide the donation links of What's new and Feedback (every browser). */
   donation_hidden?: boolean
 }
 export type ResultField = 'model' | 'duration' | 'cost' | 'tokens' | 'cache'
@@ -1244,8 +1243,8 @@ export type VersionInfo = {
   custom?: { count: number; titles: string[]; dirty: number; rebase: boolean }
   /** Last update stopped: customizations conflict, or the new version did not start (rolled back). */
   pending?: { at: number; reason: 'conflict' | 'health' | 'dependencies' | string; target_version?: string; conflicts?: string[] } | null
-  /** License of this server (licensed installs get their updates from the license server). */
-  license?: { enabled: boolean; key_hint: string; email?: string | null; kind?: string | null; updates_until?: number | null; expires_at?: number | null; channel?: string | null; latest?: string | null; message?: string | null; max_servers?: number | null; moved_to_git?: number | null; move_error?: string | null }
+  /** Installs from before 2.0.0a87 (code of a signed archive): `enabled` until they move to the git repository. */
+  license?: { enabled: boolean; moved_to_git?: number | null; move_error?: string | null }
   /** Last verification (after an update, or on demand): extensions load, customization checks pass. */
   report?: { at: number; version: string; ok: boolean; problems: number } | null
   /** Last update seen by the restarted server; notes_session = the Harness session applying its upgrade notes. */

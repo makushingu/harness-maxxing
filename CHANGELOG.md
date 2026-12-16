@@ -5,6 +5,9 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+Changed:
+- **No more license key.** Settings -> About, the welcome steps and the installer no longer ask for or show an Enterprise key; the `maxxing license` command is gone. Nothing changes for you: Harness Maxxing installs and updates from GitHub as before.
+
 New:
 - **Harness Maxxing is now open source, under the GNU AGPL v3.** Free for everyone, companies included, in one entity or many: use it, change it, share it, sell services around it. A modified version that you share or host for others must share its source code. The names "Harness Maxxing" and "Makushingu" and their logos stay protected: a fork needs its own name (TRADEMARKS.md). Settings -> About and the License page of the docs say what changes.
 - **Claude artifacts and web pages in the thread.** A page Claude publishes as a Claude artifact (Claude Code's `Artifact` tool, on claude.ai) now runs under its card, with a **claude.ai** button to the published page; an `.html` page of the server named in an answer shows the same way. The page stays sealed from your session, and text selected in it gets the **Quote** pill of the answers. Artifacts need Claude signed in to claude.ai on the server and `claude_quiet_start` off: Sessions -> Claude artifacts in the docs.

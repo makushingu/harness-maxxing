@@ -1056,14 +1056,14 @@ the web UI" + customizations touching `web/dist` (the edits made before 2.0.0a13
   (`maxxing custom check`).
 
 ## maxxing.license  (owner: core)
-The optional Enterprise key: `activate(key)`, `release()`, `remove_key()`, `status()` (`has_key`, `key_hint` = `HM-…` + the last 4 characters, never
-the key) talk to `{API}/v1/activate|release` (activation token kept as `license_seat`, only to free the seat;
-machine = sha256("harness-maxxing:" + /etc/machine-id)). Also `API`, `USER_AGENT`, `disk_version()` (used by
-`register.py`, `feedback.py`).
+`API`, `USER_AGENT`, `read_answer()`, `disk_version()` (used by `register.py`, `feedback.py`) and `status()`
+(`enabled`, `moved_to_git`, `move_error`, `move_tried_at` only). The optional key of a company is gone (no
+activation, no `maxxing license` command, no `/api/settings/license`); what an older version stored
+(`license_key`, `license_seat`, the details in config.json "license") is never shown and is dropped at the move.
 Installs from before 2.0.0a87 (`enabled()` = `license_token` in secrets.json) run the code of a signed archive
 imported by their old code as a commit on `refs/remotes/origin/<branch>`. `move_to_git()` makes them a clone of
 `GIT_URL` on `stable` (the `stable` commit with the same tree, else the same `__version__`; customizations
-rebased; `license_token` -> `license_seat`). Triggers: `api/system._after_update` at every start (after
+rebased; `license_token`, `license_key`, `license_seat` dropped). Triggers: `api/system._after_update` at every start (after
 `MAXXING_MOVE_QUIET_S`, never while `maxxing-update` runs), the hourly loop (`move_due`, every 6 h after a
 failure) and `cmd_update` (saves uncommitted non-`web/` changes first, then stops with the reason if the move
 fails). Until then `_fetch` / `check_update` / `_refresh_remote` fetch nothing. Downloading and verifying archives
@@ -1074,7 +1074,7 @@ is gone (2.0.0a93): the old code that still runs on those servers does it.
 `maxxing/cmd_core.py` (init, doctor, update, status, harden, uninstall), `cmd_cron.py` (cron run/sync/list),
 `cmd_backup.py` (backup run/restore/status), `cmd_telegram.py` (telegram status/test),
 `cmd_sessions.py` (sessions compact-logs), `cmd_memory.py` (memory), `cmd_import.py` (import), `cmd_video.py` (video new/status), `cmd_voice.py` (voice status/set/download/transcribe),
-`cmd_custom.py` (custom status/save/drop/export/restore), `cmd_license.py` (license activate/status/remove/release),
+`cmd_custom.py` (custom status/save/drop/export/restore),
 `cmd_webhooks.py` (webhooks list/show/add/edit/test/calls/replay/data/run...), `cmd_agents.py` (agents list/run/send/on/off: `<agent>` = full path, `p/t/a` or a unique slug; `send` reads the sender
 and hop count from `MAXXING_AGENT` / `MAXXING_AGENT_DEPTH` and frames the text as data; exit 1 = not started).
 Startup speed: `configure(parser)` runs only for the command being run (the first non-option argument),

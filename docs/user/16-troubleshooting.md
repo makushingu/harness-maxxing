@@ -97,11 +97,6 @@ where Claude is not available (https://www.anthropic.com/supported-countries), a
 architecture other than x86_64 / arm64. Fix it and re-run `curl --proto '=https' --tlsv1.2 -fsSL https://get.harness-maxxing.com | bash`:
 finished steps are skipped. (Running it after `sudo -i` is fine: Claude Code is installed for root.)
 
-**The installer says "could not record the Enterprise key".**
-Only with `LICENSE=HM-…` (no key is needed: leave it out). The install itself is done; run
-`maxxing license activate` to see why: unknown key (check it in your license email), key revoked, or **already
-active on another server** (one key = one server): run `maxxing license release` on the one you no longer use.
-
 **`maxxing update` says the server "still runs the code of a signed archive".**
 A server installed with a key before 2.0.0a87 moves to the public git repository by itself; the message says what
 holds it back (no network, edits of `web/` in the code folder, an update being finished). Fix it and run

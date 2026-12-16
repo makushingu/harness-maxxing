@@ -264,7 +264,7 @@ def test_timezone_names_are_validated(value, ok):
                                        ("a b", False), ("a;b", False)])
 def test_branch_names_are_validated(value, ok):
     r = sh('check_inputs && echo fine', BRANCH=value, INSTALL_DIR="/opt/x", WORKSPACE="/root/w", STATE_DIR="/var/lib/x",
-           PORT="8787", REPO="o/n", LICENSE_API="https://api.example.com", RESTORE_TRUST="0", ALLOW_UNPROTECTED="0",
+           PORT="8787", REPO="o/n", RESTORE_TRUST="0", ALLOW_UNPROTECTED="0",
            FIREWALL="auto", SSH_HARDEN="auto", TOOLS="background", SWAP="auto")
     assert ("fine" in r.stdout) is ok, r.stderr
 
@@ -273,23 +273,20 @@ def test_branch_names_are_validated(value, ok):
                                        ("relative", False), ("/var/cache/a b", False)])
 def test_cache_dir_is_validated(value, ok):
     r = sh('check_inputs && echo fine', CACHE_DIR=value, BRANCH="main", INSTALL_DIR="/opt/x", WORKSPACE="/root/w",
-           STATE_DIR="/var/lib/x", PORT="8787", REPO="o/n", LICENSE_API="https://api.example.com", RESTORE_TRUST="0",
+           STATE_DIR="/var/lib/x", PORT="8787", REPO="o/n", RESTORE_TRUST="0",
            ALLOW_UNPROTECTED="0", FIREWALL="auto", SSH_HARDEN="auto", TOOLS="background", SWAP="auto")
     assert ("fine" in r.stdout) is ok, r.stderr
 
 
 def test_a_new_install_needs_no_license_key(tmp_path):
-    """Fair source: without LICENSE nor GH_TOKEN a new install clones the public git repository (no question, no
-    license server); LICENSE=HM-... too since 2.0.0a88 (the Enterprise key is only recorded at the end); an existing
+    """Without GH_TOKEN a new install clones the public git repository (no question, no license server); an existing
     licensed install (still on archives) is kept: it moves to git by itself."""
     stub = 'local_source() { return 1; }'
     base = dict(INSTALL_DIR=str(tmp_path / "opt"), STATE_DIR=str(tmp_path / "state"), REPO="o/n", BRANCH="main")
     r = sh(f'{stub}; choose_source; echo "licensed=$LICENSED local=$LOCAL"', **base)
     assert "licensed=0 local=0" in r.stdout, r.stdout + r.stderr
     assert "github.com/o/n" in r.stdout
-    r = sh(f'{stub}; choose_source; echo "licensed=$LICENSED key=$LICENSE"', LICENSE=" hm-abcd-efgh-jkmn-pqrs ", **base)
-    assert "licensed=0" in r.stdout and "github.com/o/n" in r.stdout
-    r = sh(f'{stub}; choose_source; echo "licensed=$LICENSED"', GH_TOKEN="t", LICENSE="HM-X", **base)
+    r = sh(f'{stub}; choose_source; echo "licensed=$LICENSED"', GH_TOKEN="t", **base)
     assert "licensed=0" in r.stdout      # a token: git (private fork / mirror)
     (tmp_path / "opt/.git").mkdir(parents=True)
     (tmp_path / "state").mkdir()

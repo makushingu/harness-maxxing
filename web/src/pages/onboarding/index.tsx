@@ -5,15 +5,14 @@ import { ENGINE_UI } from '@/engines'
 import { store as lsStore } from '@/lib/utils'
 import { useNavigate, useSearchParams } from 'react-router'
 import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronDown, Clock, FolderOpen, ListChecks, MessagesSquare, Send, ToggleRight, type LucideIcon } from 'lucide-react'
-import { useActiveEngine, useClaudeStatus, useCompleteOnboarding, useMessaging, useOnboarding, useProfile, useRegister, useSaveLicense, useSaveProfile, useSaveRegister, useSaveSettings, useSettings, qk } from '@/lib/queries'
+import { useActiveEngine, useClaudeStatus, useCompleteOnboarding, useMessaging, useOnboarding, useProfile, useRegister, useSaveProfile, useSaveRegister, useSaveSettings, useSettings, qk } from '@/lib/queries'
 import { useQueryClient } from '@tanstack/react-query'
 import { browserTimezone } from '@/lib/timezones'
 import { useUI } from '@/stores/ui'
 import { cn } from '@/lib/utils'
 import { useT, type TKey } from '@/i18n'
 import type { Language, OnboardingState } from '@/lib/types'
-import { Badge, Button, Checkbox, Input, Label, Sensitive, Skeleton, Switch, toast } from '@/components/ui'
-import { errorMessage } from '@/lib/api'
+import { Badge, Button, Input, Label, Sensitive, Skeleton, Switch, toast } from '@/components/ui'
 import { useBootReady } from '@/lib/bootLoader'
 import { LogoMark } from '@/components/shell/Logo'
 import { useDocumentTitle } from '@/components/shell/Page'
@@ -32,7 +31,6 @@ import { PackChooser } from '@/features/packs/PackPicker'
 import { FeaturePages } from '@/features/settings/FeaturePages'
 import { usePermission } from '@/pages/settings/sections/Notifications'
 import { RegisterFields, validEmail, type RegisterValues } from '@/features/profile/Register'
-import { LicenseKeyField, WhoNeedsAKey, validKey } from '@/features/license/LicenseKey'
 
 type StepId = 'language' | 'profile' | 'claude' | 'import' | 'workspace' | 'features' | 'telegram' | 'backup' | 'done'
 const STEPS: { id: StepId; label: TKey; optional?: boolean }[] = [
@@ -235,10 +233,6 @@ function ProfileStep({ onNext, onBack }: { onNext: () => void; onBack: () => voi
   const saveRegister = useSaveRegister()
   const [name, setName] = React.useState<string | null>(null)
   const [v, setV] = React.useState<RegisterValues | null>(null)
-  const saveLicense = useSaveLicense()
-  const [keyOpen, setKeyOpen] = React.useState(false)
-  const [key, setKey] = React.useState('')
-  const [keyError, setKeyError] = React.useState('')
   React.useEffect(() => {
     if (profile && name === null) setName(profile.name)
   }, [profile, name])
@@ -251,14 +245,6 @@ function ProfileStep({ onNext, onBack }: { onNext: () => void; onBack: () => voi
     if (!ready) return
     if (name.trim() !== profile.name) await saveProfile.mutateAsync({ ...profile, name: name.trim().slice(0, 32) })
     await saveRegister.mutateAsync({ email: v.email.trim(), news: v.news, asked: true })
-    if (key.trim()) {
-      try {
-        await saveLicense.mutateAsync(key.trim())
-      } catch (e) {
-        setKeyError(errorMessage(e))
-        return
-      }
-    }
     onNext()
   }
   return (
@@ -278,24 +264,9 @@ function ProfileStep({ onNext, onBack }: { onNext: () => void; onBack: () => voi
           </div>
           <RegisterFields v={v} onChange={setV} counter={false} />
           <p className="text-xs text-muted-foreground">{t(reg.count && !reg.count_blocked ? 'onb.profile.counterOn' : 'register.privacy')}</p>
-          <div className="grid gap-3 border-t pt-4">
-            <label className="flex items-start gap-2.5 text-sm">
-              <Checkbox className="mt-0.5" checked={keyOpen} onCheckedChange={(c) => (setKeyOpen(c === true), c !== true && (setKey(''), setKeyError('')))} />
-              <span>
-                {t('license.onbToggle')}
-                <span className="block text-xs text-muted-foreground">{t('license.onbToggleDesc')}</span>
-              </span>
-            </label>
-            {keyOpen && (
-              <div className="grid gap-3 pl-6">
-                <WhoNeedsAKey />
-                <LicenseKeyField value={key} onChange={(k) => (setKey(k), setKeyError(''))} error={keyError} />
-              </div>
-            )}
-          </div>
         </div>
       )}
-      <StepFooter onBack={onBack} onNext={go} loading={saveProfile.isPending || saveRegister.isPending || saveLicense.isPending} nextDisabled={!ready || !validEmail(v.email) || (!!key.trim() && !validKey(key))} />
+      <StepFooter onBack={onBack} onNext={go} loading={saveProfile.isPending || saveRegister.isPending} nextDisabled={!ready || !validEmail(v.email)} />
     </>
   )
 }
