@@ -29,7 +29,7 @@ import { gripRef } from './contentDrag'
 import { ListenItem } from '@/features/voice/listen'
 import { toolKind, toolLabel } from './toolLabel'
 import { McpAuthButton } from '@/features/mcp/AuthButton'
-import { audioPaths, baseName, diffStats, FILE_HREF, fileHrefPath, fmtCost, fmtMs, fmtTokens, isAudio, isImage, isVideo, kindOf, lineDiff, linkifyMarkdown, mediaPaths, modelLabel, noteOf, scopeOf, quotedFile, QUOTE_BAR, relPath, relPaths, splitQuotes, toolIcon, toolName, type DiffLine } from './util'
+import { artifactPaths, audioPaths, baseName, diffStats, FILE_HREF, fileHrefPath, fmtCost, fmtMs, fmtTokens, isAudio, isImage, isVideo, kindOf, lineDiff, linkifyMarkdown, mediaPaths, modelLabel, noteOf, scopeOf, quotedFile, QUOTE_BAR, relPath, relPaths, splitQuotes, toolIcon, toolName, type DiffLine } from './util'
 
 export type ItemCtx = {
   filesRoot: string | null
@@ -568,6 +568,8 @@ export function useFileLink() {
   )
 }
 
+const ArtifactEmbed = React.lazy(() => import('./ArtifactEmbed'))
+
 /** The pictures, videos and sounds a message names (paths of the files root, see ItemContext): thumbnails that open
  *  the viewer and audio players, under the text. A file written after the message shows up once it exists (Thumb). */
 export function MessageMedia({ text }: { text: string }) {
@@ -576,6 +578,8 @@ export function MessageMedia({ text }: { text: string }) {
   const roots = scope ?? filesRoot
   const media = React.useMemo(() => mediaPaths(text, roots), [text, roots])
   const audio = React.useMemo(() => audioPaths(text, roots), [text, roots])
+  // HTML pages: only in a session (an agent's scoped answer keeps a link: the page URL carries no `within`)
+  const pages = React.useMemo(() => (scope ? [] : artifactPaths(text, filesRoot)), [text, scope, filesRoot])
   // a scope: each file is asked with the folder that holds it (the server refuses a link that leads out of it), and
   // nothing is prefetched on hover (the viewer's own URLs carry no `within`)
   const within = (p: string) => (scope ? scopeOf(p, scope) : null)
@@ -595,6 +599,15 @@ export function MessageMedia({ text }: { text: string }) {
                 </span>
               )}
             </button>
+          ))}
+        </div>
+      )}
+      {pages.length > 0 && (
+        <div className="mt-2 grid gap-2">
+          {pages.map((p) => (
+            <React.Suspense key={p} fallback={<div className="h-[26rem] max-w-3xl rounded-lg border bg-muted" />}>
+              <ArtifactEmbed path={p} onOpen={() => open(p)} />
+            </React.Suspense>
           ))}
         </div>
       )}

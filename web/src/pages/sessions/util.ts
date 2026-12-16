@@ -260,6 +260,12 @@ export function linkifyMarkdown(md: string, root: PathRoots): string {
 export function mediaPaths(text: string, root: PathRoots, max = 6): string[] {
   return pathsOf(text, root, (p) => isImage(p) || isVideo(p), max)
 }
+/** HTML pages a text names (Claude's "artifacts"): shown live in the thread, see ArtifactEmbed. */
+const HTML = /\.html?$/i
+export const isHtml = (p: string) => HTML.test(p)
+export function artifactPaths(text: string, root: PathRoots, max = 2): string[] {
+  return pathsOf(text, root, isHtml, max)
+}
 export function audioPaths(text: string, root: PathRoots, max = 4): string[] {
   return pathsOf(text, root, isAudio, max)
 }

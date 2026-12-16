@@ -359,7 +359,7 @@ function conversation(s, d) {
     return ev
   }
 
-  ev.push({ type: 'assistant', text: answerMarkdown(s, d), at: at() })
+  ev.push({ type: 'assistant', text: answerMarkdown(s, d) + (isSite ? `\n\nThe new pricing block, live: ${cwd}/preview/pricing.html` : ''), at: at() })
   ev.push({ type: 'result', ok: true, cost_usd: +(s.cost_usd / Math.max(1, s.turns) * 1.3).toFixed(4), duration_ms: 41250, model,
     usage: { input: 1840, output: 1265, cache_read: 21430, cache_write: 4120 }, at: at() })
 
@@ -533,6 +533,15 @@ function seedCrons(st, t) {
 }
 
 /* ------------------------------------------------------------------ files */
+const PRICING_HTML = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<style>body{margin:0;font:15px Inter,system-ui,sans-serif;background:linear-gradient(135deg,#2563eb,#06b6d4);min-height:100vh;display:flex;align-items:center;justify-content:center;gap:16px;flex-wrap:wrap;padding:24px;box-sizing:border-box}
+.c{background:#fff;border-radius:14px;padding:22px;width:190px;box-shadow:0 8px 30px #0003;transition:transform .2s}.c:hover{transform:translateY(-4px)}.c h3{margin:0 0 6px}.p{font-size:30px;font-weight:800}
+button{margin-top:12px;width:100%;padding:9px;border:0;border-radius:8px;background:#2563eb;color:#fff;font-weight:700;cursor:pointer}#n{color:#fff;width:100%;text-align:center;font-weight:700}</style></head>
+<body><div class="c"><h3>Starter</h3><div class="p">$9</div><button onclick="pick('Starter')">Choose</button></div>
+<div class="c"><h3>Team</h3><div class="p">$29</div><button onclick="pick('Team')">Choose</button></div>
+<div class="c"><h3>Business</h3><div class="p">$79</div><button onclick="pick('Business')">Choose</button></div>
+<div id="n">Click a plan: the page runs in the thread.</div>
+<script>function pick(x){document.getElementById('n').textContent=x+' selected at '+new Date().toLocaleTimeString()}</script></body></html>`
 function fsAdd(st, rel, content, mtime, mime) {
   const abs = rel.startsWith('/') ? rel : `${ROOT}/${rel}`
   fsMkdirp(st, path.dirname(abs), mtime)
@@ -572,6 +581,7 @@ function seedFiles(st, t) {
     fsAdd(st, `${site}/src/pages/index.astro`, '---\nimport Layout from "../layouts/Layout.astro"\nimport hero from "../assets/hero.webp"\n---\n<Layout title="Acme — Ship faster">\n  <h1>Ship faster</h1>\n</Layout>\n', t - 62 * MIN)
     fsAdd(st, `${site}/src/styles/global.css`, ':root { --brand: #6366f1; }\nbody { font-family: Inter, sans-serif; }\n', t - 9 * DAY)
     fsAdd(st, `${site}/package.json`, '{\n  "name": "acme-website",\n  "version": "1.4.0",\n  "scripts": { "build": "astro build" }\n}\n', t - 9 * DAY)
+    fsAdd(st, `${site}/preview/pricing.html`, PRICING_HTML, t - 60 * MIN, 'text/html')
     fsAdd(st, `${site}/attachments/2026-10/hero-mobile.png`, PLACEHOLDER_SVG('hero-mobile.png'), t - 70 * MIN, 'image/png')
     fsAdd(st, `${topicPath('acme', 'seo')}/keywords.csv`, 'keyword,volume,difficulty,cluster\nkanban for small teams,2400,18,kanban\nproject management tool,40500,72,generic\ntask board free,5400,31,kanban\n', t - 3 * HOUR)
     fsAdd(st, `${topicPath('acme', 'seo')}/reports/2026-W40.md`, '# SEO report — week 40\n\n- Clicks: 3,412 (+12 %)\n- Impressions: 88,903 (+4 %)\n', t - 2 * DAY)
@@ -1680,6 +1690,8 @@ R('GET', '/api/files/raw', ({ q, req, res }) => {
   }
   return RAW
 })
+// the page of an HTML file (the real server: a short-lived signed URL with its relative assets)
+R('GET', '/api/files/site-url', ({ q }) => ({ url: `/api/files/raw?path=${encodeURIComponent(absPath(q.get('path')))}` }))
 R('GET', '/api/files/thumb', ({ q, res }) => {
   const abs = absPath(q.get('path'))
   const w = Math.min(1024, Math.max(32, parseInt(q.get('w') || '320', 10) || 320))
