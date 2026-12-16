@@ -213,6 +213,22 @@ def test_keycheck_scrub_base64():
     assert "ghp_" + "a" * 36 not in keychecks._scrub("other ghp_" + "a" * 36, value)    # the logs' rules too
 
 
+def test_keycheck_scrub_wrapped_and_glued_base64():
+    import base64
+    import textwrap
+    value = "Zq8xR2mN7vB4kL9pW3sT6yH1cF5gJ0dE-aU8iO2eQ4rX7nM5bV9zK3lP6wS1tY0hG"      # no known prefix
+    for user in ("user", "u", "me"):                                                    # every base64 alignment
+        b64 = base64.b64encode(f"{user}:{value}".encode()).decode()
+        for shown in ("\n".join(textwrap.wrap(b64, 76)), "\n".join(textwrap.wrap(b64, 64))):    # base64, openssl
+            out = keychecks._scrub(f"$ printf ... | base64\n{shown}\nexit 0", value)
+            assert all(line not in out for line in shown.splitlines()) and "exit 0" in out, out
+        for prefix in ("https://api.example.com/v1/", "https://api.example.com/", "GET /x/", "/abc"):
+            out = keychecks._scrub(f"GET {prefix}{b64} 401", value)
+            assert b64[8:40] not in out and "401" in out, out
+    assert keychecks._scrub("GET https://api.example.com/v1/dXNlcjpvdGhlcg== 200", value) == \
+        "GET https://api.example.com/v1/dXNlcjpvdGhlcg== 200"
+
+
 def test_key_check_api(client, mx):
     vault.put("API_TOKEN", "tok_abc_secret_9")
     assert client.put("/api/secrets/NOPE/check", json={"command": "true"}).status_code == 404

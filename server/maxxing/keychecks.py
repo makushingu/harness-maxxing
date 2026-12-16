@@ -37,13 +37,17 @@ def _ref(name: str) -> str:
     return f"key:{name}#check"
 
 
-_B64 = re.compile(r"[A-Za-z0-9+/_-]{8,}={0,2}")
+# a run, with the full lines before it when it is wrapped (`base64` cuts at 76 columns, openssl at 64)
+_B64 = re.compile(r"(?:[A-Za-z0-9+/_-]{60,}\r?\n)*[A-Za-z0-9+/_-]{8,}={0,2}")
+_ALPHABETS = (re.compile(r"[^A-Za-z0-9+/]"), base64.b64decode), (re.compile(r"[^A-Za-z0-9_-]"), base64.urlsafe_b64decode)
+_PIECE = 12                                     # a decoded run holding this many characters of the value in a row
 
 
 def _scrub(text: str, value: str) -> str:
     """The output without the value (and without its lines' halves when the value spans several lines), nor any
-    base64 that holds it (`curl -v -u user:$KEY` prints `Authorization: Basic <base64 of user:key>`), nor any
-    secret the logs hide."""
+    base64 that holds it or 12 characters of it in a row (`curl -v -u user:$KEY` prints `Authorization: Basic
+    <base64 of user:key>`; `base64` wraps at 76 columns; a URL path glues it to other characters), nor any secret
+    the logs hide."""
     if value:
         text = text.replace(value, "[hidden]")
         parts = [value] if len(value) >= 6 else []
@@ -52,15 +56,24 @@ def _scrub(text: str, value: str) -> str:
                 text = text.replace(part, "[hidden]")
                 parts.append(part)
 
+        pieces = {p[i:i + _PIECE] for p in parts for i in range(len(p) - _PIECE + 1)}
+
+        def holds(raw: str) -> bool:
+            return any(p in raw for p in parts) or any(raw[i:i + _PIECE] in pieces for i in range(len(raw) - _PIECE + 1))
+
         def hide(m: re.Match) -> str:
+            # every offset: a run glued to a URL path ("/v1/<base64>") does not start on the base64's 4-char boundary
             tok = m.group(0)
-            for decode in (base64.b64decode, base64.urlsafe_b64decode):
-                try:
-                    raw = decode(tok + "=" * (-len(tok) % 4)).decode("utf-8", "replace")
-                except (ValueError, TypeError):
-                    continue
-                if any(p in raw for p in parts):
-                    return "[hidden]"
+            for other, decode in _ALPHABETS:
+                clean = other.sub("", tok)
+                for i in range(4):
+                    chunk = clean[i:]
+                    try:
+                        raw = decode(chunk[:len(chunk) // 4 * 4]).decode("utf-8", "replace")
+                    except (ValueError, TypeError):
+                        continue
+                    if holds(raw):
+                        return "[hidden]"
             return tok
         if parts:
             text = _B64.sub(hide, text)
