@@ -216,8 +216,10 @@ def model_of(spec) -> str:
 def tool_events(part: dict, servers: set[str]) -> list[dict]:
     """An OpenCode tool part (completed or failed) -> Harness's tool_use and tool_result events."""
     name = str(part.get("tool") or "tool")
-    state = part.get("state") or {}
-    raw = state.get("input") or {}
+    state = part.get("state")
+    state = state if isinstance(state, dict) else {}      # a damaged event: the tool shown, never the turn stopped
+    raw = state.get("input")
+    raw = raw if isinstance(raw, dict) else {}
     srv = ""
     if name in TOOLS:
         kind, fields = TOOLS[name]

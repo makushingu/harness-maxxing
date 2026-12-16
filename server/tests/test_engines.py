@@ -1150,6 +1150,11 @@ def test_an_odd_opencode_event_keeps_the_turn_and_says_what_opencode_said():
         t.on({"type": "step_finish", "part": part})
     t.on({"type": "step_finish", "part": {"tokens": {"input": 5, "output": 2, "reasoning": 1}, "cost": 0.25}})
     assert t.usage["input"] == 5 and t.usage["output"] == 3 and t.cost == 0.25
+    t.servers = set()
+    for part in ({"tool": "bash", "state": "error"}, {"tool": "bash", "state": {"input": ["ls"]}},
+                 {"tool": "github_x", "state": {"input": [["a", "b", "c"]]}}, {"tool": "todowrite", "state": [1]}):
+        t.on({"type": "tool_use", "part": part})        # a damaged tool part: shown as an empty call
+    assert [e["type"] for e in t.step[-8:]] == ["tool_use", "tool_result"] * 4
 
 
 @needs_bwrap
