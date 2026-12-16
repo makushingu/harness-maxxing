@@ -900,6 +900,51 @@ def j_rename_long(r: Run) -> None:
     pg.keyboard.press("Escape")
     r.healthy(pg)
 
+def _mcp_quick(r: Run, size, phone: bool) -> None:
+    r.mock.scenario("ready")
+    pg = r.page(size)
+    r.go(pg, "/settings/mcp")
+    pg.get_by_role("button", name="Quick connect").click()
+    dialog = pg.get_by_role("dialog")
+    dialog.wait_for()
+    box = dialog.bounding_box()
+    if box["x"] < -1 or box["x"] + box["width"] > size["width"] + 1:
+        raise Failure("the quick connect dialog goes past the screen")
+    dialog.get_by_role("textbox", name="Search a service").fill("context")
+    dialog.get_by_role("button", name=re.compile("^Context7")).click()                # no sign-in: a click to add
+    dialog.get_by_role("button", name="Add", exact=True).click()
+    dialog.get_by_role("heading", name="context7 added").wait_for()
+    dialog.get_by_role("button", name="Done").click()
+    dialog.wait_for(state="hidden")
+    if not pg.locator("main").get_by_text("context7").count():
+        raise Failure("the server added by the quick connect is not in the list")
+    # A service that needs a key: found in Settings -> Keys, the add is possible; without the key it stays off.
+    pg.get_by_role("button", name="Quick connect").click()
+    dialog.get_by_role("button", name=re.compile("^Context7")).get_by_text("Added").wait_for()
+    dialog.get_by_role("button", name=re.compile("^GitHub")).click()
+    dialog.get_by_text("GITHUB_TOKEN found").wait_for()
+    if dialog.get_by_role("button", name="Add", exact=True).is_disabled():
+        raise Failure("a service whose key exists cannot be added")
+    r.mock.call("DELETE", "/api/secrets/GITHUB_TOKEN")
+    r.go(pg, "/settings/mcp")
+    pg.get_by_role("button", name="Quick connect").click()
+    dialog.get_by_role("button", name=re.compile("^GitHub")).click()
+    dialog.get_by_role("link", name="Open Settings").wait_for()
+    if not dialog.get_by_role("button", name="Add", exact=True).is_disabled():
+        raise Failure("a service that needs a key can be added while the key is missing")
+    r.healthy(pg, phone=phone)
+
+
+def j_mcp_quick(r: Run) -> None:
+    """MCP quick connect: pick a service, add it, see it in the list; a service that needs a missing key cannot be added."""
+    _mcp_quick(r, DESKTOP, False)
+
+
+def j_mcp_quick_phone(r: Run) -> None:
+    """The same on a phone: the dialog stays inside the screen."""
+    _mcp_quick(r, PHONE, True)
+
+
 JOURNEYS = {
     "guide": j_guide, "pages": j_pages, "pages-phone": j_pages_phone, "pages-fr": j_pages_fr,
     "pages-fr-phone": j_pages_fr_phone, "pages-translated": j_pages_translated,
@@ -909,6 +954,7 @@ JOURNEYS = {
     "setting-saved": j_setting_saved, "settings-nav": j_settings_nav, "files": j_files, "team": j_team, "nav": j_nav,
     "usage-agents": j_usage_agents, "memory-review": j_memory_review, "webhook-secret": j_webhook_secret, "logs-search": j_logs_search, "turn-details": j_turn_details, "community": j_community, "guide-tools": j_guide_tools,
     "push-feed": j_push_feed, "share": j_share, "task-start": j_task_start, "verify": j_verify, "merge-gate": j_merge_gate, "rename-menu": j_rename_menu, "rename-refused": j_rename_refused, "rename-long": j_rename_long, "sign-out": j_sign_out,
+    "mcp-quick": j_mcp_quick, "mcp-quick-phone": j_mcp_quick_phone,
 }
 
 

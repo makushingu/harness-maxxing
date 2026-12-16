@@ -157,6 +157,7 @@ function buildState(scenario) {
     },
     backup: { configured: false, repo: null, private: null, schedule: '40 4 * * *', include: ['tasks.json', 'extensions/**', '.claude/skills/**'], always: ['**/CLAUDE.md', '**/memory.md'], history: [] },
     secrets: [],
+    mcp: [], // servers added with POST /api/mcp
     services: SERVICES.map(([name, label], i) => ({ name, label, active: true, enabled: true, since: t - 12 * DAY - i * 40, state: 'running' })),
     layout: { order: ['activity', 'tasks-today', 'crons', 'server', 'shop-sales', 'uptime', 'backup', 'telegram', 'claude-usage'], hidden: ['claude-usage'] },
     widgetUpdated: {},
@@ -2185,6 +2186,22 @@ R('POST', '/api/settings/feedback', async ({ body }) => {
   await sleep(300)
   return { ok: true }
 })
+
+// MCP servers: the list, an add (same name and scope refused) and a check, enough for the quick connect dialog.
+R('GET', '/api/mcp', () => ({ servers: S.mcp, checking: false, checked_at: null, config_file: '~/.claude.json', auto: false }))
+R('POST', '/api/mcp', ({ body }) => {
+  const where = String(body.where || '')
+  if (S.mcp.some((m) => m.name === body.name && (m.where.path || '') === where)) fail(409, 'exists', 'A server with this name already exists')
+  const id = `${body.name}@${where || 'user'}`
+  const keys = [...JSON.stringify(body.headers || {}).matchAll(/\$\{([A-Z0-9_]+)\}/g)].map((m) => m[1])
+  S.mcp.push({
+    id, name: body.name, scope: where ? 'local' : 'user', type: body.type, url: body.url, command: body.command, headers: body.headers,
+    where: { rel: where || null, project: null, topic: null, exists: true, path: where || null },
+    literal_secret: false, keys, state: body.url && !keys.length && /sentry|linear/.test(body.url) ? 'needs_auth' : 'connected', detail: null,
+  })
+  return { id, exposed: [] }
+})
+R('POST', '/api/mcp/check', () => ({ ok: true }))
 
 const secretOut = (s) => ({ name: s.name, note: s.note, expose: s.expose, updated: s.updated, preview: s.value.slice(0, 4) + '…' })
 R('GET', '/api/secrets', () => S.secrets.map(secretOut))

@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- MCP quick connect (`features/mcp/QuickConnectDialog.tsx`, catalogue `quick-catalog.ts`): web only, no API change. It posts the same body as the manual form (`POST /api/mcp`); keys are sent as `${NAME}` headers. A catalogue entry is one object (`id` = server name, `auth`, `url` or `command`, optional `key` / `folder`) plus a `mcp.quick.svc.<id>` description in every language. The wizard is mounted only while the dialog is open (its queries run then). The mock (`web/mock/server.mjs`) serves `GET/POST /api/mcp` and `POST /api/mcp/check`; journeys `mcp-quick` and `mcp-quick-phone`.
+
 ## 2.1.2 - 2026-12-16
 
 - Audit 15/12 (gpt-6.3-astra, 205 fixes, one commit + test each): see `git log v2.1.1..v2.1.2`. Contract changes are in API.md (files write `create_only` / `409 exists`, `409 ambiguous`, mail `cursor`/`next`, messaging `/link` `409 off`, code undo `400 too_many`, files move of a project/topic `400 bad_path`, backup restore `crons_error`). Link protocol: `file_write` `part`/`done` (PROTOCOL.md). Engines: a budget is refused on a model without a list price; swept sandbox files moved to `<state>/engines/swept/`. Harness Link 0.3.0 (link.json); the APK is still 0.2.0.

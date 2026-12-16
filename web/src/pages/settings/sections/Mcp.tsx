@@ -1,10 +1,11 @@
 import * as React from 'react'
 import { Link } from 'react-router'
-import { KeyRound, LogIn, MoreHorizontal, Plug, Plus, RefreshCw, Trash2, X } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { KeyRound, LogIn, MoreHorizontal, Plug, Plus, RefreshCw, Sparkles, Trash2, X } from 'lucide-react'
 import { useMcp, useMcpAdd, useMcpAuto, useMcpCheck, useMcpRemove, useSecrets, useTopics } from '@/lib/queries'
-import { errorMessage } from '@/lib/api'
+import { api, errorMessage } from '@/lib/api'
 import { fmtRelative } from '@/lib/format'
-import type { McpServer, McpState } from '@/lib/types'
+import type { McpServer, McpState, McpView } from '@/lib/types'
 import { useLang, useT, type TKey } from '@/i18n'
 import {
   Badge,
@@ -36,6 +37,7 @@ import { Combobox } from '@/components/ui/combobox'
 import { Callout, SettingRow } from '@/features/common'
 import { SettingsCard, SectionStack } from './ui'
 import { ConnectDialog } from '@/features/mcp/ConnectDialog'
+import { QuickConnectDialog } from '@/features/mcp/QuickConnectDialog'
 
 const NAME_RE = /^[A-Za-z0-9_.-]{1,64}$/
 // Same rule as the server (mcp._has_literal): a long token mixing letters and digits, outside ${KEY} references.
@@ -293,6 +295,14 @@ export function McpSection() {
   const auto = useMcpAuto()
   const [adding, setAdding] = React.useState(false)
   const [connecting, setConnecting] = React.useState<McpServer | null>(null)
+  const [quick, setQuick] = React.useState(false)
+  const qc = useQueryClient()
+  // A server just added by the quick connection: read the list again (same key as useMcp) and open its sign-in.
+  const connectById = async (id: string) => {
+    const view = await qc.fetchQuery({ queryKey: ['mcp'], queryFn: () => api.get<McpView>('/api/mcp') })
+    const s = view.servers.find((x) => x.id === id)
+    if (s) setConnecting(s)
+  }
   const servers = data?.servers || []
   const checking = data?.checking || check.isPending
   return (
@@ -307,6 +317,9 @@ export function McpSection() {
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="outline" onClick={() => check.mutate()} disabled={checking || !servers.length}>
               <RefreshCw className={checking ? 'animate-spin' : undefined} /> {checking ? t('mcp.checking') : t('mcp.check')}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setQuick(true)}>
+              <Sparkles /> {t('mcp.quick.open')}
             </Button>
             <Button size="sm" onClick={() => setAdding(true)}>
               <Plus /> {t('mcp.add')}
@@ -345,6 +358,7 @@ export function McpSection() {
         </SettingRow>
       </SettingsCard>
       <AddDialog open={adding} onOpenChange={setAdding} />
+      <QuickConnectDialog open={quick} onOpenChange={setQuick} onManual={() => { setQuick(false); setAdding(true) }} onConnect={(id) => void connectById(id)} />
       <ConnectDialog server={connecting} onClose={() => setConnecting(null)} />
     </SectionStack>
   )

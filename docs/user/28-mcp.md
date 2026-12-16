@@ -29,6 +29,21 @@ Click a topic to open it. When a topic is renamed its servers follow it; a delet
 
 States are checked in the background when you open the page and with **Check** (a few seconds per topic).
 
+## Quick connect
+
+**Quick connect** (the sparkles button) is a menu of known services: Claude's GitHub, Context7, Sentry, Linear,
+Notion, Figma, Cloudflare docs, Supabase, Stripe, Hugging Face, and three programs that run on this server
+(Filesystem, Fetch, Memory). Search or filter by category, pick one, then:
+
+1. **Configure**: the name, **Where** it applies, and, depending on the service, a **key** (chosen among the keys of
+   **Settings -> Keys**, sent as `${KEY_NAME}`, never copied), or a **folder** for Filesystem. A service that needs a
+   key cannot be added until the key exists; the dialog links to **Settings -> Keys**.
+2. **Add**: the server is saved like one added by hand. A service you already added shows **Added** in the menu.
+3. **Sign in** (services with a sign-in) or **Check the state**.
+
+Local programs are downloaded the first time they run (`npx` or `uvx`), so they need Node.js or `uv` on the server.
+A service that is not in the menu: **Another server (manual)**.
+
 ## Add a server
 
 Simplest: ask Claude in the topic that needs it - "connect the MCP of `<service>`, here is its address". Or

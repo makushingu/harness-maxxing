@@ -5,6 +5,9 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+New:
+- **Quick connect for MCP.** Settings -> MCP has a **Quick connect** menu: pick GitHub, Context7, Sentry, Linear, Notion, Figma, Cloudflare docs, Supabase, Stripe, Hugging Face, Filesystem, Fetch or Memory, and its address or command is filled in. Keys are chosen from Settings -> Keys and never copied; services with a sign-in offer **Sign in** right after the add.
+
 ## 2.1.2 - 2026-12-16
 
 New:
