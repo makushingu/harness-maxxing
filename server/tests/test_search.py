@@ -630,3 +630,96 @@ def test_a_session_without_a_log_is_not_read_again_while_nothing_changes(client,
     search.refresh()
     search.refresh()
     assert reads == []
+
+
+# ---- hybrid mode (text + vectors) ------------------------------------------------------------------
+def _fake_embed(monkeypatch, calls=None):
+    """A tiny meaning space: 'invoice' and 'bill' share an axis, 'garden' has its own."""
+    axes = [("invoice", "bill", "facture"), ("garden", "plant")]
+
+    def embed(texts, model):
+        if calls is not None:
+            calls.append(list(texts))
+        return [[float(any(w in t.lower() for w in ws)) + 0.01 for ws in axes] for t in texts]
+    monkeypatch.setattr(search, "_embed", embed)
+
+
+def _hybrid_on(monkeypatch):
+    cfg = {**config.load_config(), "local_models_feature": True, "search_embed_model": "nomic-embed-text"}
+    monkeypatch.setattr(config, "load_config", lambda: dict(cfg))
+    monkeypatch.setattr(search, "_embed_down_at", 0.0)
+
+
+def _notes(mx):
+    d = config.workspace() / "projects" / "acme" / "topics" / "blog"
+    d.mkdir(parents=True)
+    (d / "bills.md").write_text("The invoice for March was paid late, send the bill again next week.\n")
+    (d / "garden.md").write_text("Water the garden and move the plant pots before the frost arrives.\n")
+    search.refresh()
+
+
+def test_hybrid_finds_by_meaning_when_no_word_matches(client, mx, monkeypatch):
+    _notes(mx)
+    _hybrid_on(monkeypatch)
+    _fake_embed(monkeypatch)
+    assert search.embed_pending() == 2
+    assert not search.search("facture", ["file"])["results"]          # the text search alone finds nothing
+    r = client.get("/api/search", params={"q": "facture", "mode": "hybrid"}).json()
+    assert r["mode"] == "hybrid" and r["results"][0]["title"] == "bills.md"
+
+
+def test_hybrid_fuses_both_rankings(client, mx, monkeypatch):
+    _notes(mx)
+    _hybrid_on(monkeypatch)
+    _fake_embed(monkeypatch)
+    search.embed_pending()
+    r = search.hybrid("invoice garden", ["file"], loose=True)
+    assert {x["title"] for x in r["results"]} == {"bills.md", "garden.md"}
+    both = next(x for x in r["results"] if x["title"] == "bills.md")
+    assert both["score"] > 1 / (search.RRF_K + 2) and "\x02" in both["snippet"]   # in both lists: more than one rank
+
+
+def test_hybrid_is_off_by_default_and_falls_back_to_text(client, mx, monkeypatch):
+    _notes(mx)
+    calls: list = []
+    _fake_embed(monkeypatch, calls)
+    assert search.embed_pending() == 0 and not calls                   # no model configured: nothing is sent
+    r = client.get("/api/search", params={"q": "garden", "mode": "hybrid"}).json()
+    assert r["mode"] == "text" and r["results"][0]["title"] == "garden.md" and not calls
+    assert "mode" not in client.get("/api/search", params={"q": "garden"}).json()
+    _hybrid_on(monkeypatch)
+    monkeypatch.setattr(search, "_embed", lambda texts, model: None)   # the model does not answer
+    assert search.embed_pending() == 0 and search._embed_down_at       # ...and is left alone for a while
+    r = client.get("/api/search", params={"q": "garden", "mode": "hybrid"}).json()
+    assert r["mode"] == "text" and r["results"][0]["title"] == "garden.md"
+
+
+def test_vectors_follow_the_rows_and_the_model(mx, monkeypatch):
+    _notes(mx)
+    _hybrid_on(monkeypatch)
+    calls: list = []
+    _fake_embed(monkeypatch, calls)
+    assert search.embed_pending() == 2 and search.embed_pending() == 0   # incremental: nothing embedded twice
+    note = config.workspace() / "projects" / "acme" / "topics" / "blog" / "garden.md"
+    note.write_text("Another long sentence about the garden and its plant beds, rewritten.\n")
+    os.utime(note, (time.time() + 5, time.time() + 5))
+    search.refresh()
+    assert search.embed_pending() == 1                                 # only the rewritten file
+    gone = config.workspace() / "projects" / "acme" / "topics" / "blog" / "bills.md"
+    gone.unlink()
+    search.refresh()
+    assert search._db().execute("SELECT COUNT(*) FROM vec").fetchone()[0] == 1   # its vector left with the row
+    cfg = {**config.load_config(), "local_models_feature": True, "search_embed_model": "bge-m3"}
+    monkeypatch.setattr(config, "load_config", lambda: dict(cfg))
+    assert search.embed_pending() == 1                                 # another model: everything embedded again
+
+
+def test_the_search_command_has_a_semantic_flag(client, mx, monkeypatch, capsys):
+    from maxxing import cmd_search
+    _notes(mx)
+    _hybrid_on(monkeypatch)
+    _fake_embed(monkeypatch)
+    search.embed_pending()
+    assert [r["title"] for r in cmd_search.find("facture", ["file"], 5)[0]] == []
+    res, loose = cmd_search.find("facture", ["file"], 5, semantic=True)
+    assert res[0]["title"] == "bills.md" and not loose
