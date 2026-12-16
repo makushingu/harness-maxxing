@@ -826,3 +826,17 @@ def test_a_summary_needs_two_messages_claude_can_read(client, sent, monkeypatch)
     team.send(cid, "three")
     m = team.summarize(cid)
     assert m["summary"]["count"] == 2 and len(seen) == 1   # the deleted message is not counted
+
+
+def test_the_default_summary_follows_arrival_not_the_senders_clock(client, sent, monkeypatch):
+    seen: list[str] = []
+    _fake_claude(monkeypatch, seen)
+    cid = team.create_chat("dm", [teampeer.pid(LEA)])["id"]
+    team.send(cid, "one")
+    team.send(cid, "two")
+    first = team.summarize(cid)
+    for i, t in enumerate(("three", "four")):          # Lea's clock is 5 minutes slow: her messages say they were
+        team.apply_remote(LEA, True, {"type": "message", "chat": cid,  # written before the summary, they came after
+                                      "message": {"id": f"m_0123abc{i}", "at": first["at"] - 300 + i, "text": t}})
+    m = team.summarize(cid)
+    assert m["summary"]["count"] == 2 and "three" in seen[-1] and "four" in seen[-1] and "one" not in seen[-1]

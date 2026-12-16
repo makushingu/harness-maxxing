@@ -15,6 +15,9 @@ Fixed:
 Fixed:
 - **A Team summary is no longer paid for on almost nothing.** "Joined" or "left" lines and deleted messages no longer count toward the two messages a summary needs, and the summary's message count leaves them out.
 
+Fixed:
+- **Team summaries no longer miss a contact's messages when their clock is late.** "Since the last summary" now goes by when the messages reached you, so what a contact wrote just after a summary is in the next one.
+
 ## 2.1.2 - 2026-12-16
 
 New:
