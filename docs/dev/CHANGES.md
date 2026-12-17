@@ -57,6 +57,11 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   interface `mx0` with an address is added in its network namespace (`nsenter -n`, best effort, root only): with the
   loopback alone (PrivateNetwork) Chromium reports `navigator.onLine` false. Nothing is routed through it. Tests in
   `test_browser.py`.
+- Harness Browser, links to applications. `rules.APP_LINK_GUARD`: a script the watcher adds to every page
+  (`Page.addScriptToEvaluateOnNewDocument`, world `rules.APP_LINK_WORLD`) cancels the `navigate` event of a
+  destination that is not http(s), about, blob, data or javascript. Policy: `URLBlocklist` gets `*` and
+  `URLAllowlist` `rules.WEB_SCHEMES`, so what is not the web is refused even without the script. Test updated in
+  `test_browser.py`.
 - Files listing: `api/files._scan_entry` falls back to `stat(follow_symlinks=False)` when following the link fails
   (dangling link, loop): the entry is a `file` with the link's own size and mtime; `read`/`raw` answer 404 on it.
 - Webhooks times: `webhooks.data_csv` (column `at`, still without an offset) and `cmd_webhooks._when` build their

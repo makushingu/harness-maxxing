@@ -1019,6 +1019,11 @@ Modules:
   FedCM itself is drawn by Chromium in its window: Claude's tools do not see it.
   `unit._online`: PrivateNetwork leaves the loopback alone and Chromium then says `navigator.onLine` false (sites
   answer "You are offline"); an unused dummy interface `mx0` with an address, added from the server, makes it true.
+  Links to applications (`tiktok://`, `mailto:`...): a real window answered them with "Open xdg-open?", a window of
+  Chromium itself that no tool sees or closes and that takes every click and key of the page. Two layers refuse them:
+  the watcher runs `rules.APP_LINK_GUARD` in every page (own world, `navigate` event cancelled: the page stays as it
+  is), and the policy refuses what is not the web (`URLBlocklist` `*`, `URLAllowlist` `rules.WEB_SCHEMES`) - alone, it
+  would replace a tab that opens such a link with "This page is blocked".
 - `tabs` the tabs of a profile, `rules` (pages never opened, a list of sites, Chromium policy, `rules.json` DevTools command rules), `relay`
   (DevTools between a client and `cdp.sock`, filtered), `view` (what a turn's tools see: only the tabs and pages of their navigator - other navigators' events dropped,
   auto-attached foreign tabs detached at once, `Target.getTargets` filtered, commands naming a foreign target refused,

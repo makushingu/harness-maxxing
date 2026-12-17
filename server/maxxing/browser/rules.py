@@ -284,13 +284,35 @@ def refusal(cmd: dict | None, reason: str) -> str | None:
 
 
 # ---- Chromium policy ---------------------------------------------------------------------------------------------
+# what a page may be made of once everything else is refused (policy, URLAllowlist)
+WEB_SCHEMES = ("http://*", "https://*", "about:*", "blob:*", "data:*", "ws://*", "wss://*")
+
+
+# Run in every page before its own scripts, in a world of its own (the page does not see it): a link to an application
+# (tiktok://, mailto:...) is cancelled and the page stays as it is. Without it the policy below still refuses the
+# link, but a link opened in the whole tab replaces the page with "This page is blocked" and its state is lost.
+APP_LINK_GUARD = """(() => {
+  if (!self.navigation) return;
+  navigation.addEventListener('navigate', (e) => {
+    try {
+      const p = new URL(e.destination.url).protocol;
+      if (!/^(https?|about|blob|data|javascript):$/.test(p) && e.cancelable) e.preventDefault();
+    } catch (_) {}
+  });
+})()"""
+APP_LINK_WORLD = "mx-guard"
+
+
 def policy(downloads: bool = False) -> dict:
     """The managed policy of one browser (any public site: the proxy refuses local hosts)."""
     p: dict = {
-        "URLBlocklist": list(BLOCKED_PAGES),
-        # the suggestions under the address bar of a real window (the noVNC display) are a page of Chromium itself:
-        # blocked with chrome://*, it showed "This page is blocked" under the bar at every key
-        "URLAllowlist": ["chrome://omnibox-popup.top-chrome"],
+        # "*": anything that is not the web is refused - a page that opens an application of the computer (tiktok://,
+        # mailto:, zoommtg:...) makes a Chromium with a window ask "Open xdg-open?", a window of Chromium itself
+        # that Claude's tools neither see nor close and that takes every click and key of the page
+        "URLBlocklist": [*BLOCKED_PAGES, "*"],
+        # the web stays open (the list wins over the blocklist), and the suggestions under the address bar of a real
+        # window, a page of Chromium itself: blocked with chrome://*, it showed "This page is blocked" at every key
+        "URLAllowlist": [*WEB_SCHEMES, "chrome://omnibox-popup.top-chrome"],
         "DownloadRestrictions": 0 if downloads else 3,
         "PasswordManagerEnabled": False, "AutofillAddressEnabled": False, "AutofillCreditCardEnabled": False,
         "BackgroundModeEnabled": False, "MetricsReportingEnabled": False, "TranslateEnabled": False,
