@@ -66,6 +66,19 @@ def _ask(question: str, expect: tuple[str, ...]) -> bool:
         return False
 
 
+def again_cmd(base: list[str], a) -> str:
+    """The command to run again once the owner agreed, quoted for a shell, with the options given (--force...)."""
+    import shlex
+    args = list(base)
+    if getattr(a, "kind", None):
+        args += ["--kind", a.kind]
+    if getattr(a, "source", ""):
+        args += ["--source", a.source]
+    if getattr(a, "force", False):
+        args.append("--force")
+    return shlex.join(args)
+
+
 def confirm(r: dict, yes: bool, read: bool, sha256: str | None, again: str) -> tuple[int, bool]:
     """(0, read_it) when the owner agreed, else (exit code, False) after saying why."""
     danger = r["counts"]["danger"]
@@ -109,7 +122,7 @@ def _handler(a) -> int:
                 print("error: the content is not the one that was checked (--sha256 differs): nothing installed. "
                       "Read this report.", file=sys.stderr)
                 return 1
-            code, read_it = confirm(r, a.yes, a.read, a.sha256, f"maxxing community install {a.path}")
+            code, read_it = confirm(r, a.yes, a.read, a.sha256, again_cmd(["maxxing", "community", "install", a.path], a))
             if code:
                 return code
             done = community.install(a.path, r["sha256"], read_it=read_it, force=a.force, source=a.source, kind=a.kind)

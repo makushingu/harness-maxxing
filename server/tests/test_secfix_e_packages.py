@@ -505,3 +505,14 @@ def test_a_download_or_decode_then_run_far_apart_on_a_long_line_is_found(mx, tmp
         t = time.monotonic()
         r = community.report(_ext(tmp_path, {"a.js": unit * (1000000 // len(unit))}, name=f"big{len(unit)}"))
         assert time.monotonic() - t < 3 and not _codes(r, "danger") & {"encoded-run", "download-run"}
+
+
+def test_cli_the_command_to_run_again_is_quoted_and_complete(mx, tmp_path, capsys, monkeypatch):
+    import shlex
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    src = _ext(tmp_path / "my dir", {"api.py": "import os\nK = os.environ['GH_TOKEN']\n"})
+    assert cli.main(["community", "install", str(src), "--kind", "extension", "--source", "gh:x/y 1", "--force"]) == 3
+    line = next(ln for ln in capsys.readouterr().err.splitlines() if "maxxing community install" in ln)
+    args = shlex.split(line)
+    assert args[3] == str(src) and args[args.index("--kind") + 1] == "extension"
+    assert args[args.index("--source") + 1] == "gh:x/y 1" and "--force" in args

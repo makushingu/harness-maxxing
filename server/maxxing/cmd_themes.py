@@ -89,7 +89,7 @@ def _install(a):
         return None, 1
     read_it = False
     if risky or a.yes:
-        code, read_it = cmd_community.confirm(r, a.yes, a.read, a.sha256, f"maxxing themes install {a.folder}")
+        code, read_it = cmd_community.confirm(r, a.yes, a.read, a.sha256, cmd_community.again_cmd(["maxxing", "themes", "install", a.folder], a))
         if code:
             return None, code
     try:
