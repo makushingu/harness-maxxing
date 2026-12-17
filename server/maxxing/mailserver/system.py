@@ -562,6 +562,21 @@ def uninstall(purge: bool = False) -> None:
 DB_FILES = ("email.db", "email.db-wal", "email.db-shm")
 
 
+def purge_left(limit: int = 5) -> list[str]:
+    """After uninstall(purge=True): what of the data folder could not be deleted (a folder on another disk, a read
+    error...), at most `limit` paths. The marks a purge keeps on purpose are not counted."""
+    root, kept = store.root(), {_ours(), _was_on(), _was_on().parent}
+    out: list[str] = []
+    for base, dirs, files in os.walk(root):
+        for name in [*dirs, *files]:
+            p = Path(base) / name
+            if p not in kept and not (p.is_dir() and not p.is_symlink()):
+                out.append(str(p))
+                if len(out) >= limit:
+                    return out
+    return out
+
+
 def restore_data() -> bool:
     """Bring back the database an uninstall put aside (the Maildirs and the DKIM keys never left)."""
     old = store.root() / "email.db.removed"

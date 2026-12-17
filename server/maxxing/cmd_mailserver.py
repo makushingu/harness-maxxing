@@ -146,12 +146,17 @@ def _handler(a) -> int:
                       (" and its mail is deleted)" if a.purge else "; the mail stays on disk)"), file=sys.stderr)
                 return 2
             dns = mailserver.uninstall(a.purge)
+            left = system.purge_left() if a.purge else []
+            if left:
+                print("mailserver: some of its data could not be deleted, delete it by hand: " + ", ".join(left),
+                      file=sys.stderr)
             if a.json:
-                _json({"uninstalled": True, "purged": a.purge, "dns": dns})
-                return 0
-            print("mail server stopped" + (" and its data deleted" if a.purge else f"; its data stays in {store.root()}"))
+                _json({"uninstalled": True, "purged": a.purge and not left, "left": left, "dns": dns})
+                return 1 if left else 0
+            print("mail server stopped" + ("" if not a.purge else " but its data was not all deleted" if left
+                                           else " and its data deleted") + ("" if a.purge else f"; its data stays in {store.root()}"))
             _unpublished(dns)
-            return 0
+            return 1 if left else 0
         if a.action == "check":
             st = mailserver.check(a.domain)
             _json(st) if a.json else _status(st)

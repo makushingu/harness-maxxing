@@ -1182,3 +1182,20 @@ def test_a_failed_restart_reload_or_postconf_is_an_error(mx, monkeypatch):
                  lambda: system.set_postfix({"relayhost": ""})):
         with pytest.raises(store.MailServerError):
             call()
+
+
+def test_a_purge_that_leaves_data_says_so(ms, monkeypatch, capsys):
+    from maxxing import cli, cmd_mailserver  # noqa: F401
+    mailserver.install("example.com")
+    assert cli.main(["mailserver", "uninstall", "--yes", "--purge"]) == 0
+    assert "and its data deleted" in capsys.readouterr().out and system.purge_left() == []
+    mailserver.install("example.com")
+    (store.mail_dir() / "ann" / "cur").mkdir(parents=True, exist_ok=True)
+    (store.mail_dir() / "ann" / "cur" / "1.eml").write_text("mail")
+
+    def stuck(path, ignore_errors=False, **kw):                  # a folder on another disk: nothing goes
+        pass
+    monkeypatch.setattr(system.shutil, "rmtree", stuck)
+    assert cli.main(["mailserver", "uninstall", "--yes", "--purge"]) == 1
+    out = capsys.readouterr()
+    assert "not all deleted" in out.out and str(store.root()) in out.err
