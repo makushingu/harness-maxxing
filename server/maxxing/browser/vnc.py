@@ -1,4 +1,5 @@
-"""The noVNC display of a profile (its `display` is "vnc", browser.display_of): the alternative to the live view.
+"""The screen of the Harness Browser (browser.display() is "vnc" once Xvfb, x11vnc and noVNC are installed - no setting:
+without them the browser runs headless with the live view).
 
 Chromium runs with a real window on a virtual screen inside the profile's unit (unit.py, host.sh: Xvfb + x11vnc on
 `run/<pid>/vnc.sock`), so everything else of the Harness Browser stays as it is: profiles, sign-ins, exits, the tools of

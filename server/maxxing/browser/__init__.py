@@ -42,14 +42,10 @@ MCP_NAME = "maxxing-browser"                  # the name of its MCP server in ev
 MAIN = "main"
 DIRECT = "direct"
 DEFAULTS = {"ask": True, "wait_min": 30, "downloads": False, "idle_min": 30, "tab_sleep_min": 20, "max_tabs": 12,
-            "max_active_profiles": 3, "exit_wait_s": 180, "search": "google", "display": "stream", "human": "off"}
+            "max_active_profiles": 3, "exit_wait_s": 180, "search": "google"}
 NUMBERS = {"wait_min": (1, 1440), "idle_min": (5, 1440), "tab_sleep_min": (2, 720), "max_tabs": (2, 30),
            "max_active_profiles": (1, 8), "exit_wait_s": (0, 900)}
-PROFILE_DEFAULTS = {"name": "", "exit": DIRECT, "on_exit_down": "wait", "project": "", "display": "", "human": ""}
-# How a profile's Chromium is shown: "stream" = headless, pictures over DevTools (the live view); "vnc" = a real window
-# on a virtual screen of its unit (Xvfb + x11vnc), watched through noVNC (vnc.py). A profile's "" = the global choice.
-DISPLAYS = ("stream", "vnc")
-HUMAN = ("off", "on")             # the human-like driving (human.py): the tools done as a person's hand does
+PROFILE_DEFAULTS = {"name": "", "exit": DIRECT, "on_exit_down": "wait", "project": ""}
 OWN = "own"                                    # of before the profiles per project: read as "its project's"
 OWNER_DEFAULTS = {"enabled": False, "profile": MAIN}
 SHARED_PROJECTS = ("projects/general", "projects/system")   # use `main` ("General"), no profile of their own
@@ -110,14 +106,6 @@ def clean_profile(raw: object, strict: bool = False) -> dict | None:
     # a connection that is gone stays as it is (the profile then waits, never goes direct), and never stops a save
     # of other settings: a new value is checked by set_profile
     out["exit"] = str(src.get("exit") or DIRECT)[:40]
-    if src.get("display") in DISPLAYS:
-        out["display"] = src["display"]             # its own display; "" = the global one (display_of)
-    elif src.get("display"):
-        _bad(strict, "display", "stream, vnc or empty")
-    if src.get("human") in HUMAN:
-        out["human"] = src["human"]                 # its own driving; "" = the global one (human_of)
-    elif src.get("human"):
-        _bad(strict, "human", "on, off or empty")
     project = str(src.get("project") or "")
     if project and PROJECT_RE.fullmatch(project) and project not in SHARED_PROJECTS:
         out["project"] = project                   # the project this profile is for
@@ -141,16 +129,6 @@ def clean_settings(raw: object, strict: bool = False) -> dict:
             out["search"] = src["search"]
         else:
             _bad(strict, "search", " or ".join(rules.SEARCH_ENGINES))
-    if "display" in src:
-        if src["display"] in DISPLAYS:
-            out["display"] = src["display"]
-        else:
-            _bad(strict, "display", " or ".join(DISPLAYS))
-    if "human" in src:
-        if src["human"] in HUMAN:
-            out["human"] = src["human"]
-        else:
-            _bad(strict, "human", " or ".join(HUMAN))
     for key, (lo, hi) in NUMBERS.items():
         if key in src and src[key] is not None:
             try:
@@ -209,16 +187,13 @@ def profile(pid: str, s: dict | None = None) -> dict | None:
     return next((p for p in (s or settings())["profiles"] if p["id"] == pid), None)
 
 
-def display_of(p: dict | None, s: dict | None = None) -> str:
-    """How this profile's Chromium is shown: its own choice, else the global one ("stream" or "vnc")."""
-    own = (p or {}).get("display")
-    return own if own in DISPLAYS else (s or settings()).get("display", "stream")
-
-
-def human_of(p: dict | None, s: dict | None = None) -> bool:
-    """Whether Claude's tools drive this profile the human-like way (human.py): its own choice, else the global one."""
-    own = (p or {}).get("human")
-    return (own if own in HUMAN else (s or settings()).get("human", "off")) == "on"
+def display() -> str:
+    """How Chromium runs: ONE browser, no setting. "vnc" = a real window on a virtual screen of its unit, watched and
+    taken over with noVNC (vnc.py) - the Harness Browser, once its screen is installed (`maxxing browser setup`).
+    "stream" = headless with the live view: only while this server lacks the screen (Xvfb, x11vnc, noVNC), shown in
+    Settings -> Browser with an Install button. Profiles, sign-ins and cookies are the same either way."""
+    from . import unit
+    return "vnc" if unit.vnc_available()["ok"] else "stream"
 
 
 def set_profile(values: dict, pid: str | None = None, *, new_exit: bool = True) -> dict:

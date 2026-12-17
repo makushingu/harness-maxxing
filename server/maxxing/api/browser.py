@@ -111,13 +111,11 @@ def _profile(pid: str) -> dict:
 _setup = {"running": False, "log": [], "error": None, "at": 0.0}
 
 
-def _run_setup(with_exits: bool, with_vnc: bool = False) -> None:
+def _run_setup(with_exits: bool, loop: asyncio.AbstractEventLoop | None = None) -> None:
     def line(text: str) -> None:
         _setup["log"] = (_setup["log"] + [str(text)[:300]])[-40:]
     try:
-        unit.setup(line)
-        if with_vnc:
-            unit.setup_vnc(line)
+        unit.setup(line)                             # the screen (Xvfb, x11vnc, noVNC) comes with it
         if with_exits:
             exits.setup_tools(log_line=line)
         _setup["error"] = None
@@ -129,6 +127,9 @@ def _run_setup(with_exits: bool, with_vnc: bool = False) -> None:
         unit.available(fresh=True)
         unit.vnc_available(fresh=True)
         bus.invalidate("browser")
+        if loop is not None:                         # a browser started without its screen takes it when free
+            with contextlib.suppress(Exception):
+                asyncio.run_coroutine_threadsafe(_apply_display(), loop)
 
 
 # ---- signed in ---------------------------------------------------------------------------------------------------
@@ -140,7 +141,7 @@ def _profiles_view(s: dict, navigators: list[dict] | None = None) -> list[dict]:
         b = p.browsers.get(prof["id"])
         tabs = p.tabs(prof["id"])
         out.append({**prof, "state": b.state if b else "stopped", "tabs": len(tabs.items),
-                    "shown": b.display if b else browser.display_of(prof, s),     # its display now ("" = the global one)
+                    "shown": b.display if b else browser.display(),     # how it runs now, else how it starts next
                     "awake": len(tabs.awake()), "mem": b.mem if b else 0, "turns": len(b.turns) if b else 0,
                     "control": bool(b and b.control), "asks": asks.pending_for_profile(prof["id"]),
                     "has_data": browser.profile_dir(prof["id"]).is_dir(), "gone": browser.project_gone(prof),
@@ -178,33 +179,30 @@ async def put_settings(body: dict) -> dict:
         await asyncio.to_thread(browser.set_settings, body)
     except browser.BrowserError as e:
         raise _err(e) from None
-    await _apply_display()
     bus.invalidate("browser", "settings")
     return await asyncio.to_thread(_status)
 
 
 async def _apply_display() -> None:
-    """A display choice changed: a running profile nobody uses restarts with it at its next use (a busy one keeps
-    its display until it sleeps)."""
+    """The screen was just installed (setup): a running profile nobody uses restarts with a real window at its next
+    use (a busy one keeps the live view until it sleeps)."""
     p = pool_mod.pool()
-    s = browser.settings()
+    now = await asyncio.to_thread(browser.display)
     for b in list(p.running()):
-        prof = browser.profile(b.pid, s)
-        if prof and browser.display_of(prof, s) != b.display and not b.busy():
+        if b.display != now and not b.busy():
             with contextlib.suppress(Exception):
-                await p.stop(b.pid, "its display changed")
+                await p.stop(b.pid, "its screen was installed")
 
 
 class SetupIn(BaseModel):
     exits: bool = False
-    vnc: bool = False                 # also what the noVNC display needs (Xvfb, x11vnc, noVNC)
 
 
 @router.post("/setup", dependencies=AUTH)
 async def setup(body: Optional[SetupIn] = None) -> dict:
     if not _setup["running"]:
         _setup.update(running=True, log=[], error=None, at=time.time())
-        threading.Thread(target=_run_setup, args=(bool(body and body.exits), bool(body and body.vnc)), daemon=True,
+        threading.Thread(target=_run_setup, args=(bool(body and body.exits), asyncio.get_running_loop()), daemon=True,
                          name="browser-setup").start()
     return {"running": True}
 
@@ -214,8 +212,6 @@ class ProfileIn(BaseModel):
     name: Optional[str] = Field(default=None, max_length=80)
     exit: Optional[str] = Field(default=None, max_length=40)
     on_exit_down: Optional[Literal["wait", "vps"]] = None
-    display: Optional[Literal["", "stream", "vnc"]] = None      # "" = the global choice
-    human: Optional[Literal["", "on", "off"]] = None            # the human-like driving; "" = the global choice
 
 
 def _profile_view(pid: str) -> dict:
@@ -262,8 +258,6 @@ async def put_profile(pid: str, body: ProfileIn) -> dict:
         p = await asyncio.to_thread(browser.set_profile, body.model_dump(exclude_none=True), pid)
     except browser.BrowserError as e:
         raise _err(e) from None
-    if body.display is not None:
-        await _apply_display()
     bus.invalidate("browser")
     return p
 
@@ -1045,14 +1039,14 @@ async def vnc_ws(ws: WebSocket, pid: str):
     b = None
     guard = hold_socket(ws, 4403)
     try:
-        if browser.display_of(prof) != "vnc":
-            return await ws.close(code=4409, reason="This profile does not use the noVNC display")
+        if await asyncio.to_thread(browser.display) != "vnc":
+            return await ws.close(code=4409, reason="The screen of the browser is not installed on this server")
         try:
             b = await p.open_for_person(pid, nav)
         except browser.BrowserError as e:
             return await ws.close(code=4409, reason=e.message[:120])
         if b.display != "vnc" or b.watcher is None or b.watcher.vnc is None:
-            return await ws.close(code=4409, reason="This profile restarts with the noVNC display once it is free")
+            return await ws.close(code=4409, reason="This browser restarts with its screen once it is free")
         sock = await vnc.wait_sock(b.run)
         if sock is None:
             return await ws.close(code=4500, reason="The screen of this browser did not start")

@@ -220,13 +220,7 @@ class Pool:
             raise browser.BrowserError(503, "unavailable", "The browser is not set up on this server (missing: "
                                        + ", ".join(av["missing"]) + "). Run `maxxing browser setup` as root.")
         s = browser.settings()
-        b.display = browser.display_of(browser.profile(b.pid, s) or b.profile, s)
-        if b.display == "vnc":
-            vav = await asyncio.to_thread(unit.vnc_available)
-            if not vav["ok"]:
-                raise browser.BrowserError(503, "unavailable", "The noVNC display is not set up on this server (missing: "
-                                           + ", ".join(vav["missing"]) + "). Run `maxxing browser setup --vnc` as root, "
-                                           "or pick the standard display for this profile.")
+        b.display = await asyncio.to_thread(browser.display)   # ONE browser: a real window once its screen is installed
         downloads = (config.workspace() / "downloads" / "browser") if s["downloads"] else None
         await asyncio.to_thread(browser.migrate)
         await asyncio.to_thread(unit.prepare_dirs, b.data, b.run, downloads)
@@ -526,9 +520,10 @@ class Pool:
                 args = {**args, "filePath": await asyncio.to_thread(claude_file, b, t.path, args["filePath"])}
             except browser.BrowserError as e:
                 return _error(e.message)
-        # the human-like driving of this profile (human.py): the same tools, done as a person's hand does them -
-        # fields typed key by key unless the call says "fast", click / hover / drag by the pointer's travel
-        human = browser.human_of(p)
+        # the human-like driving (human.py), asked by the call itself (`human: true`, no setting): click / hover / drag
+        # by the pointer's travel, fields typed key by key unless the call says "fast"
+        human = args.get("human") is True and name in cdm.HUMAN_TOOLS
+        args = {k: v for k, v in args.items() if k != "human"} if "human" in args else args
         keyed = cdm.keyed(name, args) or (human and name in ("fill", "fill_form") and args.get("mode") != "fast")
         handed = human and name in human_mod.TOOLS
         if not keyed:
@@ -1300,7 +1295,7 @@ class Pool:
         c = (b.control.get(nav) if nav else next(iter(b.control.values()), None)) if b else None
         turns = [t for t in (b.turns.values() if b else []) if nav is None or t.nav == nav]
         return {"profile": pid, "nav": nav, "state": b.state if b else "stopped",
-                "display": b.display if b else browser.display_of(browser.profile(pid, s), s),
+                "display": b.display if b else browser.display(),
                 "started": b.started if b else None, "last_use": b.last_use if b else None,
                 "stops_at": (b.last_use + s["idle_min"] * 60) if b else None,
                 "tabs": [tab_public(t, front) for t in rows],

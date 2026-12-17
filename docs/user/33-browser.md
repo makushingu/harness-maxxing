@@ -225,17 +225,14 @@ for Claude if you like. Claude is told which pages you went to in that tab and g
 it, then goes on. If you drive one of its tabs without being asked, it is told what you did at its next browser
 action. **Skip** tells it to do without that step. With no answer in time, it gives up that step for this run.
 
-## The noVNC display (a real window)
+## The browser's window
 
-By default Chromium runs without a window and you watch it in the Harness live view. **Settings -> Browser ->
-Display** offers another way to run it, for every profile or for one (bottom of its page): **noVNC**. Chromium then
-runs with a real window (tabs, address bar, its own menus) on a virtual screen of this server, and you watch and take
-over with [noVNC](https://novnc.com), in the same window of Harness (**Watch**, **Open my browser**) or in a tab of
-its own.
+The Harness Browser is a real Chromium window (tabs, address bar, its own menus) on a virtual screen of this server,
+and you watch and take over with [noVNC](https://novnc.com), in the window of Harness (**Watch**, **Open my
+browser**) or in a tab of its own. There is nothing to choose: the same profiles, sign-ins and cookies, connections,
+tools for Claude, and the same limits - the screen runs inside the profile's own service, so within its memory cap; a
+profile still sleeps when unused, tabs too, and no more profiles run at once.
 
-- Nothing else changes: the same profiles, sign-ins, connections, tools for Claude, and the same limits - the screen
-  runs inside the profile's own service, so within its memory cap; a profile still sleeps when unused, tabs too, and
-  no more profiles run at once.
 - **One window per session.** Each session and each agent keeps its own window on that screen. The screen shows the
   window of the browser you opened; the others keep working beside it, and what Claude does in another session never
   comes in front. Up to three browsers of a profile are watched at once (three places on its screen); a fourth
@@ -243,38 +240,34 @@ its own.
 - **Fit** (button of the window's bar, on by default, kept per device): the remote Chromium takes the shape of the
   place the window has for it, so the page fills it up to its borders, one pixel for one pixel when it fits. Off: the
   fixed 1440 x 900 screen, scaled. **Full screen** (next button) shows the window alone on your screen.
-- **The link in chats.** In a noVNC profile Claude knows the address of its screen and writes it in its messages
-  when it needs you (a sign-in, a code, a captcha it could not solve): `https://<your Harness>/api/browser/vnc/<profile>?nav=<browser>`.
+- **The link in chats.** Claude knows the address of its screen and writes it in its messages when it needs you (a
+  sign-in, a code, a captcha it could not solve): `https://<your Harness>/api/browser/vnc/<profile>?nav=<browser>`.
   It opens that session's browser in its Harness window, behind your Harness sign-in (not signed in: you sign in
   first, then land on it). The copy button of the window gives the same link.
-- **The same bars as the live view.** When Claude asks for you (`ask_human`), the window shows its request above the
-  screen with **Skip**, a word for Claude and **Hand back to Harness**; as soon as you click or type in the screen
-  the tab is yours ("You have this tab") until you hand it back. A page that asks for a file shows a bar to pick
-  one from your computer. The bottom bar gives the memory used and **Stop**.
+- **Claude's requests.** When Claude asks for you (`ask_human`), the window shows its request above the screen with
+  **Skip**, a word for Claude and **Hand back to Harness**; as soon as you click or type in the screen the tab is
+  yours ("You have this tab") until you hand it back. A page that asks for a file shows a bar to pick one from your
+  computer. The bottom bar gives the memory used and **Stop**.
 - **Copy and paste.** Ctrl+V (Cmd+V on a Mac) or the **Paste** button types your clipboard in the page, accents and
   emojis included; Ctrl+C / Ctrl+X bring the page's selection to your clipboard (a button appears when the browser
   wants a click first). On a Mac, Cmd+A/C/X/Z/Y/F/R/L act as Ctrl in the remote Chromium. On a phone a field under
   the screen types text in the page.
-- **Harness view** in the window's bar shows the usual live view of the same browser (to give a file from your
-  computer to a page, for instance); **noVNC view** goes back.
 - The screen is 1440 x 900 at most. On a phone, Fit gives the page a phone's width.
-- A choice made while a profile is in use applies once it sleeps.
 
-It needs Xvfb, x11vnc and noVNC on the server: **Install** under the Display setting, or
-`maxxing browser setup --vnc`. From a terminal: `maxxing browser settings --display vnc|stream`,
-`maxxing browser profile set <id> --display vnc|stream|inherit`.
+The screen needs Xvfb, x11vnc and noVNC on the server: `maxxing browser setup` (or **Set up** in Settings ->
+Features) installs them with the browser. A server that lacks them (installed before, or a package that failed) runs
+the browser without a window, watched in a simpler live view, and **Settings -> Browser** shows **Install** until it
+is there; a profile in use takes its window once it sleeps.
 
-## Human-like driving
+## When a site resists
 
-**Settings -> Browser -> Driving** (every profile) or the bottom of a profile's page: **Human-like**. Claude keeps the
-same tools (`click`, `hover`, `drag`, `fill`, `fill_form`, `type_text`) with the same arguments - nothing more to
-write or read, so no extra tokens - but the server carries them out as a person's hand does: the pointer travels to
-the element along a curve and lands somewhere in it, a click is a press held a moment, a drag is carried to its
-target, an element out of sight is reached by turning the wheel, and fields are typed key by key with the pauses of
-someone typing. The page receives every event of a real visit (mouse moves, hover, press, release, click, drag and
-drop, wheel, keys), all trusted. It is slower (about one to three seconds per action). An element inside a frame or
-covered by another is still done the usual way. From a terminal: `maxxing browser settings --human on|off`,
-`maxxing browser profile set <id> --human on|off|inherit`.
+Claude's clicks and typing are quick by default. When a site ignores them or blocks them (a button that does
+nothing, a form that rejects a value set at once, a bot check), Claude adds `human: true` to that action
+(`click`, `hover`, `drag`, `fill`, `fill_form`): the server then carries it out as a person's hand does - the pointer
+travels to the element along a curve and lands somewhere in it, a click is a press held a moment, a drag is carried
+to its target, an element out of sight is reached by turning the wheel, and fields are typed key by key with the
+pauses of someone typing. It is slower (about one to three seconds per action), so it is only used where needed;
+nothing to set. An element inside a frame or covered by another is still done the usual way.
 
 ## Sleep and memory
 

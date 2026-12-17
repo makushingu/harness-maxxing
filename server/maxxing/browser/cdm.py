@@ -74,6 +74,14 @@ DELAY = {"type": "integer", "minimum": 0, "maximum": 1000, "default": 40,
          "description": "Mean milliseconds between two keys (each pause varies from half to one and a half of it)."}
 
 
+# the human-like driving (human.py), asked per call: no setting, Claude takes it when a site resists the usual tools
+HUMAN_TOOLS = ("click", "hover", "drag", "fill", "fill_form")
+HUMAN_ARG = {"type": "boolean", "default": False,
+             "description": "true: done as a person's hand does it (the pointer travels to the element, a press held a "
+                            "moment, fields typed key by key), 1 to 3 seconds. Only when a site ignores or refuses the "
+                            "usual action (a button that does nothing, a form that rejects the value, a bot check)."}
+
+
 def keyed(name: str, args: dict) -> bool:
     """Whether this call types as key presses (pool.call does it) rather than through the tools child."""
     mode = (args or {}).get("mode")
@@ -118,6 +126,8 @@ def offered(tools: list[dict]) -> list[dict]:
         if "required" in schema:
             schema["required"] = [k for k in schema["required"] if k not in SERVER_FILE_ARGS or k in keep]
         d = UPLOAD_DESCRIPTION if keep else str(t.get("description") or "")
+        if t.get("name") in HUMAN_TOOLS:
+            schema = {**schema, "properties": {**(schema.get("properties") or {}), "human": HUMAN_ARG}}
         if t.get("name") in KEY_TOOLS:
             schema = _keyed_schema(t["name"], schema)
             if t["name"] == "type_text":

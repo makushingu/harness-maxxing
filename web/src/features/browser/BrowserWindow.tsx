@@ -43,9 +43,9 @@ export function BrowserWindow({ open, onOpenChange, who, start, session, context
   }, [open, person, pid, me, move])
   const id = person ? (me && me.profile === pid ? 'me' : undefined) : asked
   const livePid = pid
-  // a profile shown on a virtual screen: its noVNC page, unless the person asked for the Harness live view of it
-  const vnc = !!pid && st?.profiles.find((p) => p.id === pid)?.shown === 'vnc'
-  const [harness, setHarness] = React.useState(false)
+  // ONE browser: its real window (noVNC) once this server has its screen; until then the live view of the
+  // headless browser (Settings -> Browser offers to install the screen)
+  const vnc = !!pid && (st?.profiles.find((p) => p.id === pid)?.shown ?? (st?.vnc?.ok ? 'vnc' : 'stream')) === 'vnc'
   // "Maximized": the window takes the whole page of Harness (nothing of the app behind it). Kept on this device.
   const [max, setMax] = React.useState(() => {
     try {
@@ -68,23 +68,16 @@ export function BrowserWindow({ open, onOpenChange, who, start, session, context
       <DialogContent
         hideClose
         onOpenAutoFocus={(e) => e.preventDefault()}
-        className={"gap-0 overflow-hidden p-0 md:p-0 max-md:inset-0 max-md:max-h-none max-md:rounded-none max-md:pt-(--safe-top) max-md:pb-(--safe-bottom) md:max-h-none md:max-w-none [&>div[aria-hidden]:first-child]:hidden " + (max && vnc && !harness ? 'md:inset-0 md:top-0 md:left-0 md:h-dvh md:w-screen md:translate-x-0 md:translate-y-0 md:rounded-none md:border-0' : 'md:h-[min(92dvh,1200px)] md:w-[min(96vw,1800px)]')}
+        className={"gap-0 overflow-hidden p-0 md:p-0 max-md:inset-0 max-md:max-h-none max-md:rounded-none max-md:pt-(--safe-top) max-md:pb-(--safe-bottom) md:max-h-none md:max-w-none [&>div[aria-hidden]:first-child]:hidden " + (max && vnc ? 'md:inset-0 md:top-0 md:left-0 md:h-dvh md:w-screen md:translate-x-0 md:translate-y-0 md:rounded-none md:border-0' : 'md:h-[min(92dvh,1200px)] md:w-[min(96vw,1800px)]')}
         data-testid="browser-window"
       >
         <DialogTitle className="sr-only">{who ? t('browser.topicTitle', { name: who }) : t('browser.name')}</DialogTitle>
         <DialogDescription className="sr-only">{t('browser.dialogDesc')}</DialogDescription>
         <React.Suspense fallback={<Skeleton className="m-4 h-80" />}>
-          {livePid && id && vnc && !harness ? (
-            <VncView profile={livePid} nav={id} who={who} onMinimize={() => onOpenChange(false)} onHarness={() => setHarness(true)} maximized={max} onMaximize={toggleMax} className="h-full" />
+          {livePid && id && vnc ? (
+            <VncView profile={livePid} nav={id} who={who} onMinimize={() => onOpenChange(false)} maximized={max} onMaximize={toggleMax} className="h-full" />
           ) : livePid && id && st ? (
-            <>
-              <LiveView profile={livePid} nav={id} session={session} who={who} start={start} onMinimize={() => onOpenChange(false)} className="h-full" />
-              {vnc && (
-                <button type="button" onClick={() => setHarness(false)} className="absolute bottom-3 left-3 z-10 rounded-full border bg-background/90 px-3 py-1 text-[12px] shadow-sm hover:bg-accent" data-testid="browser-vnc-back">
-                  {t('browser.vnc.back')}
-                </button>
-              )}
-            </>
+            <LiveView profile={livePid} nav={id} session={session} who={who} start={start} onMinimize={() => onOpenChange(false)} className="h-full" />
           ) : (
             <Skeleton className="m-4 h-80" />
           )}

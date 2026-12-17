@@ -41,7 +41,7 @@ POLICY_DIRS = ("/etc/opt/chrome_for_testing/policies/managed", "/etc/chromium/po
 MEMORY_MAX = "1536M"
 MEMORY_MAX_BYTES = 1536 * 1024 * 1024
 READY_TIMEOUT = 30.0
-# The noVNC display (a profile whose display is "vnc", browser.display_of): Chromium with a real window on a virtual
+# The screen of the browser (browser.display() is "vnc" once it is installed): Chromium with a real window on a virtual
 # screen of the unit (Xvfb), x11vnc on the run folder's vnc.sock, noVNC (the page) served by this server (vnc.py).
 NOVNC_VERSION = "1.6.0"
 NOVNC_URL = f"https://github.com/novnc/noVNC/archive/refs/tags/v{NOVNC_VERSION}.tar.gz"
@@ -191,10 +191,10 @@ def _install_novnc() -> None:
 
 
 def setup_vnc(log_line=print) -> list[str]:
-    """Install what the noVNC display lacks (root): Xvfb, x11vnc, noVNC."""
+    """Install what the screen of the browser lacks (root): Xvfb, x11vnc, noVNC. Done by setup()."""
     done: list[str] = []
     if os.geteuid() != 0:
-        raise RuntimeError("run it as root (sudo maxxing browser setup --vnc)")
+        raise RuntimeError("run it as root (sudo maxxing browser setup)")
     from .. import pkg
     for package, binary in (("xvfb", "Xvfb"), ("x11vnc", "x11vnc")):
         if not shutil.which(binary):
@@ -253,6 +253,12 @@ def setup(log_line=print) -> list[str]:
                         f"chrome-devtools-mcp@{CDM_VERSION}"], cwd=str(d), check=True, env=env, timeout=600)
         done.append(f"chrome-devtools-mcp {CDM_VERSION}")
     available(fresh=True)
+    # the screen of the browser (a real window, watched with noVNC): part of the browser, installed with it. Without
+    # it the browser still works, headless with the live view, and Settings -> Browser offers to install it again
+    try:
+        done += setup_vnc(log_line)
+    except Exception as e:  # noqa: BLE001
+        log_line(f"The screen of the browser was not installed ({e}): it runs without a window until it is.")
     return done
 
 

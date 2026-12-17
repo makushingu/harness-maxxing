@@ -9,40 +9,44 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 - Browser exits: `_socks5_sync`'s `recv` turns a socket timeout at the deadline into `ConnectionError` (it raised
   `TimeoutError`, `test_the_exit_test_gives_up_on_a_socks5_proxy_that_drips_its_answer` failed).
-- Harness Browser, noVNC display. Settings `display` (`stream` default \| `vnc`), profile `display` (`""` = the
-  global one), `browser.DISPLAYS`, `browser.display_of(profile, s)`; a running profile nobody uses restarts with a
-  changed display at its next use (`_apply_display`). `vnc`: `host.sh` starts Xvfb and one x11vnc `-clip` per tile in
+- Harness Browser, one browser with a window (noVNC), no setting. `browser.display()` = `vnc` when
+  `unit.vnc_available()`, else `stream` (headless + live view, the fallback of a server whose screen is not installed);
+  no `display` key in the settings or a profile (old keys dropped at read). `unit.setup()` installs the screen too
+  (`setup_vnc`, a failure is logged and leaves `stream`); after a setup `api._apply_display` restarts the running
+  profiles nobody uses whose display changed. `vnc`: `host.sh` starts Xvfb and one x11vnc `-clip` per tile in
   the profile's unit (`MX_VNC`, `MX_SCREEN`, `MX_TILES`; sockets `vnc.sock`, `vnc1.sock`...), Chromium runs with a
   window; `unit.VNC_SCREEN` 1440x900, `unit.VNC_TILES` 3, `unit.vnc_available()` / `setup_vnc()` (Xvfb, x11vnc by the
-  package manager, noVNC `unit.NOVNC_VERSION`, pinned and checked by SHA-256, into `<state>/tools/`; CLI `maxxing browser setup --vnc`, API `setup {vnc}`).
+  package manager, noVNC `unit.NOVNC_VERSION`, pinned and checked by SHA-256, into `<state>/tools/`; CLI `maxxing
+  browser setup`, API `setup {exits?}`; Settings -> Browser `ScreenSetup` offers Install while it is missing).
   New module `browser/vnc.py`: `Layout` (which navigator's window is on which tile: `join` / `leave` / `front` /
   `resize` / `size_of`, `kicks`, `evicted`), `relay` (WebSocket <-> x11vnc socket), `static_file`, `DEFAULTS`.
   Routes: `GET /api/browser/vnc/{pid}`, `GET .../profiles/{pid}/vnc-state`, `POST .../profiles/{pid}/vnc-do`,
-  `GET /api/browser/novnc/{file}`, `WS /api/browser/vnc/{pid}/ws` (API.md). A turn on a `vnc` profile gets
+  `GET /api/browser/novnc/{file}`, `WS /api/browser/vnc/{pid}/ws` (cookie + same origin + a one-use token of
+  `POST /api/browser/live-token`, taken per connection by `VncView`; 4409 while the screen is missing). A turn on a
+  `vnc` profile gets
   `MAXXING_BROWSER_VNC` (turns.py) and `browser_mcp.instructions()` adds the link of its screen. Thumbnails and
   `take_screenshot` of a `vnc` profile take the page as it is (`--screenshotMaxWidth=1440`, no clip): two scaled
   captures at once left Chromium drawing the page at the reduced size. Policy: `URLAllowlist` lets
   `chrome://omnibox-popup.top-chrome` through. Web: `features/browser/VncView.tsx` (noVNC's `rfb.js` loaded from
-  `/api/browser/novnc/`, bars for Claude's request, paste / copy, files, Fit, full screen), `Display.tsx` (global and
-  per profile choice), `BrowserWindow.tsx` shows `VncView` for a `vnc` profile (state `max`: the window over the
-  whole page), `useVncState`, `vncDo`; texts `browser.display.*`, `browser.vnc.*`. Tests in `test_browser.py`
-  (display choice, unit command, layout and tiles, resize, routes, the turn's link).
+  `/api/browser/novnc/`, bars for Claude's request, paste / copy, files, Fit, full screen), `Display.tsx`
+  (`ScreenSetup`), `BrowserWindow.tsx` shows `VncView` for a `vnc` profile (`ProfileRow.shown`; state `max`: the
+  window over the whole page), `useVncState`, `vncDo`; texts `browser.screen.*`, `browser.vnc.*`. Tests in
+  `test_browser.py` (one browser, unit command, layout and tiles, resize, routes and token, the turn's link).
 - Harness Browser, real key presses. New module `browser/keys.py` (`Typist`: one `Input.dispatchKeyEvent` keyDown /
   char / keyUp per character on the watcher's session of the tab, Shift, dead keys and emojis by `Input.insertText`
   fallback, delay with jitter). `cdm.KEY_TOOLS`: `type_text` is typed by keys by default (`mode: "fast"` = the tools
   child's own typing; new arguments `uid`, `delayMs`), `fill` / `fill_form` take `mode: "keys"` (default `fast`);
   `cdm.keyed()` / `child_args()` keep these arguments away from the tools child, `pool._keyed` clicks the field,
   clears it and types. Selects, checkboxes and files stay with `fill`.
-- Harness Browser, human-like driving. Settings `human` (`off` default \| `on`), profile `human` (`""` = the global
-  one), `browser.HUMAN`, `browser.human_of(profile, s)`; CLI `maxxing browser settings --human on|off`, `profile set
-  <id> --human on|off|inherit`. New module `browser/human.py`: `Hand` (`Input.dispatchMouseEvent` on the watcher's
+- Harness Browser, human-like driving, asked per call (no setting): `human: true` on `click`, `hover`, `drag`,
+  `fill`, `fill_form` (`cdm.HUMAN_TOOLS`, `cdm.HUMAN_ARG` added to their schemas by `cdm.offered`, stripped before
+  the tools child). New module `browser/human.py`: `Hand` (`Input.dispatchMouseEvent` on the watcher's
   session: `move` along a Bézier curve with a varying speed, `click` = press held, `drag` carried, `wheel` notch after
-  notch), `point_in`, `BOX_FN` / `SCROLL_FN` / `hit_fn`. `pool.call`: on a human-like profile `click`, `hover` and
+  notch), `point_in`, `BOX_FN` / `SCROLL_FN` / `hit_fn`. `pool.call`: with `human: true`, `click`, `hover` and
   `drag` go through `Pool._human` (the element's box by `evaluate_script`, the wheel until it is in sight; `None` =
   the tools child does it its usual way: an element in a frame, covered, of no size), `fill` / `fill_form` are typed
-  by keys unless `mode: "fast"`, `Typist(human=True)`. `Turn.mouse` keeps where the pointer was left per tab. No
-  tool schema changes. Web: `features/browser/Human.tsx` (`HumanChoice`, `ProfileHuman`), texts `browser.human.*`.
-  Tests in `test_browser.py` (the choice, the hand's events, the keys).
+  by keys unless `mode: "fast"`, `Typist(human=True)`. `Turn.mouse` keeps where the pointer was left per tab.
+  Tests in `test_browser.py` (the argument, the hand's events, the keys).
 - Harness Browser, `upload_file`. Offered again (out of `cdm.BLOCKED_TOOLS`) with `filePaths` (1 to 20;
   `cdm.UPLOAD_TOOL`, `UPLOAD_DESCRIPTION`, `clean_args(args, name)` keeps `filePaths` for it only), but **done by
   Harness, never by the tools child** (`Pool._upload`): `pool.call` replaces every path by a staged copy

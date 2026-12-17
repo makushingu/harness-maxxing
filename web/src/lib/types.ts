@@ -1769,10 +1769,6 @@ export type BrowserSettings = {
   exit_wait_s: number
   /** the address bar's search engine */
   search: 'google' | 'duckduckgo' | 'bing'
-  /** how profiles are shown unless they say otherwise (a profile's own `display`) */
-  display: BrowserDisplay
-  /** the human-like driving of Claude's tools unless a profile says otherwise (a profile's own `human`) */
-  human?: 'on' | 'off'
 }
 /** stream = Chromium without a window + the Harness live view; vnc = a real window on a virtual screen + noVNC */
 export type BrowserDisplay = 'stream' | 'vnc'
@@ -1787,14 +1783,11 @@ export type BrowserProfile = {
   on_exit_down: 'wait' | 'vps'
   /** the project this profile is for (`projects/<name>`), "" for the others */
   project: string
-  /** its own display; "" = the global one (BrowserSettings.display) */
-  display: BrowserDisplay | ''
-  /** its own human-like driving; "" = the global one (BrowserSettings.human) */
-  human?: 'on' | 'off' | ''
 }
 type BrowserProfileRow = BrowserProfile & {
   state: 'starting' | 'running' | 'stopped'
-  /** its display now: the one it runs with, else the one its next start takes */
+  /** how it runs now (running), else how its next start runs: "vnc" = its real window (noVNC), "stream" = headless
+   *  with the live view, only while this server lacks the browser's screen (no setting) */
   shown: BrowserDisplay
   tabs: number
   awake: number
@@ -1952,7 +1945,7 @@ export type BrowserStatus = {
   navigators: BrowserNavigator[]
   settings: BrowserSettings
   available: { ok: boolean; missing: string[] }
-  /** what the noVNC display needs on this server (Xvfb, x11vnc, noVNC) */
+  /** the browser's screen on this server (Xvfb, x11vnc, noVNC): missing = headless with the live view, Install offered */
   vnc: { ok: boolean; missing: string[] }
   /** the exits' tools are on this server */
   tools: { tailscale: boolean; wireguard: boolean }

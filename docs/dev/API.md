@@ -894,13 +894,11 @@ Errors: `{error, message}`.
 BrowserSettings { ask: bool (true), wait_min: int (30, 1..1440), downloads: bool (false), idle_min: int (30, 5..1440),
                   tab_sleep_min: int (20, 2..720), max_tabs: int (12, 2..30, awake per profile),
                   max_active_profiles: int (3, 1..8), exit_wait_s: int (180, 0..900),
-                  search: "google"|"duckduckgo"|"bing" ("google": the address bar's search),
-                  display: "stream"|"vnc" ("stream": Chromium without a window + the live view; "vnc": a real
-                  window on a virtual screen of the profile's unit, watched with noVNC),
-                  human: "off"|"on" ("off": Claude's clicks, drags and typing done as a person's hand does) }
+                  search: "google"|"duckduckgo"|"bing" ("google": the address bar's search) }
+                  (no display nor human-like setting: ONE browser, a real window once the screen is installed -
+                  `vnc.ok`; `human: true` is an argument of the click / hover / drag / fill tools)
 BrowserProfile  { id (^[a-z0-9][a-z0-9-]{0,23}$, not "direct"), name (<= 40), exit: "direct"|exit id,
-                  on_exit_down: "wait"|"vps", project: ""|"projects/<name>" (set by the server),
-                  display: ""|"stream"|"vnc" ("" = the global choice), human: ""|"on"|"off" ("" = the global choice) }
+                  on_exit_down: "wait"|"vps", project: ""|"projects/<name>" (set by the server) }
                                                                                      (<= 40 profiles, main first)
 BrowserExit     { id, name, type: "proxy"|"tailscale"|"wireguard"|"device",
                   proxy: url ("socks5://host:port"|"http://host:port"; no scheme = socks5), user
@@ -914,7 +912,8 @@ ExitView        = BrowserExit + { state: "up"|"down"|"unknown", since, error, la
 ExitTest        { ok, at, error?, ip, country, country_code, city, operator, asn, kind: "isp"|"mobile"|"hosting",
                   latency_ms, mbps? }        (ip-api.com through the exit; kind "hosting" also when ip-api says proxy;
                   mbps = 2 MB over TLS from a CDN, absent when that part failed)
-ProfileRow      = BrowserProfile + { shown: "stream"|"vnc" (its display now), state: "starting"|"running"|"stopped", tabs, awake, mem, turns, control: bool,
+ProfileRow      = BrowserProfile + { shown: "stream"|"vnc" (how it runs now, else how it starts next: "vnc" = its real
+                  window, "stream" = headless + live view while the server lacks the screen), state: "starting"|"running"|"stopped", tabs, awake, mem, turns, control: bool,
                   asks, has_data: bool (its folder exists), gone: bool (a project's whose project was deleted),
                   agents: int (agents whose browser is on and runs on it) }
 SessionLine     { session, title, path, first, last, actions, sites: [host] (<= 12), open: bool (its tabs are still
@@ -950,7 +949,7 @@ BrowserAction   { at, session, nav, tool, args (values typed -> "<n chars>", url
 |---|---|---|---|
 | GET | `/api/browser` | – | the feature on: every project with an agent gets its profile first; `{feature, navigators: [Navigator], settings: BrowserSettings, available: {ok, missing}, vnc: {ok, missing} (what the noVNC display needs: Xvfb, x11vnc, noVNC), tools: {tailscale, wireguard} (installed), setup: {running, log, error}, profiles: [ProfileRow], exits: [ExitView], direct: {test: ExitTest\|null, checking}, summary: Summary, asks: [BrowserAsk], waiting: [Waiting]}`; also checks in the background the exits not checked for 60 s and tests again (no speed) an up exit whose last good test is over 1 h old (`ExitView.checking` meanwhile) |
 | PUT | `/api/browser/settings` | `Partial<BrowserSettings>` (other keys ignored) | same as GET (`400 bad_browser`) |
-| POST | `/api/browser/setup` | `{exits?: bool, vnc?: bool}` (`vnc` = also Xvfb, x11vnc and noVNC) | `{running: true}`; installs in the background (root): Chromium & co, `exits` = also Tailscale + wireproxy (pinned versions, checked hashes) into `<state>/tools/`; see `setup` in GET |
+| POST | `/api/browser/setup` | `{exits?: bool}` | `{running: true}`; installs in the background (root): Chromium & co and the browser's screen (Xvfb, x11vnc, noVNC; a failure there leaves the browser headless, `vnc.ok` false), a running profile nobody uses restarts with its window, `exits` = also Tailscale + wireproxy (pinned versions, checked hashes) into `<state>/tools/`; see `setup` in GET |
 | POST | `/api/browser/profiles` | `{name, exit?, on_exit_down?}` | `BrowserProfile` (`400 bad_browser` no name / bad value / unknown exit, `409 too_many`) |
 | GET | `/api/browser/profiles/{pid}` | – | `{profile: BrowserProfile, browser: BrowserState, gone, agents: [Navigator] (lasting, on it), person: [Navigator] (the person's when on it), temporary: [SessionLine] (newest first, open ones without journal first), actions: [BrowserAction] (30 newest), asks: [BrowserAsk]}` (`404 no_profile`) |
 | PUT | `/api/browser/profiles/{pid}` | same as POST, every key optional | `BrowserProfile` (`400`, `404 no_profile`) |

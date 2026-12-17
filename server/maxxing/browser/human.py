@@ -1,6 +1,6 @@
-"""The human-like driving of a profile (its `human` setting is "on", browser.human_of): the same tools for Claude
-(click, hover, drag, fill, type_text: same names, same arguments, so not one more token), done by pool.call the way a
-person's hand does them instead of at once by the tools child:
+"""The human-like driving, asked by a call itself (`human: true` on click / hover / drag / fill, cdm.HUMAN_TOOLS - no
+setting): the same tools for Claude, done by pool.call the way a person's hand does them instead of at once by the
+tools child:
 
   - the pointer travels to its target along a curved path, faster in the middle, with a small tremor, sometimes a
     little too far before it comes back; it lands somewhere in the element, not on its exact centre;
@@ -21,7 +21,7 @@ import asyncio
 import math
 import random
 
-TOOLS = ("click", "hover", "drag")      # the tools of the child done by the hand when the profile is human-like
+TOOLS = ("click", "hover", "drag")      # the tools of the child done by the hand when the call asks for it
 TYPE_DELAY_MS = 95                      # mean time between two keys when the call gives none (keys.Typist)
 
 # The box of an element, for evaluate_script (its argument: the element of a uid). `top`: the element is in the page

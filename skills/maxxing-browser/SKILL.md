@@ -42,24 +42,22 @@ maxxing browser show <p>/<t>      # what this folder gets, and where it comes fr
 - To sign in once for a whole project ahead of time: Settings -> Browser -> the project's profile -> open it.
 - Tabs the user opened in your browser are marked: leave them alone.
 
-## The noVNC display (a real window instead of the live view)
-- Settings -> Browser -> **Display** (every profile) or the bottom of a profile's page (that one): `stream` = Chromium
-  without a window + the Harness live view (default); `vnc` = Chromium with a real window on a virtual screen of the
-  profile's unit, watched with noVNC. Same profiles, sign-ins, exits, tools and limits (memory cap, sleep, profiles
-  at once) either way. `maxxing browser settings --display vnc|stream`, `maxxing browser profile set <id> --display
-  vnc|stream|inherit`; a profile in use changes once it sleeps.
-- Missing on the server (`maxxing browser status` says so): `maxxing browser setup --vnc` (root: Xvfb, x11vnc, noVNC),
-  or **Install** under the setting.
-- In a vnc profile your instructions give you the link of your screen: write it in your message whenever you ask the
-  person to do something in the browser (`ask_human` still notifies them and waits). It shows your session's window
-  only; other sessions of the profile have their own window and their own link.
+## The browser's window (noVNC)
+- The browser is a real Chromium window on a virtual screen of the profile's unit, watched and taken over with noVNC.
+  No setting: profiles, sign-ins, cookies, exits, tools and limits (memory cap, sleep, profiles at once) are the same.
+- Screen missing on the server (`maxxing browser status` says so; Settings -> Browser shows **Install**):
+  `maxxing browser setup` (root: Xvfb, x11vnc, noVNC). Until then the browser runs headless with the live view; a
+  profile in use takes its window once it sleeps.
+- Your instructions give you the link of your screen: write it in your message whenever you ask the person to do
+  something in the browser (`ask_human` still notifies them and waits). It shows your session's window only; other
+  sessions of the profile have their own window and their own link.
 - The link opens the browser in its Harness window: the person sees your `ask_human` request above the screen and
   answers with **Hand back to Harness** (with a word for you) or **Skip**; a page asking for a file gets a bar to
   pick one; Ctrl/Cmd+V and the **Paste** button type their clipboard (any character), Ctrl/Cmd+C copies the selection.
 - Several sessions of a profile are watched at once (three places on its screen). **Fit** (bar of the window) makes
   the remote Chromium fill the window; its size then follows the person's window, so a page may change layout while
   they watch.
-- No picture in noVNC: `journalctl -u maxxing-br-<install>-<profile>` (Xvfb / x11vnc run in that unit), then stop the
+- No picture: `journalctl -u maxxing-br-<install>-<profile>` (Xvfb / x11vnc run in that unit), then stop the
   profile (its page -> Sleep) and open it again.
 
 ## Typing (type_text, fill, fill_form)
@@ -72,9 +70,10 @@ maxxing browser show <p>/<t>      # what this folder gets, and where it comes fr
   boxes with suggestions, codes, chats, rich editors, "type to continue" checks.
 - A line break is Enter only in a multi-line field (textarea, editor): in a one-line field it would send the form.
   `submitKey` (type_text) presses a key after the text: only when sending is wanted.
-- Human-like driving (Settings -> Browser -> Driving, or `maxxing browser settings --human on|off`, `profile set <id>
-  --human on|off|inherit`): your same tools, carried out as a person's hand does (curved pointer travel, held clicks,
-  carried drags, wheel, typed keys; every trusted event). Slower, nothing changes in how you call them.
+- `human: true` on `click`, `hover`, `drag`, `fill`, `fill_form`: that action is carried out as a person's hand does
+  (curved pointer travel, held clicks, carried drags, wheel, typed keys; every trusted event), 1 to 3 s each. Only
+  when a site ignores or refuses the quick action (a button that does nothing, a value rejected, a bot check); never
+  by default. No setting.
 
 ## Giving a file to a page (upload_file)
 - `upload_file(uid, filePaths)`: photos, videos, PDFs of your own folder (the topic, or the project; absolute paths

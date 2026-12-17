@@ -988,14 +988,16 @@ Modules:
   frames never larger than the viewer. It also intercepts the page's file chooser (`chooser`, files from
   `POST /files` -> `give_files`) and its dialogs (`dialog`, answered with `{"t":"dialog"}`), copies the selection
   (`{"t":"copy"}`), and turns what is typed in the address bar into an address or a search (`rules.address`).
-- `vnc` the noVNC display: `browser.display_of(profile, s)` = the profile's `display`, else
-  the global one (`stream` | `vnc`). vnc: `unit.start(display="vnc")` -> `MX_VNC=1`, host.sh starts Xvfb
+- `vnc` the browser's screen (no setting): `browser.display()` = "vnc" when `unit.vnc_available()` (Xvfb, x11vnc,
+  noVNC; installed by `unit.setup` -> `setup_vnc`, a failure there is logged and leaves "stream" = headless + live
+  view, Settings -> Browser `ScreenSetup` offers Install; after a setup `api._apply_display` stops the running
+  profiles nobody uses so they start with their window). vnc: `unit.start(display="vnc")` -> `MX_VNC=1`, host.sh starts Xvfb
   (`unit.VNC_SCREEN`) and x11vnc on `run/<pid>/vnc.sock` in the same unit, Chromium without `--headless`.
   `vnc.Layout` (`Watcher.vnc`): the windows of the navigator watched at (0, 0), the others at left = screen width
   (`Browser.setWindowBounds`; a window there still paints); `Watcher.watched()` / `shown()` count its viewers.
   Routes (api/browser.py): `GET /vnc/{pid}?nav=` (the link, `vnc.link`, given to the turn as `MAXXING_BROWSER_VNC` ->
-  `browser_mcp.instructions()`), `GET /novnc/{file}` (`unit.novnc_dir()`, pinned tarball), `WS /vnc/{pid}/ws` (cookie + same origin + one-use live token)
-  (cookie + same origin; `open_for_person`, `Layout.join`, `vnc.relay`; a key / click = `pool.input`).
+  `browser_mcp.instructions()`), `GET /novnc/{file}` (`unit.novnc_dir()`, pinned tarball), `WS /vnc/{pid}/ws`
+  (cookie + same origin + a one-use token of `POST /live-token`, as the live view; `open_for_person`, `Layout.join`, `vnc.relay`; a key / click = `pool.input`).
   Signed in, `GET /vnc/{pid}` redirects to the app (`/settings/browser?live=1|session=|nav=`): `VncView.tsx` draws the
   screen itself (noVNC `core/rfb.js` imported from `/api/browser/novnc/`, no iframe) with the bars of the live view,
   fed by `GET /profiles/{pid}/vnc-state` (public state, `me` = the person has the hand, pending asks of the navigator;
@@ -1008,11 +1010,11 @@ Modules:
   oldest: its viewers' relays end through `Layout.kicks`, `vnc-state.evicted`). Fit: `vnc-do` `size` ->
   `Layout.resize` (window bounds inside the tile, never wider than 1440: a scaled capture would bring the corner bug
   back); the view crops the tile's picture to `vnc-state.win`.
-- `human` the human-like driving (human.py): `browser.human_of(profile)` (`human` on|off,
-  global and per profile). pool.call: click / hover / drag -> `Pool._human` (box of the uid by evaluate_script, wheel
+- `human` the human-like driving (human.py), asked per call: `human: true` on click / hover / drag / fill /
+  fill_form (`cdm.HUMAN_TOOLS`, `cdm.HUMAN_ARG` added to their schemas; stripped before the child). No setting.
+  pool.call: click / hover / drag -> `Pool._human` (box of the uid by evaluate_script, wheel
   until in sight, `human.Hand` = `Input.dispatchMouseEvent` on the watcher's session; None = the tools child does
-  it: frame, covered, no size), fill / fill_form typed by keys unless mode "fast", `Typist(human=True)`. No tool
-  schema changes.
+  it: frame, covered, no size), fill / fill_form typed by keys unless mode "fast", `Typist(human=True)`.
   Sign-in windows: a popup a page opens is a page of its navigator (its opener). A window Chromium opens by itself
   (the Google sign-in of a FedCM "Continue with Google" button) names no opener: `tabs.resolve` gives it to the tab
   Claude acted on in the last `pool.POPUP_S` seconds (`Browser._recent`), else to the person. The account chooser of

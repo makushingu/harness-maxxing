@@ -161,9 +161,9 @@ export function useAnswerAsk() {
   )
 }
 
-/** Install what is missing (`exits`: Tailscale and wireproxy too; `vnc`: what the noVNC display needs). */
+/** Install what is missing, the browser's screen included (`exits`: Tailscale and wireproxy too). */
 export function useBrowserSetup() {
-  return useMut((v?: { exits?: boolean; vnc?: boolean }) => api.post<{ running: boolean }>('/api/browser/setup', v || {}), { invalidate: [browserKeys.all] })
+  return useMut((v?: { exits?: boolean }) => api.post<{ running: boolean }>('/api/browser/setup', v || {}), { invalidate: [browserKeys.all] })
 }
 
 /** A one-use token for the live view's WebSocket (30 s). */

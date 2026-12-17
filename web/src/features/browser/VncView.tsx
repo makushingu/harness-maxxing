@@ -54,13 +54,11 @@ function loadRfb(): Promise<RfbClass> {
   return rfbModule
 }
 
-export function VncView({ profile, nav, who, onMinimize, onHarness, maximized, onMaximize, className }: {
+export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, className }: {
   profile: string
   nav: string
   who?: string
   onMinimize?: () => void
-  /** show the Harness live view of this browser instead */
-  onHarness?: () => void
   /** the window takes the whole page of Harness (its owner's state); without it the button asks the browser's full screen */
   maximized?: boolean
   onMaximize?: () => void
@@ -348,7 +346,6 @@ export function VncView({ profile, nav, who, onMinimize, onHarness, maximized, o
       <div className="flex shrink-0 items-center gap-1.5 border-b px-2.5 py-1.5">
         <MonitorPlay className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate text-[13px] font-medium">{who || t('browser.name')}</span>
-        <span className="shrink-0 rounded-full border px-1.5 py-px text-[10px] font-medium tracking-wide text-muted-foreground uppercase">{t('browser.vnc.badge')}</span>
         {running && !me && b?.busy && !ask && (
           <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-fill-1 px-2 py-0.5 text-[11px] text-muted-foreground max-sm:hidden" data-testid="browser-vnc-driving">
             <span className="size-1.5 animate-pulse rounded-full bg-primary" /> {t('browser.claudeDriving')}
@@ -358,11 +355,6 @@ export function VncView({ profile, nav, who, onMinimize, onHarness, maximized, o
         <Button variant="ghost" size="sm" className="h-7 shrink-0" onClick={pasteButton} title={t('browser.vnc.pasteTitle')} data-testid="browser-vnc-paste">
           <ClipboardPaste /> <span className="max-sm:hidden">{t('browser.vnc.paste')}</span>
         </Button>
-        {onHarness && (
-          <Button variant="ghost" size="sm" className="h-7 shrink-0 max-md:hidden" onClick={onHarness} data-testid="browser-vnc-harness">
-            {t('browser.vnc.harness')}
-          </Button>
-        )}
         <Button variant="ghost" size="icon-sm" className="shrink-0" onClick={copyLink} title={t(copied ? 'browser.vnc.copied' : 'browser.vnc.copy')} aria-label={t('browser.vnc.copy')} data-testid="browser-vnc-copy">
           {copied ? <Check /> : <Copy />}
         </Button>

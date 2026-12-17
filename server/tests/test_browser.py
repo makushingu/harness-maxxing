@@ -3340,24 +3340,24 @@ def test_cli_says_a_device_exit_is_tested_from_the_page(mx, monkeypatch, capsys)
 
 
 # ---- the noVNC display (browser/vnc.py) ----------------------------------------------------------------------------
-def test_the_display_is_a_global_choice_a_profile_may_override(mx):
+def test_one_browser_a_real_window_once_its_screen_is_there_and_no_setting(mx, monkeypatch, client):
+    """No display setting: the browser has a real window (noVNC) once this server has its screen, else it runs
+    headless with the live view; settings and profiles of before that held a choice lose it."""
     from maxxing import browser
-    s = browser.settings()
-    assert s["display"] == "stream" and browser.display_of(browser.profile("main")) == "stream"
-    p = browser.set_profile({"name": "Shop"})
-    assert p["display"] == "" and browser.display_of(p) == "stream"
-    browser.set_settings({"display": "vnc"})
-    assert browser.display_of(browser.profile(p["id"])) == "vnc"            # it follows the global choice
-    browser.set_profile({"display": "stream"}, p["id"])
-    assert browser.display_of(browser.profile(p["id"])) == "stream"         # its own choice wins
-    browser.set_profile({"display": ""}, p["id"])
-    assert browser.display_of(browser.profile(p["id"])) == "vnc"
-    with pytest.raises(browser.BrowserError):
-        browser.set_settings({"display": "x11"})
-    with pytest.raises(browser.BrowserError):
-        browser.set_profile({"display": "x11"}, p["id"])
-    # settings written before the display existed read as the standard one
-    assert browser.clean_settings({"profiles": [{"id": "main"}]})["display"] == "stream"
+    from maxxing.browser import unit
+    monkeypatch.setattr(unit, "vnc_available", lambda fresh=False: {"ok": True, "missing": []})
+    assert browser.display() == "vnc"
+    monkeypatch.setattr(unit, "vnc_available", lambda fresh=False: {"ok": False, "missing": ["x11vnc"]})
+    assert browser.display() == "stream"
+    s = browser.clean_settings({"display": "vnc", "human": "on", "profiles": [{"id": "main", "display": "vnc", "human": "on"}]})
+    assert "display" not in s and "human" not in s
+    assert "display" not in s["profiles"][0] and "human" not in s["profiles"][0]
+    client.put("/api/settings", json={"browser_feature": True})
+    st = client.get("/api/browser").json()
+    assert "display" not in st["settings"] and st["vnc"] == {"ok": False, "missing": ["x11vnc"]}
+    assert {p["shown"] for p in st["profiles"]} == {"stream"}
+    r = client.put("/api/browser/profiles/main", json={"display": "vnc"})        # no such field any more: ignored
+    assert r.status_code == 200 and "display" not in r.json()
 
 
 def test_a_vnc_profile_has_a_window_and_the_standard_one_stays_headless(monkeypatch):
@@ -3495,14 +3495,15 @@ def test_a_window_takes_the_shape_its_viewer_has_for_it_inside_the_tile():
     asyncio.run(run())
 
 
-def test_a_turn_on_a_vnc_profile_is_given_its_screen_link(mx):
+def test_a_turn_on_a_vnc_profile_is_given_its_screen_link(mx, monkeypatch):
     from maxxing import browser, browser_mcp, config
-    from maxxing.browser import turns
+    from maxxing.browser import turns, unit
     config.update_config(public_url="https://h.example.com")
+    monkeypatch.setattr(unit, "vnc_available", lambda fresh=False: {"ok": False, "missing": ["xvfb"]})
     f = turns.mcp_config("sess-vnc-1", f"topic:{T}", "main", browser.settings())
     env = json.loads(Path(f).read_text())["mcpServers"][browser.MCP_NAME]["env"]
-    assert "MAXXING_BROWSER_VNC" not in env                                    # the standard display: no link
-    browser.set_settings({"display": "vnc"})
+    assert "MAXXING_BROWSER_VNC" not in env                                    # no screen on this server: no link
+    monkeypatch.setattr(unit, "vnc_available", lambda fresh=False: {"ok": True, "missing": []})
     f = turns.mcp_config("sess-vnc-1", f"topic:{T}", "main", browser.settings())
     env = json.loads(Path(f).read_text())["mcpServers"][browser.MCP_NAME]["env"]
     assert env["MAXXING_BROWSER_VNC"] == "https://h.example.com/api/browser/vnc/main?nav=session:sess-vnc-1"
@@ -3560,16 +3561,56 @@ def test_every_character_gets_the_key_a_person_would_press():
     assert keys.key_of("!") == ("Digit1", 49, True) and keys.key_of("?") == ("Slash", 191, True)
     assert keys.key_of("é") == ("KeyE", 69, False) and keys.key_of("Ç") == ("KeyC", 67, True)
     assert keys.key_of("😀") is None and keys.key_of("€") is None   # typed without a key code
-def test_the_human_like_driving_is_a_choice_of_the_profile_or_of_all(mx):
+def test_the_human_like_driving_is_asked_by_the_call_never_a_setting(mx, monkeypatch):
+    """`human: true` on click / hover / drag / fill: done by the hand (pool._human), never sent to the tools child;
+    without it the child does it at once. The tools offered carry the argument."""
+    from types import SimpleNamespace
+
     from maxxing import browser
-    p = browser.set_profile({"name": "Humain"})
-    assert not browser.human_of(browser.profile(p["id"]))                      # off unless asked
-    browser.set_settings({"human": "on"})
-    assert browser.human_of(browser.profile(p["id"]))                          # it follows the global choice
-    browser.set_profile({"human": "off"}, p["id"])
-    assert not browser.human_of(browser.profile(p["id"])) and browser.human_of(browser.profile("main"))
-    with pytest.raises(browser.BrowserError):
-        browser.set_settings({"human": "sometimes"})
+    from maxxing.browser import cdm, pool as pool_mod, replays
+    tools = {t["name"]: t for t in cdm.offered(cdm.shipped_tools())}
+    for name in ("click", "hover", "drag", "fill"):
+        assert tools[name]["inputSchema"]["properties"]["human"]["type"] == "boolean"
+    assert "human" not in tools["navigate_page"]["inputSchema"].get("properties", {})
+    sent: list[dict] = []
+    handed: list[str] = []
+
+    class _Child:
+        alive = True
+
+        async def call(self, method, params):
+            sent.append(params)
+            return {"content": [{"type": "text", "text": "done"}]}
+
+    p = pool_mod.Pool()
+    b = SimpleNamespace(trail={}, tabs=None, watcher=None, last_use=0, pid="main")
+    t = pool_mod.Turn("sess01", f"topic:{T}")
+    t.child = _Child()
+
+    async def turn(*a):
+        return t
+
+    async def ensure(pid):
+        return b
+
+    async def nothing(*a, **k):
+        return None
+
+    async def hand(b_, t_, name, args):
+        handed.append(name)
+        assert "human" not in args
+        return {"content": [{"type": "text", "text": "by hand"}]}
+    monkeypatch.setattr(pool_mod, "read_turn", lambda sid: {"owner": f"topic:{T}", "profile": "main"})
+    monkeypatch.setattr(browser, "active_for", lambda *a, **k: True)
+    monkeypatch.setattr(browser, "profile", lambda *a, **k: {"id": "main"})
+    monkeypatch.setattr(replays, "log_action", lambda *a, **k: None)
+    for attr, fn in (("exit_ready", nothing), ("ensure", ensure), ("_turn", turn), ("_level", nothing), ("_human", hand)):
+        monkeypatch.setattr(p, attr, fn)
+    asyncio.run(p.call("sess01", "click", {"uid": "1_2", "human": True}))
+    assert handed == ["click"] and sent == []
+    asyncio.run(p.call("sess01", "click", {"uid": "1_2"}))
+    asyncio.run(p.call("sess01", "click", {"uid": "1_2", "human": False}))
+    assert handed == ["click"] and sent == [{"name": "click", "arguments": {"uid": "1_2"}}] * 2   # never "human"
 
 
 def test_the_human_like_hand_travels_presses_and_carries():
