@@ -393,8 +393,9 @@ function GitActions({ sid, scope, repo, st }: { sid: string; scope: ChangesScope
   }
   const commit = async (then: Act) => {
     if (!msg.trim()) return void propose()
-    // Not loaded yet (or failed to load): through the check too, ensure() reads the verification itself.
-    const guarded = then !== 'commit' && (!verify.data || !!verify.data.command)
+    // Push and pull request always go through the check: ensure() reads the verification itself (the one in cache
+    // may be old: a command added in another tab would be skipped)
+    const guarded = then !== 'commit'
     const ok = await run('commit', () => codeApi.commit(repo.root, msg.trim(), then !== 'commit' && !guarded), then === 'commit' || guarded ? t('code.committed') : t('code.committedPushed'))
     if (!ok) return
     setMsg('')
