@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sys
 
 from . import cli
 
@@ -32,8 +33,12 @@ def _handler(a) -> int:
             print(gateway.mode())
             return 0
         res = gateway.set_mode(a.mode, wait=True)
-        print(f"Mode: {res['mode']}" + (f" - {res['deleting']} thread(s) deleted in Telegram (agents' threads kept)"
-                                        if res["deleting"] else ""))
+        done = res.get("deleted")                  # None: nothing was asked of Telegram (no bot or no chat)
+        print(f"Mode: {res['mode']}" + (f" - {done} thread(s) deleted in Telegram (agents' threads kept)"
+                                        if done is not None else ""))
+        if done is not None and done < res["deleting"]:
+            print(f"{res['deleting'] - done} thread(s) could not be deleted (already gone, or the bot may not delete "
+                  "them): delete them in Telegram.", file=sys.stderr)
         if a.mode != "simple":
             print("The threads are created within a few minutes (or press Retry in Settings > Telegram).")
         return 0

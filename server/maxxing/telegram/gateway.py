@@ -2964,7 +2964,7 @@ async def _purge_direct() -> int:
 def set_mode(new: str, wait: bool = False) -> dict:
     """Choose the mode. To "simple": the session threads and Crons / Alerts / Notifications are deleted in the
     background (wait=True: before returning - the CLI); to a threads mode: the threads are made at the next sync.
-    Returns {mode, deleting: number of threads being deleted}."""
+    Returns {mode, deleting: number of threads being deleted} (wait=True: and deleted, how many Telegram did delete)."""
     if new not in MODES:
         raise ValueError("mode must be simple, threads or mirror")
     mutate_tg(lambda tg: tg.__setitem__("mode", new))
@@ -2973,16 +2973,17 @@ def set_mode(new: str, wait: bool = False) -> dict:
     n = len(session_threads()) + sum(1 for k in (tg.get("threads") or {}) if k in NOTIFY_ONLY) if new == "simple" else 0
     gw = _gw
     running = gw is not None and gw.running and gw.loop is not None and not gw.loop.is_closed()
+    out: dict = {"mode": new, "deleting": n}
     if new == "simple" and n and token() and tg.get("chat_id"):
         if running and not wait:
             gw.submit(gw.purge_threads())
         elif wait:
-            asyncio.run(_purge_direct())
+            out["deleted"] = asyncio.run(_purge_direct())
         else:
             threading.Thread(target=lambda: asyncio.run(_purge_direct()), daemon=True).start()
     elif new != "simple" and running:
         gw.schedule_sync(0.5)
-    return {"mode": new, "deleting": n}
+    return out
 
 
 def open_sessions() -> list[dict]:

@@ -473,3 +473,17 @@ async def test_a_message_queued_meanwhile_never_takes_the_quote_and_voice_of_the
     await asyncio.sleep(0.5)
     assert _bot("spoken answer", tg)["reply_parameters"]["message_id"] == mid
     assert made == ["spoken answer"] and len(tg.sent("sendVoice")) == 1
+
+
+def test_the_cli_says_how_many_threads_telegram_really_deleted(mx_state, monkeypatch, capsys):
+    from maxxing import cli, cmd_telegram  # noqa: F401
+    gateway.mutate_tg(lambda t: t.update(mode="threads", chat_id=555, threads={"#crons": 5, "#alerts": 6}))
+    monkeypatch.setattr(gateway, "token", lambda: "tok")
+    monkeypatch.setattr(gateway, "session_threads", lambda: {f"s{k}": {} for k in range(3)})
+
+    async def three() -> int:
+        return 3
+    monkeypatch.setattr(gateway, "_purge_direct", three)
+    assert cli.main(["telegram", "mode", "simple"]) == 0
+    out = capsys.readouterr()
+    assert "3 thread(s) deleted" in out.out and "2 thread(s) could not be deleted" in out.err
