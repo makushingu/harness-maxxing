@@ -590,3 +590,28 @@ def test_two_quick_messages_make_one_session(e2e, api):
         await c.stop()
     run(go())
     assert len(svc.sessions) == 1
+
+
+def test_a_slash_command_reaches_the_core_before_the_message_sent_after_it(ch, api):
+    slow = asyncio.Event()
+    real = ch._callback
+
+    async def callback(iid, itoken, body):           # Discord is slow to take the acknowledgement
+        await slow.wait()
+        await real(iid, itoken, body)
+    ch._callback = callback
+
+    async def go():
+        ch.dispatch("INTERACTION_CREATE", {"id": "i1", "token": "t", "type": 2, "channel_id": "dm1",
+                                           "user": {"id": "u1", "username": "feu"}, "data": {"name": "new"}})
+        ch.dispatch("MESSAGE_CREATE", _msg(id="m2", content="new work"))
+        for _ in range(20):
+            await asyncio.sleep(0)
+        slow.set()
+        for _ in range(5):
+            pending = [t for t in ch.core.tasks if not t.done()]
+            if pending:
+                await asyncio.wait(pending, timeout=0.5)
+            await asyncio.sleep(0.01)
+    run(go())
+    assert [i.text for i in ch.core.received] == ["/new", "new work"]

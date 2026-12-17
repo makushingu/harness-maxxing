@@ -46,7 +46,7 @@ import re
 import time
 import unicodedata
 from pathlib import Path
-from typing import Any
+from typing import Any, Awaitable
 from urllib.parse import quote
 
 import httpx
@@ -523,7 +523,10 @@ class DiscordChannel(Channel):
         elif t == "MESSAGE_CREATE":
             self._order.run(str(d.get("channel_id") or ""), self._on_message(d), "discord-message")
         elif t == "INTERACTION_CREATE":
-            self.core.spawn(self._on_interaction(d), "discord-interaction")
+            # acknowledged at once (Discord gives 3 s), handled in the channel's order: a /new before a message
+            # reaches the core before it
+            ack = self.spawn(self._ack(d), "discord-ack")
+            self._order.run(str(d.get("channel_id") or ""), self._on_interaction(d, ack), "discord-interaction")
 
     def _note_thread(self, th: dict) -> None:
         if th.get("id") is not None and th.get("parent_id") is not None:
@@ -661,25 +664,37 @@ class DiscordChannel(Channel):
         if inc is not None:
             await self.core.receive(self, inc)
 
-    async def _on_interaction(self, d: dict) -> None:
+    @staticmethod
+    def _command_text(d: dict) -> str:
+        data = d.get("data") or {}
+        args = " ".join(str(o.get("value")) for o in data.get("options") or [] if o.get("value") not in (None, ""))
+        return f"/{data.get('name') or ''} {args}".strip()
+
+    async def _ack(self, d: dict) -> None:
+        """The answer Discord waits for within 3 s: a PING's pong, the command shown back, a button's silent OK."""
         kind = int(d.get("type") or 0)
         iid, itoken = str(d.get("id") or ""), str(d.get("token") or "")
+        if kind == 1:                                   # PING (only on HTTP interactions; answered anyway)
+            await self._callback(iid, itoken, {"type": 1})
+        elif kind == 2:                                 # APPLICATION_COMMAND
+            await self._callback(iid, itoken, {"type": 4, "data": {"content": f"`{self._command_text(d)[:1900]}`",
+                                                                   "flags": EPHEMERAL, "allowed_mentions": QUIET}})
+        elif kind == 3:                                 # MESSAGE_COMPONENT
+            await self._callback(iid, itoken, {"type": 6})
+
+    async def _on_interaction(self, d: dict, acked: Awaitable[Any] | None = None) -> None:
+        """`acked`: the acknowledgement already on its way (awaited here: a follow-up needs it), else sent here."""
+        kind = int(d.get("type") or 0)
+        itoken = str(d.get("token") or "")
         user = (d.get("member") or {}).get("user") or d.get("user") or {}
         uid = str(user.get("id") or "")
         guild = str(d.get("guild_id") or "")
         data = d.get("data") or {}
-        if kind == 1:                                   # PING (only on HTTP interactions; answered anyway)
-            await self._callback(iid, itoken, {"type": 1})
-            return
+        await (acked if acked is not None else self._ack(d))
         if kind not in (2, 3):
             return
-        if kind == 2:                                   # APPLICATION_COMMAND
-            args = " ".join(str(o.get("value")) for o in data.get("options") or [] if o.get("value") not in (None, ""))
-            text = f"/{data.get('name') or ''} {args}".strip()
-            ack = {"type": 4, "data": {"content": f"`{text[:1900]}`", "flags": EPHEMERAL, "allowed_mentions": QUIET}}
-        else:                                           # MESSAGE_COMPONENT
-            ack = {"type": 6}
-        await self._callback(iid, itoken, ack)
+        text = self._command_text(d) if kind == 2 else ""
+        iid = str(d.get("id") or "")
         chat, thread = await self._where(str(d.get("channel_id") or ""), guild, d.get("channel"))
         if kind == 2:
             await self.core.receive(self, Incoming(
