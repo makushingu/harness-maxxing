@@ -149,8 +149,8 @@ export function AccountList({ st, open }: { st: HubStatus; open: (id: string) =>
           <span className="text-[13px] font-medium">{t('accounts.host.title')}</span>
           <div className="grid items-end gap-3 sm:grid-cols-3">
             {share(Cpu, t('accounts.host.cpu', { given: given.cpu, total: host.cpus }), given.cpu, host.cpus)}
-            {share(MemoryStick, t('accounts.host.memory', { given: given.mem, total: Math.round(host.memory / GB) }), given.mem, Math.round(host.memory / GB))}
-            {share(HardDrive, t('accounts.host.disk', { given: given.disk, free: Math.round(host.disk_free / GB) }), given.disk, Math.round(host.disk_total / GB))}
+            {share(MemoryStick, t('accounts.host.memory', { given: given.mem, total: Math.round(host.memory / GB) }), given.mem, host.memory / GB)}
+            {share(HardDrive, t('accounts.host.disk', { given: given.disk, free: Math.round(host.disk_free / GB) }), given.disk, host.disk_total / GB)}
           </div>
         </div>
       )}
