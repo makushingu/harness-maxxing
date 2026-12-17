@@ -12,7 +12,9 @@ export function portTls<T extends string>(
   const n = portNumber(v)
   const port = n === null ? v.trim() : String(n)    // "0465" is the port 465 the form sends
   const k = Object.prototype.hasOwnProperty.call(known, port) ? known[port] : undefined
-  if (k) return { tls: k, kept: kept && port.startsWith(kept.port) ? kept : { tls: kept?.tls ?? tls, port } }
+  // a known port that does not go on from the kept one: the security on screen now is the one given back, not an
+  // older one kept from an unrelated port
+  if (k) return { tls: k, kept: kept && port.startsWith(kept.port) ? kept : { tls, port } }
   if (kept && port.length > kept.port.length && port.startsWith(kept.port)) return { tls: kept.tls, kept: undefined }
   return { tls, kept: undefined }
 }

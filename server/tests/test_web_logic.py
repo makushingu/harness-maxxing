@@ -933,8 +933,9 @@ def test_a_mail_port_corrected_after_a_known_one_keeps_its_security(tmp_path):
         }
         return [walk('ssl', ['465', '46', '5', '58', '587', '58', '588']), walk('ssl', ['587', '58', '2525']),
                 walk('starttls', ['143', '14', '1', '19', '199', '1993']), walk('ssl', ['2', '25', '252', '2525']),
-                walk('ssl', ['587']), walk('ssl', ['constructor'])]""")
-    assert out == ["starttls", "starttls", "starttls", "ssl", "starttls", "ssl"]
+                walk('ssl', ['587']), walk('ssl', ['constructor']),
+                walk('ssl', ['465', '587', '25', '2525']), walk('ssl', ['587', '2', '25', '252', '2525'])]""")
+    assert out == ["starttls", "starttls", "starttls", "ssl", "starttls", "ssl", "starttls", "starttls"]
 
 
 def test_quick_add_labels_that_look_the_same_are_one_and_count_characters(tmp_path):
