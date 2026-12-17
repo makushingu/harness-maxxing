@@ -7,6 +7,7 @@
 import * as React from 'react'
 import { useT } from '@/i18n'
 import { useBrowserNavigator, useBrowserOwner, useBrowserStatus } from '@/lib/queries'
+import { ProfileFrame, useProfileLook } from './where'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, Skeleton } from '@/components/ui'
 import { navOf } from './profiles'
 
@@ -43,6 +44,7 @@ export function BrowserWindow({ open, onOpenChange, who, start, session, context
   }, [open, person, pid, me, move])
   const id = person ? (me && me.profile === pid ? 'me' : undefined) : asked
   const livePid = pid
+  const look = useProfileLook(pid)
   // ONE browser: its real window (noVNC) once this server has its screen; until then the live view of the
   // headless browser (Settings -> Browser offers to install the screen)
   const vnc = !!pid && (st?.profiles.find((p) => p.id === pid)?.shown ?? (st?.vnc?.ok ? 'vnc' : 'stream')) === 'vnc'
@@ -73,6 +75,7 @@ export function BrowserWindow({ open, onOpenChange, who, start, session, context
       >
         <DialogTitle className="sr-only">{who ? t('browser.topicTitle', { name: who }) : t('browser.name')}</DialogTitle>
         <DialogDescription className="sr-only">{t('browser.dialogDesc')}</DialogDescription>
+        <ProfileFrame look={look} />
         <React.Suspense fallback={<Skeleton className="m-4 h-80" />}>
           {livePid && id && vnc ? (
             <VncView profile={livePid} nav={id} who={who} onMinimize={() => onOpenChange(false)} maximized={max} onMaximize={toggleMax} className="h-full" />

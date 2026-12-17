@@ -20,6 +20,7 @@ import { fmtBytes } from '@/lib/format'
 import { cn, copyText } from '@/lib/utils'
 import { Button, Input } from '@/components/ui'
 import { pasteChunks } from './paste'
+import { ProfileTag, useProfileLook } from './where'
 
 /** a change of height under this share of the window keeps its size (a phone's address bar, a bar shown): scaled */
 const VNC_KEEP_H = 0.2
@@ -70,6 +71,7 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
 }) {
   const t = useT()
   const { data: st } = useVncState(profile, nav)
+  const look = useProfileLook(profile)
   const action = useProfileAction()
   const [copied, setCopied] = React.useState(false)
   const [phase, setPhase] = React.useState<'loading' | 'connecting' | 'connected' | 'lost' | 'failed' | 'taken'>('loading')
@@ -368,7 +370,7 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
     <div ref={root} className={cn('flex min-h-0 flex-col bg-background', className)} data-testid="browser-vnc">
       <div className="flex shrink-0 items-center gap-1.5 border-b px-2.5 py-1.5">
         <MonitorPlay className="size-4 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 truncate text-[13px] font-medium">{who || t('browser.name')}</span>
+        <ProfileTag look={look} who={who} fallback={who || t('browser.name')} className="min-w-0" />
         {running && !me && b?.busy && !ask && (
           <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-fill-1 px-2 py-0.5 text-[11px] text-muted-foreground max-sm:hidden" data-testid="browser-vnc-driving">
             <span className="size-1.5 animate-pulse rounded-full bg-primary" /> {t('browser.claudeDriving')}

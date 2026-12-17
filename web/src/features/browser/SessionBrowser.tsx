@@ -108,7 +108,7 @@ function Bar({ session }: { session: Session }) {
           </Button>
         </div>
       )}
-      <BrowserWindow context={session.path} profile={pid} nav={nav} session={session.id} open={open} onOpenChange={(v) => openBrowserOf(v ? session.id : null)} start />
+      <BrowserWindow context={session.path} profile={pid} nav={nav} session={session.id} who={session.title || undefined} open={open} onOpenChange={(v) => openBrowserOf(v ? session.id : null)} start />
     </div>
   )
 }
