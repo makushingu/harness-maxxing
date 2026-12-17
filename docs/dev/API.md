@@ -484,9 +484,10 @@ McpServer = {id:"<scope>|<folder>|<name>", name, scope:"user"|"local"|"project",
 
 ## Engines
 `maxxing/engines/` + `api/engines.py` (docs/dev/ENGINES.md). **One active engine for the whole of Harness** (config
-`engine`, default `claude-code`): every session (archived ones too), agent, Jarvis, cron, Telegram message and internal
-one-shot call runs on it. No per-session engine and no fallback: a turn the active engine cannot do is refused with
-the reason (session `note` of kind `error`), the UI greys it. Config: `engines.<id>.{model, small_model, favorites}`
+`engine`, default `claude-code`): the default of every session (archived ones too); agents, Jarvis, crons and internal
+one-shot calls run on it. A session may have its own (`engine_choice`: `POST /api/sessions`, `PATCH
+/api/sessions/{id}` `engine`), which a switch of the whole of Harness does not move. No fallback: a turn its engine
+cannot do is refused with the reason (session `note` of kind `error`), the UI greys it. Config: `engines.<id>.{model, small_model, favorites}`
 (Claude Code's model = `default_model`). Session meta: `csid_engine` (the thread key `<engine>` or
 `<engine>@<provider>`), `engine_threads`, `thread_log_at`; the public `Session.engine` = the engine of its current thread.
 
@@ -508,8 +509,8 @@ the capabilities, for an engine it has no translated text for).
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | `/api/engines` | – | `{active, default, engines:[Engine], problems:{<id>: reason}}` (`problems`: engine modules that could not be loaded) |
-| PUT | `/api/engines` | `{engine?, settings?: {<id>: {model?, small_model?, favorites?:[model]}}, fallback?: ["engine" \| "engine:model"] (≤ 4, [] = off: fallback.py)}` | same as GET (+ `fallback`) · `400 bad_fallback` (unknown engine, bad entry) · `settings` first (`engines.settings_changes`: at most 40 favourites), then `engine` switches the whole of Harness (every session at its next message) · `400 bad_engine` (unknown), `400 bad_model` (not a model that engine runs: `engines.model_fits`), `409 not_ready` (message = what it lacks: not installed, not signed in, its model's provider key not selected, not available yet) |
-| GET | `/api/engines/{id}/impact` | – | `{engine, plan_sessions, agents, agents_boxed, modes:[mode], aside:bool}` - what a switch would refuse (non-archived sessions in plan mode, agents if it has none, agents with a sandbox / approvals / forbidden tools / own rules it cannot give (`rules: sandbox` engine and the Sandbox off), permission modes in use it cannot do): counts only · `404 bad_engine` |
+| PUT | `/api/engines` | `{engine?, settings?: {<id>: {model?, small_model?, favorites?:[model]}}, fallback?: ["engine" \| "engine:model"] (≤ 4, [] = off: fallback.py)}` | same as GET (+ `fallback`) · `400 bad_fallback` (unknown engine, bad entry) · `settings` first (`engines.settings_changes`: at most 40 favourites), then `engine` switches the whole of Harness (every session without its own engine, at its next message) · `400 bad_engine` (unknown), `400 bad_model` (not a model that engine runs: `engines.model_fits`), `409 not_ready` (message = what it lacks: not installed, not signed in, its model's provider key not selected, not available yet) |
+| GET | `/api/engines/{id}/impact` | – | `{engine, plan_sessions, agents, agents_boxed, modes:[mode], aside:bool}` - what a switch would refuse (non-archived sessions in plan mode that follow the active engine, agents if it has none, agents with a sandbox / approvals / forbidden tools / own rules it cannot give (`rules: sandbox` engine and the Sandbox off), permission modes in use it cannot do): counts only · `404 bad_engine` |
 | GET | `/api/engines/models?engine=` | – | `{engine, label, default, models:[{id, provider, base:bool, missing:"" \| reason, free:bool}]}` - the chat's model list (composer, new session, Telegram) of the active engine (or `engine`): its own models, then its favourites; `missing` = its provider has no key selected (shown, not usable) · `404 bad_engine` |
 | GET | `/api/engines/{id}/catalog` | – | `{engine, groups:[{provider, label, connected:bool\|null, models:[{id, name, free}]}]}` - every model it could run, by provider (to pick favourites: OpenCode's catalogue; the engine's own list + the catalogues of its `via` providers) · `404 bad_engine` |
 | POST | `/api/engines/{id}/install` | – | same as GET, once the pinned version is installed (a download: minutes) · `400 bad_engine` (its module has no `install`: Claude Code updates itself), `409 busy`, `502 install_failed` |

@@ -1,6 +1,6 @@
-"""Engines (maxxing/engines): ONE active engine for the whole of Harness - Claude Code by default, OpenCode and Codex
-through their helpers (engines/helper.py). No per-session engine, no hidden fallback; the engine that takes a session
-over reads what it missed. What every engine must do is in test_engine_conformance.py."""
+"""Engines (maxxing/engines): the engine of Harness - Claude Code by default, OpenCode and Codex through their helpers
+(engines/helper.py) - is the default of every session; a session may have its own (`engine_choice`). No hidden
+fallback; the engine that takes a session over reads what it missed. What every engine must do is in test_engine_conformance.py."""
 from __future__ import annotations
 
 import json
@@ -115,6 +115,15 @@ def test_a_session_changes_engine_like_it_changes_model_and_comes_back(client, t
     assert back["argv"][back["argv"].index("--resume") + 1] == claude_first[claude_first.index("--session-id") + 1]
     assert "[USER] on opencode" in back["prompt"] and "[USER] the code word is MANGO" not in back["prompt"]
     assert engines.active(config.load_config()) == "claude-code"
+
+
+def test_a_switch_counts_only_the_plan_sessions_that_follow_it(client, topic, oc, mx):
+    from maxxing.sessions import store
+    a = client.post("/api/sessions", json={"path": topic}).json()["id"]
+    b = client.post("/api/sessions", json={"path": topic}).json()["id"]
+    store.update(a, plan_mode=True)
+    store.update(b, plan_mode=True, engine_choice="claude-code")      # its own engine: the switch does not move it
+    assert client.get("/api/engines/opencode/impact").json()["plan_sessions"] == 1
 
 
 def test_a_session_only_takes_an_engine_that_is_ready(client, topic, oc, mx):

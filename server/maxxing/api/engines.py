@@ -195,7 +195,7 @@ def impact(eid: str) -> dict:
     if engines.unsupported(eid, plan=True):
         for sid in store.list_ids():
             m = store.read_cached(sid) or {}
-            if m.get("plan_mode") and not m.get("archived"):
+            if m.get("plan_mode") and not m.get("archived") and not m.get("engine_choice"):   # (its own engine: stays)
                 out["plan_sessions"] += 1
     try:
         listed = agents.list_agents(counts=False) if agents.feature_on() else []

@@ -214,8 +214,8 @@ modes in use that it cannot do, and side questions. For a Beta engine it also sh
 silently: what is listed stops with a message until you change it or come back to an engine that can. Once you
 confirm:
 
-- every session, agent, job and Telegram message continues on the new engine **at its next message**; nothing running
-  is cut;
+- every session that has not chosen its own engine (see below), every agent, job and Telegram message continues on
+  the new engine **at its next message**; nothing running is cut;
 - the new engine **catches up**: it is given what was said and done in the conversation since it last took part
   (Harness keeps the history; a very long one is shortened in the middle). The session shows a line saying so;
 - the history stays displayed, and switching back goes on with the previous engine's own thread, which also catches
@@ -245,8 +245,9 @@ The engine of Settings -> Engine is the default of everything. A session can use
 
 What the session's engine cannot do is greyed or refused with the reason, as above: plan mode, **Question**, **Add
 to task**, and the rules of its topic outside the Sandbox mode (see Rules and the Sandbox). An engine that is not ready
-is not listed: finish it in Settings -> Engine. Agents, scheduled jobs, Jarvis, Telegram and the small calls (titles,
-summaries) stay on the engine of the whole of Harness. A model picked from Telegram is taken from that engine's list.
+is not listed: finish it in Settings -> Engine. Agents, scheduled jobs, Jarvis and the small calls (titles, summaries)
+stay on the engine of the whole of Harness. A message sent from Telegram to that session runs on its engine, and a
+model picked from Telegram is taken from that engine's list. **Switch all of Harness to …** does not move it.
 
 ## An engine of your own
 
