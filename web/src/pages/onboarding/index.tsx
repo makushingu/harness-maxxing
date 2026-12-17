@@ -45,6 +45,8 @@ const STEPS: { id: StepId; label: TKey; optional?: boolean }[] = [
   { id: 'done', label: 'onb.step.done' },
 ]
 const LS_KEY = 'mx-onboarding-step'
+/** Set once the language step saved a time zone: a UTC chosen there is a choice, not the default to guess over. */
+const LS_TZ = 'mx-onboarding-tz'
 
 function stepDone(id: StepId, o: OnboardingState | undefined): boolean {
   if (!o) return false
@@ -203,7 +205,7 @@ function LanguageStep({ onNext }: { onNext: () => void }) {
   const setLanguage = useUI((s) => s.setLanguage)
   const [tz, setTz] = React.useState<string | null>(null)
   React.useEffect(() => {
-    if (settings && tz === null) setTz(!settings.timezone || settings.timezone === 'UTC' ? browserTimezone() : settings.timezone)
+    if (settings && tz === null) setTz(!settings.timezone || (settings.timezone === 'UTC' && !lsStore.get(LS_TZ)) ? browserTimezone() : settings.timezone)
   }, [settings, tz])
   return (
     <>
@@ -221,7 +223,17 @@ function LanguageStep({ onNext }: { onNext: () => void }) {
       <StepFooter
         loading={save.isPending}
         nextDisabled={tz === null}
-        onNext={() => save.mutate({ language, timezone: tz || 'UTC' }, { onSuccess: onNext })}
+        onNext={() =>
+          save.mutate(
+            { language, timezone: tz || 'UTC' },
+            {
+              onSuccess: () => {
+                lsStore.set(LS_TZ, '1')
+                onNext()
+              },
+            },
+          )
+        }
       />
     </>
   )
