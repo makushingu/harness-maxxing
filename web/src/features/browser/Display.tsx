@@ -18,7 +18,7 @@ export function ScreenSetup() {
       <span className="grid min-w-0 flex-1 gap-0.5">
         <span className="font-medium">{t('browser.screen.title')}</span>
         <span className="text-muted-foreground">{st.setup.running ? t('browser.screen.installing') : t('browser.screen.desc', { list: st.vnc.missing.join(', ') })}</span>
-        {st.setup.error && <span className="text-destructive">{st.setup.error}</span>}
+        {(st.setup.error || st.setup.screen_error) && <span className="text-destructive">{st.setup.error || st.setup.screen_error}</span>}
       </span>
       <Button size="sm" loading={st.setup.running || setup.isPending} onClick={() => setup.mutate({})} data-testid="browser-vnc-install">
         {t('browser.screen.install')}

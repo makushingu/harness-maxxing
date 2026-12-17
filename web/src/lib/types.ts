@@ -1951,7 +1951,7 @@ export type BrowserStatus = {
   vnc: { ok: boolean; missing: string[] }
   /** the exits' tools are on this server */
   tools: { tailscale: boolean; wireguard: boolean }
-  setup: { running: boolean; log: string[]; error: string | null }
+  setup: { running: boolean; log: string[]; error: string | null; screen_error?: string | null }
   profiles: BrowserProfileRow[]
   exits: BrowserExit[]
   direct: { test: BrowserExitTest | null; checking?: boolean }

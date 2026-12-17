@@ -108,14 +108,15 @@ def _profile(pid: str) -> dict:
 
 
 # ---- setup (background) ------------------------------------------------------------------------------------------
-_setup = {"running": False, "log": [], "error": None, "at": 0.0}
+_setup = {"running": False, "log": [], "error": None, "screen_error": None, "at": 0.0}
 
 
 def _run_setup(with_exits: bool, loop: asyncio.AbstractEventLoop | None = None) -> None:
     def line(text: str) -> None:
         _setup["log"] = (_setup["log"] + [str(text)[:300]])[-40:]
     try:
-        unit.setup(line)                             # the screen (Xvfb, x11vnc, noVNC) comes with it
+        # the screen (Xvfb, x11vnc, noVNC) comes with it: its failure leaves the browser working, told apart
+        unit.setup(line, screen_error=lambda e: _setup.__setitem__("screen_error", e[:500]))
         if with_exits:
             exits.setup_tools(log_line=line)
         _setup["error"] = None
@@ -160,7 +161,7 @@ def _status() -> dict:
             "settings": {k: v for k, v in s.items() if k not in ("profiles", "exits")},
             "available": unit.available(), "vnc": unit.vnc_available(),
             "tools": {"tailscale": bool(exits.tailscale_bins()), "wireguard": bool(exits.wireproxy_bin())},
-            "setup": {k: _setup[k] for k in ("running", "log", "error")},
+            "setup": {k: _setup[k] for k in ("running", "log", "error", "screen_error")},
             "profiles": _profiles_view(s, navigators), "navigators": navigators,
             "exits": [rt.public(e) for e in s["exits"]],
             "direct": {"test": rt.tests.get(browser.DIRECT), "checking": browser.DIRECT in rt._refreshing},
@@ -198,7 +199,7 @@ class SetupIn(BaseModel):
 @router.post("/setup", dependencies=AUTH)
 async def setup(body: Optional[SetupIn] = None) -> dict:
     if not _setup["running"]:
-        _setup.update(running=True, log=[], error=None, at=time.time())
+        _setup.update(running=True, log=[], error=None, screen_error=None, at=time.time())
         threading.Thread(target=_run_setup, args=(bool(body and body.exits), asyncio.get_running_loop()), daemon=True,
                          name="browser-setup").start()
     return {"running": True}

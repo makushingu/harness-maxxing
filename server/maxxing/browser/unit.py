@@ -215,7 +215,7 @@ def setup_vnc(log_line=print) -> list[str]:
     return done
 
 
-def setup(log_line=print) -> list[str]:
+def setup(log_line=print, screen_error=None) -> list[str]:
     """Install what is missing (root): socat, the user, the AppArmor profile, Chromium, chrome-devtools-mcp."""
     done: list[str] = []
     if os.geteuid() != 0:
@@ -263,6 +263,8 @@ def setup(log_line=print) -> list[str]:
         done += setup_vnc(log_line)
     except Exception as e:  # noqa: BLE001
         log_line(f"The screen of the browser was not installed ({e}): it runs without a window until it is.")
+        if screen_error is not None:                    # Settings shows why, next to its Install button
+            screen_error(str(e))
     return done
 
 

@@ -4083,3 +4083,23 @@ def test_installing_the_screen_stops_only_profiles_still_idle_once_the_start_loc
         await task
     asyncio.run(go())
     assert stopped == ["idle"]
+
+
+def test_a_screen_that_could_not_be_installed_says_why_in_settings(client, mx, monkeypatch):
+    """The browser installed, its screen not (noVNC download, a package): the browser works headless, and Settings
+    shows why next to the Install button of the screen."""
+    from maxxing.api import browser as api_browser
+    from maxxing.browser import unit
+
+    def setup(log_line, screen_error=None):
+        log_line("The screen of the browser was not installed (download failed): ...")
+        screen_error("download failed")
+        return []
+    monkeypatch.setattr(unit, "setup", setup)
+    monkeypatch.setattr(unit, "available", lambda fresh=False: {"ok": True, "missing": []})
+    monkeypatch.setattr(unit, "vnc_available", lambda fresh=False: {"ok": False, "missing": ["noVNC"]})
+    for k, v in (("running", True), ("error", None), ("screen_error", None), ("log", [])):
+        monkeypatch.setitem(api_browser._setup, k, v)
+    api_browser._run_setup(False)
+    st = client.get("/api/browser").json()["setup"]
+    assert st["error"] is None and st["screen_error"] == "download failed" and st["running"] is False
