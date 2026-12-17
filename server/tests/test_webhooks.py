@@ -142,6 +142,13 @@ def test_method_size_disabled_and_unknown(client):
     assert client.post("/api/hooks/nope", json={}).status_code == 404
 
 
+def test_a_nul_character_in_a_hook_is_refused_when_saved(client):
+    for action in ({"kind": "shell", "command": "echo a\u0000b"}, {"kind": "shell", "command": "true", "cwd": "/tmp\u0000x"}):
+        r = client.post("/api/webhooks", json={"name": "n", "trigger": {"kind": "in", "unsigned": True}, "action": action})
+        assert r.status_code == 400 and "NUL" in r.text, r.text
+    assert client.get("/api/webhooks").json()["hooks"] == []
+
+
 def test_filter_ignores_other_events(client):
     h = client.post("/api/webhooks", json=_shell("gh", "true", source="generic",
                                                  filter={"events": ["push"]})).json()
