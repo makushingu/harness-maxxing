@@ -7,6 +7,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 New:
 - **Another engine for one session.** With more than one engine ready, the model menu of a session (and of a new session) now lists the engines above the models: pick Codex, OpenCode or another one for this session only, and change it later as you change its model. The next message runs on it, the new engine is given what was said before, and coming back goes on with the previous engine's own thread. The engine of Settings -> Engine stays the default of everything else (agents, scheduled jobs, Jarvis, Telegram). Also from a terminal: `maxxing sessions new ... --engine codex`. See the page Engines of the documentation.
+- **Pinned messages in Team.** Pin an important message of a chat (its menu -> **Pin**): it stays at hand in a bar under the chat's name, for every member. A click on the bar shows the message and goes to the next pin; the list button shows them all, with **Unpin**.
 
 Fixed:
 - **Signal:** an unreadable signal.json no longer wipes the linked account.

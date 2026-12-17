@@ -17,6 +17,20 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   are at least two (texts `engpick.*`, a group of their own loaded when the menu shows them: the first-load budget of /sessions); the result line reads the engine that answered
   (`useAnsweredBy`). Not per session: agents, crons, Jarvis, Telegram's `/model` list, remote runs' probe. The test
   `test_claude_code_by_default_and_no_engine_per_session` is replaced by three tests of the new behaviour.
+- Team pinned messages: chat field `pins: [{msg, by, at}]` in team.json (newest last, `PINS_MAX` = 50, the oldest
+  pin goes first), returned with the chat by `GET /api/team` and `GET /api/team/chats/{cid}`. New route
+  `POST /api/team/chats/{cid}/messages/{mid}/pin` `{pinned}` -> Chat (`team.pin`; `409 left` / `409 deleted`,
+  `400 not_pinnable` for an info line; idempotent, nothing sent when nothing changed). Shared like a reaction: event
+  `{type: "pin", chat, msg, on}` broadcast to the members (`_broadcast`), applied by `apply_remote` from a member only
+  (any member, group key accepted: `teampeer.receive` scope list), idempotent, ignored for an unknown chat / message or
+  a deleted one. A deleted message (local or remote) or one cut by `MAX_CHAT_MESSAGES` drops its pin
+  (`_drop_gone_pins`). Compat: an older server answers 400 `unknown_event` (contact), 403 (group key) or 404 (chat it
+  lacks); `teampeer.NEWER_KINDS` = `("pin",)`: a 403/404 on such an event is final in `_deliver_now` (dropped from the
+  outbox, never retried for `OUTBOX_DAYS`), 400 already was. Web: `features/team/Pins.tsx` (`PinBar` under the chat
+  header, popover list with unpin, `PinMark` next to the time), `useTeamPin`, keys `team.pins.*`; mock
+  `MOCK_TEAM=pins` (a release chat with 4 pins) serves the route. Tests: `test_team.py` (pins), `test_teampeer.py`
+  (group key, older server's refusal).
+
 - Audit of the 170 files never audited (17/12): 170 fixes. Notable internals: per-engine install lock (`engines` install refused while one runs, page and CLI); fallback entries checked against the provider key of their own model and refused when their engine cannot run that model (also on cron update / topic rename); `cmd_engines` rereads settings under lock before saving model/favorite, favorite list full = error; engine accounts get unique labels, `use` refuses an ambiguous label; Grok `version()` no longer mutates `os.environ["HOME"]`, refused `set_model` fails the turn; `mailserver` uninstall restores the latest pre-install snapshot and only the services that were running/enabled, SPF evaluated first-match, more `--json` outputs; `memory-review learn --write` skips an existing skill; `hub` without sub-command = status, `hub keys/claude` exit non-zero when an account failed; Signal keeps signal-cli data when `signal.json` is unreadable, unique names for unnamed attachments. Web: `features/desktop/unsaved.ts` (unsaved-file guard, lazy desktop chunk), `features/mcp/visible.ts` (mirror of the server's MCP visibility rules), `LoadFailed` in `features/common.tsx` (error + Retry); `web/sw/sw.js` gives each share its own id; VersionCard waits for the post-update record (`after` of `/api/system/version`), "no result" after 15 min; /welcome scrolls on touch despite the global scroll lock.
 
 ## 2.2.0 - 2026-12-16
