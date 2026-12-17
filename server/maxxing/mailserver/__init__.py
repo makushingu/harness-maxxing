@@ -325,8 +325,8 @@ def remove_domain(name: str) -> dict | None:
     _need()
     doms = store.list_domains()
     name = store.clean_domain(name)
-    if doms and doms[0]["name"] == name:
-        raise MailServerError("in_use", "the first domain of the server stays: its name is the server's", 409)
+    if [d["name"] for d in doms] == [name]:
+        raise MailServerError("in_use", "the last domain of the server stays: uninstall the mail server instead", 409)
     store.remove_domain(name)
     # a hosted subdomain keeps its own, the mail name its A record
     return unpublish_dns([name], "", [*(d["name"] for d in doms if d["name"] != name), store.host()])

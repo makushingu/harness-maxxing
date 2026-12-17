@@ -231,11 +231,18 @@ def test_domains(ms):
     with pytest.raises(store.MailServerError) as e:
         mailserver.remove_domain("example.org")
     assert e.value.code == "in_use"
-    with pytest.raises(store.MailServerError):
-        mailserver.remove_domain("example.com")                          # the server's own domain stays
+    # the server's notices go to the postmaster@ of the oldest domain with a mailbox
+    assert "postmaster@mail.example.com postmaster@example.org" in _etc("aliases").splitlines()
+    mailserver.remove_domain("example.com")                              # the first domain can go: the mail name stays
+    assert [d["name"] for d in store.list_domains()] == ["example.org"] and store.host() == "mail.example.com"
+    with pytest.raises(store.MailServerError) as e:
+        mailserver.remove_domain("example.org")                          # the last one stays
+    assert e.value.code == "in_use"
+    mailserver.add_domain("example.com")
     store.remove_mailbox("ann@example.org")
     mailserver.remove_domain("example.org")
     assert [d["name"] for d in store.list_domains()] == ["example.com"] and "example.org" not in _etc("aliases")
+    assert "postmaster@mail.example.com postmaster@example.com" in _etc("aliases").splitlines()
     assert not list(store.dkim_dir().glob("example.org.*"))
 
 

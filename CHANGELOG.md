@@ -21,6 +21,7 @@ Fixed:
 - **Files:** a shortcut (symbolic link) whose target was removed shows in its folder again, so it can be renamed or deleted from the page.
 - **Webhooks:** the times of a store hook's CSV export and of `maxxing webhooks list`, `calls` and `data` are in the time zone of Settings, as on the page, instead of the server's.
 - **Webhooks:** a call whose event name holds a NUL character runs the script instead of failing, and a NUL in a hook's command or folder is refused when it is saved.
+- **Mail server:** the first domain added can be removed like the others (the server's mail name does not depend on it); only the last domain stays, and the server's own notices go to a domain that still has a mailbox.
 - **Signal:** an unreadable signal.json no longer wipes the linked account.
 - **Signal:** two attachments without a name in one message no longer overwrite each other.
 - **Signal:** saving the settings of a registered number no longer asks Signal for a new SMS code.

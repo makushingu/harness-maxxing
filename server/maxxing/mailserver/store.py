@@ -578,10 +578,13 @@ def _apply(reload: bool) -> dict:
     catch = {a["source"][1:] for a in aliases if a["source"].startswith("@")}
     own = [f"{b['address']} {b['address']}\n" for b in boxes if b["domain"] in catch]
     # the server's own notices (bounces it could not deliver, mail to root) go to postmaster@<mail name>: without
-    # these lines they would loop back to this server and be lost
+    # these lines they would loop back to this server and be lost. They reach the postmaster@ of the oldest domain
+    # with a mailbox (only those have one, RFC 2142), else of the oldest domain
     h, names = setting("host"), [d["name"] for d in sorted(domains, key=lambda d: (d["created"] or 0, d["name"]))]
     if h and names and h not in names:
-        own += [f"{u}@{h} postmaster@{names[0]}\n" for u in ("postmaster", "root", "abuse")]
+        with_box = {b["domain"] for b in boxes}
+        to = next((n for n in names if n in with_box), names[0])
+        own += [f"{u}@{h} postmaster@{to}\n" for u in ("postmaster", "root", "abuse")]
     changed |= _write(e / "aliases", "".join(own) + "".join(f"{a['source']} {a['targets']}\n" for a in aliases))
     changed |= _write(e / "senders", "".join(f"{k} {','.join(v)}\n" for k, v in sorted(senders.items())))
     _write(e / "passwd", "".join(x + "\n" for x in passwd), 0o640, "dovecot")
