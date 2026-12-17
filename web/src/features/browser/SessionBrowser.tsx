@@ -50,6 +50,8 @@ function Bar({ session }: { session: Session }) {
   // still lists the request just handed back. The count is the truth then.
   const waiting = session.browser_asks ? asks || [] : []
   const using = !!turnProfile
+  // an agent's navigator is shared by all its runs: from one run, the x never closes the tabs another may be using
+  const shared = nav.startsWith('agent:')
   const since = st?.summary.since?.[session.id]
   const tabs = running ? (b?.tabs || []).filter((x) => !x.asleep && x.nav === nav) : []
   const tab = [...tabs].sort((x, y) => y.used - x.used)[0]
@@ -59,7 +61,7 @@ function Bar({ session }: { session: Session }) {
   // x: the session's tabs close (hiding the line alone lasted until a reload or another device, as long as the tab
   // stayed open); while Claude is using them it only hides the line
   const close = () => {
-    if (!using) for (const x of tabs) closeTab.mutate({ profile: pid, op: 'close', key: x.key })
+    if (!using && !shared) for (const x of tabs) closeTab.mutate({ profile: pid, op: 'close', key: x.key })
     hideLine(session.id, using, since)
     redraw()
   }
@@ -101,7 +103,7 @@ function Bar({ session }: { session: Session }) {
           <Button size="sm" variant="outline" className="h-6 px-2 text-xs" onClick={() => openBrowserOf(session.id)} data-testid="session-browser-watch">
             {t('browser.bar.watch')}
           </Button>
-          <Button size="icon-sm" variant="ghost" className="size-6" onClick={close} title={t(using ? 'browser.bar.hide' : 'browser.bar.closeTabs')} aria-label={t(using ? 'browser.bar.hide' : 'browser.bar.closeTabs')} data-testid="session-browser-close">
+          <Button size="icon-sm" variant="ghost" className="size-6" onClick={close} title={t(using || shared ? 'browser.bar.hide' : 'browser.bar.closeTabs')} aria-label={t(using || shared ? 'browser.bar.hide' : 'browser.bar.closeTabs')} data-testid="session-browser-close">
             <X className="size-3.5" />
           </Button>
         </div>
