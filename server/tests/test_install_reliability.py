@@ -416,6 +416,35 @@ def test_claude_code_refused_stops_the_install_when_it_is_the_engine(tmp_path):
     assert "refuses this server's address (403)" in r.stdout
 
 
+def test_claude_s_installer_that_says_yes_without_a_command_warns_like_a_failure(tmp_path):
+    """Its installer exits 0 but leaves no `claude`: with another engine the installation goes on, nothing recorded."""
+    (tmp_path / "w").mkdir(exist_ok=True)
+    (tmp_path / "st").mkdir(exist_ok=True)
+    r = sh('curl() { printf 206; }; ENGINE=codex; WORK=' + str(tmp_path) + '/w; STATE_DIR=' + str(tmp_path) + '/st; '
+           'STEP_STATUS=ok; USERMODE=1; '
+           'command() { [ "$1 $2" = "-v claude" ] && return 1; builtin command "$@"; }; '
+           'dep() { echo 2.1.0; }; bg_wait() { return 1; }; '
+           'dep_fetch() { printf "#!/bin/sh\nexit 0\n" > "$2"; }; '     # a "successful" installer that installs nothing
+           'install_claude; echo "rc=$? status=$STEP_STATUS"', HOME=str(tmp_path))
+    assert "rc=0 status=warn" in r.stdout, r.stdout + r.stderr
+    assert "claude installed" not in ((tmp_path / "st" / "install-manifest").read_text()
+                                      if (tmp_path / "st" / "install-manifest").exists() else "")
+    assert "claude not found after installation" in r.stdout
+
+
+def test_the_refusal_is_diagnosed_on_the_address_the_download_used(tmp_path):
+    """The pinned build answers 403 while /stable answers: the 403 is still named."""
+    (tmp_path / "w").mkdir(exist_ok=True)
+    r = sh('curl() { case " $* " in *"/2.1.0/"*) printf 403 ;; *) printf 200 ;; esac; }; '
+           f'ENGINE=codex; WORK={tmp_path}/w; STEP_STATUS=ok; '
+           'command() { [ "$1 $2" = "-v claude" ] && return 1; builtin command "$@"; }; '
+           'dep() { case $2 in version) echo 2.1.0 ;; arch) echo x64 ;; '
+           'url) echo "https://downloads.claude.ai/claude-code-releases/{version}/linux-{arch}/claude" ;; esac; }; '
+           'bg_wait() { return 1; }; dep_fetch() { echo "download failed"; return 1; }; '
+           'install_claude; echo "rc=$? status=$STEP_STATUS"', HOME=str(tmp_path))
+    assert "rc=0 status=warn" in r.stdout and "refuses this server's address (403)" in r.stdout, r.stdout + r.stderr
+
+
 def test_a_warned_step_is_marked_but_not_failed():
     r = sh('FANCY=0; TOTAL=1; STEP=0; s() { STEP_STATUS=warn; }; run_step "Thing" s; echo "after=$STEP_STATUS"')
     assert "after=warn" in r.stdout and r.returncode == 0

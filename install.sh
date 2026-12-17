@@ -1286,7 +1286,7 @@ install_uv() {
 # Needed when Claude Code is the engine; with another engine a failure only warns (Anthropic refuses some countries
 # and some providers' addresses) and the installation goes on: `maxxing deps update claude` adds it later.
 install_claude() {
-  local log="$WORK/claude-install.log" v
+  local log="$WORK/claude-install.log" v fresh=
   if ! command -v claude >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/claude" ]; then
     v=$(dep claude version)
     bg_wait claude-download >/dev/null || true
@@ -1296,12 +1296,16 @@ install_claude() {
     (cd "$WORK" && CLAUDE_INSTALL_ALLOW_SUDO=$((1 - USERMODE)) "$WORK/claude.bin" install "$v") >>"$log" 2>&1 \
       || { rm -f "$WORK/claude.bin"; claude_install_failed "$log"; return 0; }
     rm -f "$WORK/claude.bin"
-    manifest "claude installed"
+    fresh=1
   fi
   if [ "$USERMODE" = 0 ] && [ ! -e /usr/local/bin/claude ] && [ -x "$HOME/.local/bin/claude" ]; then
     ln -s "$HOME/.local/bin/claude" /usr/local/bin/claude
   fi
-  command -v claude >/dev/null 2>&1 || die "claude not found after installation"
+  if ! command -v claude >/dev/null 2>&1; then   # its installer said yes but left no command: the same as a failure
+    echo "claude not found after installation" >>"$log"
+    claude_install_failed "$log"; return 0
+  fi
+  [ -z "$fresh" ] || manifest "claude installed"
   ok "Claude Code $(claude --version 2>/dev/null | head -n1)"
   if [ -f "${CLAUDE_DIR:-$HOME/.claude}/.credentials.json" ]; then
     info "the Claude CLI is already signed in on this server"
@@ -1315,15 +1319,17 @@ http_code() {
 }
 
 claude_install_failed() { # explain the most common causes, then stop - or, with another engine, warn and go on
-  local log=$1 url=https://downloads.claude.ai/claude-code-releases/stable code
+  local log=$1 url code
+  # the address the download used (its first byte only), not another one that may answer differently
+  url=$(dep_url claude 2>/dev/null) || url=https://downloads.claude.ai/claude-code-releases/stable
   printf '\n'; tail -n 12 "$log" | sed 's/^/      | /'; printf '\n'
-  code=$(http_code "$url")
+  code=$(http_code "$url" -r 0-0)
   if [ "$code" = 403 ]; then
     warn "Anthropic refuses this server's address (403): its country is not supported"
     warn "(https://www.anthropic.com/supported-countries) or the provider's IP range is blocked."
-    if [ "$(http_code "$url" -4)" = 200 ]; then
-      warn "over IPv4 it answers: make this server prefer IPv4 (or turn IPv6 off), then re-run the installer."
-    fi
+    case "$(http_code "$url" -4 -r 0-0)" in
+      2*) warn "over IPv4 it answers: make this server prefer IPv4 (or turn IPv6 off), then re-run the installer." ;;
+    esac
   elif [ "${code:-000}" = 000 ] || [ "${code:0:1}" != 2 ]; then
     warn "downloads.claude.ai is not reachable from this server: check DNS / the provider's outgoing"
     warn "firewall, or the country (https://www.anthropic.com/supported-countries)."
