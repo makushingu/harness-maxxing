@@ -5994,6 +5994,7 @@ export const en = {
   'local.access.show': "Show the key",
   'local.access.hide': "Hide the key",
   'local.access.copy': "Copy",
+  'local.access.copied': 'Key copied',
   'local.access.load': "Copy the key",
   'local.access.renew': "New default key",
   'local.access.renewTitle': "Replace the default key?",

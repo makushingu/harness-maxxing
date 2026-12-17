@@ -5940,6 +5940,7 @@ export const fr: Record<keyof typeof en, string> = {
   'local.access.show': "Afficher la clé",
   'local.access.hide': "Masquer la clé",
   'local.access.copy': "Copier",
+  'local.access.copied': 'Clé copiée',
   'local.access.load': "Copier la clé",
   'local.access.renew': "Nouvelle clé par défaut",
   'local.access.renewTitle': "Remplacer la clé par défaut ?",

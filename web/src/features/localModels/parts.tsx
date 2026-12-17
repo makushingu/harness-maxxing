@@ -8,8 +8,8 @@ import { useLang, useT } from '@/i18n'
 import { fetchLocalKey, useLocalBackends, useNewDefaultLocalKey, useNewLocalKey, useRevokeLocalKey } from '@/lib/queries'
 import type { LocalKind, LocalModel, LocalModelsStatus } from '@/lib/types'
 import { fmtBytes, fmtRelative } from '@/lib/format'
-import { cn } from '@/lib/utils'
-import { Badge, Button, CodeBlock, CopyButton, Input, confirm } from '@/components/ui'
+import { cn, copyTextLater } from '@/lib/utils'
+import { Badge, Button, CodeBlock, CopyButton, Input, confirm, toast } from '@/components/ui'
 import { Callout } from '@/features/common'
 import { draftUrl } from '@/features/agents/EditWithClaude'
 import { SettingsCard } from '@/pages/settings/sections/ui'
@@ -50,15 +50,22 @@ export function Example({ st, kind, model }: { st: LocalModelsStatus; kind: Loca
 
 export function Access({ st }: { st: LocalModelsStatus }) {
   const t = useT()
-  const [key, setKey] = React.useState('')
+  const [read, setKey] = React.useState('')
   const [shown, setShown] = React.useState(false)
   const renew = useNewDefaultLocalKey()
   const def = st.keys?.find((k) => k.default)
+  // the key read before is kept only while it is still the default one (its last 4 characters are the hint): a key
+  // renewed or replaced elsewhere is never shown nor copied
+  const key = read && def && read.endsWith(def.hint) ? read : ''
   const url = st.url || st.local_url
   const load = async () => {
     const v = key || (await fetchLocalKey()).value
     setKey(v)
     return v
+  }
+  // "Copy the key": read and copied in the same click (Safari copies only during the click: handed the promise)
+  const copyKey = async () => {
+    if (await copyTextLater(load())) toast.success(t('local.access.copied'))
   }
   const masked = def ? `hm-local-••••••••••••${def.hint}` : ''
   const textModel = st.models?.find((m) => m.kind === 'text')?.id || 'llama3.2:3b'
@@ -81,7 +88,7 @@ export function Access({ st }: { st: LocalModelsStatus }) {
                   {shown ? <EyeOff /> : <Eye />}
                 </Button>
                 <CopyButton text={() => key} label={t('local.access.copy')} className={key ? '' : 'hidden'} />
-                {!key && <Button size="sm" variant="outline" onClick={() => void load()}><Copy /> {t('local.access.load')}</Button>}
+                {!key && <Button size="sm" variant="outline" onClick={() => void copyKey()}><Copy /> {t('local.access.load')}</Button>}
               </>
             )}
             <Button size="sm" variant="ghost" disabled={renew.isPending} onClick={async () => {
@@ -285,7 +292,15 @@ export function Keys({ st }: { st: LocalModelsStatus }) {
   const create = useNewLocalKey()
   const revoke = useRevokeLocalKey()
   const [name, setName] = React.useState('')
-  const [fresh, setFresh] = React.useState<{ name: string; value: string } | null>(null)
+  const [fresh, setFresh] = React.useState<{ id: string; name: string; value: string } | null>(null)
+  // a key just made, then revoked: its value is no longer shown (once listed: the list may not have it yet at first)
+  const freshListed = React.useRef(false)
+  const listed = !!fresh && !!st.keys?.some((k) => k.id === fresh.id)
+  if (listed) freshListed.current = true
+  if (fresh && !listed && freshListed.current) {
+    freshListed.current = false
+    setFresh(null)
+  }
   return (
     <SettingsCard title={t('local.keys.title')} description={t('local.keys.desc')}>
       <div className="grid gap-3">
@@ -319,7 +334,7 @@ export function Keys({ st }: { st: LocalModelsStatus }) {
         </div>
         <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => {
           e.preventDefault()
-          create.mutate({ name: name.trim() }, { onSuccess: (r) => { setFresh({ name: r.key.name, value: r.value }); setName('') } })
+          create.mutate({ name: name.trim() }, { onSuccess: (r) => { freshListed.current = false; setFresh({ id: r.key.id, name: r.key.name, value: r.value }); setName('') } })
         }}>
           <Input className="max-w-xs" placeholder={t('local.keys.namePh')} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} aria-label={t('local.keys.name')} />
           <Button size="sm" variant="outline" type="submit" disabled={!name.trim() || create.isPending}><Plus /> {t('local.keys.new')}</Button>
