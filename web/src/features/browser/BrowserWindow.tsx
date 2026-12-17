@@ -8,7 +8,7 @@ import * as React from 'react'
 import { useT } from '@/i18n'
 import { useBrowserNavigator, useBrowserOwner, useBrowserStatus } from '@/lib/queries'
 import { ProfileFrame, useProfileLook } from './where'
-import { Dialog, DialogContent, DialogDescription, DialogTitle, Skeleton } from '@/components/ui'
+import { Dialog, DialogContent, DialogDescription, DialogTitle, Skeleton, useMask } from '@/components/ui'
 import { navOf } from './profiles'
 
 const LiveView = React.lazy(() => import('./LiveView').then((m) => ({ default: m.LiveView })))
@@ -25,6 +25,7 @@ export function BrowserWindow({ open, onOpenChange, who, start, session, context
   nav?: string
 }) {
   const t = useT()
+  const mask = useMask()
   const asked = nav || navOf(session, context)
   const person = asked === 'me' && !nav
   const { data: st } = useBrowserStatus(open)
@@ -73,7 +74,7 @@ export function BrowserWindow({ open, onOpenChange, who, start, session, context
         className={"gap-0 overflow-hidden p-0 md:p-0 max-md:inset-0 max-md:max-h-none max-md:rounded-none max-md:pt-(--safe-top) max-md:pb-(--safe-bottom) md:max-h-none md:max-w-none [&>div[aria-hidden]:first-child]:hidden " + (max && vnc ? 'md:inset-0 md:top-0 md:left-0 md:h-dvh md:w-screen md:translate-x-0 md:translate-y-0 md:rounded-none md:border-0' : 'md:h-[min(92dvh,1200px)] md:w-[min(96vw,1800px)]')}
         data-testid="browser-window"
       >
-        <DialogTitle className="sr-only">{who ? t('browser.topicTitle', { name: who }) : t('browser.name')}</DialogTitle>
+        <DialogTitle className="sr-only">{who ? t('browser.topicTitle', { name: mask(who, 8) }) : t('browser.name')}</DialogTitle>
         <DialogDescription className="sr-only">{t('browser.dialogDesc')}</DialogDescription>
         <ProfileFrame look={look} />
         <React.Suspense fallback={<Skeleton className="m-4 h-80" />}>

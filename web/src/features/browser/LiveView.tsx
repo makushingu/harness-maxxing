@@ -19,7 +19,7 @@ import type { BrowserAsk, BrowserState, BrowserTab } from '@/lib/types'
 import { fmtBytes } from '@/lib/format'
 import { useCompact } from '@/stores/media'
 import { cn } from '@/lib/utils'
-import { Button, Input, toast } from '@/components/ui'
+import { Button, Input, Sensitive, toast, useMask } from '@/components/ui'
 import { AsleepScene } from './AsleepScene'
 import { DomainBar } from './DomainBar'
 import { PASTE_MAX, pasteChunks } from './paste'
@@ -184,6 +184,7 @@ export function LiveView({ profile, nav, session, who, start, onMinimize, classN
   className?: string
 }) {
   const t = useT()
+  const mask = useMask()
   const scroll = React.useRef({ dx: 0, dy: 0, x: 0.5, y: 0.5, flying: false, shown: 0, raf: 0 })
   const imgEl = React.useRef<HTMLImageElement | null>(null)
   // a picture arrived: the scroll shown ahead of it is now in it; send what was scrolled since
@@ -421,7 +422,7 @@ export function LiveView({ profile, nav, session, who, start, onMinimize, classN
           <span className="min-w-0 flex-1">
             {ask ? (
               <>
-                <span className="font-medium">{who ? t('browser.ask.whoNeeds', { name: who }) : t('browser.ask.title')}</span> {ask.reason}
+                <span className="font-medium">{who ? t('browser.ask.whoNeeds', { name: mask(who, 8) }) : t('browser.ask.title')}</span> <Sensitive length={16}>{ask.reason}</Sensitive>
               </>
             ) : (
               <span className="font-medium">{t('browser.youHaveTab')}</span>
