@@ -91,6 +91,8 @@ export function DomainRecords({ d }: { d: Domain }) {
     onSuccess: (r) => {
       if (r.conflicts.length) toast.error(t('mail.srv.dns.conflicts', { list: r.conflicts.map((c) => `${c.record}: ${c.why}`).join(' · ') }))
       else if (!r.done.length && !r.updated.length && !r.same.length) toast.error(r.message)
+      // stopped on the way (Cloudflare unreachable, a timeout): fewer answers than required records, its message said
+      else if (r.done.length + r.updated.length + r.same.length < d.records.filter((x) => x.required).length) toast.error(r.message)
       else toast.success(t('mail.srv.dns.published'))
       if (r.done.length || r.updated.length || r.same.length) check.mutate()   // the records' dots and the domain's state follow
     },
