@@ -3910,7 +3910,7 @@ export const zh: Record<keyof typeof en, string> = {
   "agents.avatar.skin.dark": "深色",
   "agents.avatar.skin.olive": "微哑光色",
   "agents.avatar.skin.pale": "白皙",
-  "agents.avatar.skin.deep": "深色",
+  "agents.avatar.skin.deep": "黝黑",
   "agents.avatar.skin.human": "人类",
   "agents.avatar.skin.fancy": "外星人与机器人",
   "agents.avatar.skin.green": "外星绿",

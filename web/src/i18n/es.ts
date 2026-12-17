@@ -3910,7 +3910,7 @@ export const es: Record<keyof typeof en, string> = {
   "agents.avatar.skin.dark": "Oscura",
   "agents.avatar.skin.olive": "Ligeramente morena",
   "agents.avatar.skin.pale": "Muy clara",
-  "agents.avatar.skin.deep": "Oscura",
+  "agents.avatar.skin.deep": "Muy oscura",
   "agents.avatar.skin.human": "Humano",
   "agents.avatar.skin.fancy": "Alienígena y robot",
   "agents.avatar.skin.green": "Alienígena verde",
