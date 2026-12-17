@@ -2151,6 +2151,7 @@ export const en = {
   'doc.unsupported': 'This document cannot be read here (an old Office format, a damaged or password-protected file). Download it to open it.',
   'doc.tooLarge': 'This document is too large to be shown here: download it to read it.',
   'doc.truncated': 'Long document: only the beginning is shown. Download it to read the rest.',
+  'doc.sheetsMissing': 'some sheets are not shown, download the file to see them all',
   'doc.sheetTruncated': 'beginning only',
   'doc.sheetEmpty': 'Empty sheet',
   'doc.sheets': 'Sheets',

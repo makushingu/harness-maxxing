@@ -83,6 +83,8 @@ function SheetsView({ sheets, truncated, className }: { sheets: FileSheet[]; tru
           {t('viewer.csvSize', { rows: fmtNumber(rows.length, lang), cols })}
           {q && view.length !== rows.length && ` · ${t('viewer.csvMatches', { count: fmtNumber(view.length, lang) })}`}
           {(sheet.truncated || (truncated && sheets.length === 1)) && ` · ${t('doc.sheetTruncated')}`}
+          {/* the workbook was cut after its last whole sheet (too many sheets, too long to read): some are missing */}
+          {truncated && sheets.length > 1 && !sheets.some((x) => x.truncated) && ` · ${t('doc.sheetsMissing')}`}
         </span>
         <div className="relative ml-auto w-48 shrink-0 max-sm:w-36">
           <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2" />
