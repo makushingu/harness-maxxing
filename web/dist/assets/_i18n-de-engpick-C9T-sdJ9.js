@@ -1,0 +1,1 @@
+var e={"engpick.label":`Engine`,"engpick.default":`Standard`,"engpick.switch":`Engine dieser Sitzung wechseln?`};export{e as default};

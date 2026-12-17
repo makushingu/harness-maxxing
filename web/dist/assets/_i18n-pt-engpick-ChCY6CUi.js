@@ -1,0 +1,1 @@
+var e={"engpick.label":`Motor`,"engpick.default":`padrão`,"engpick.switch":`Trocar o motor desta sessão?`};export{e as default};

@@ -1,0 +1,1 @@
+var e={"engpick.label":`引擎`,"engpick.default":`默认`,"engpick.switch":`切换此会话的引擎？`};export{e as default};
