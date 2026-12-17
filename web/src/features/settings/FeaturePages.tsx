@@ -102,7 +102,8 @@ export function FeaturePages({ compact, core, sub }: { compact?: boolean; core?:
               ) : (
                 <span className="flex shrink-0 items-center gap-2">
                   {locked && <span className="text-xs text-muted-foreground" data-testid={`${id}-locked`}>{t('features.managed')}</span>}
-                  <Switch id={id} checked={on} disabled={locked} onCheckedChange={(v) => save.mutate({ [n.setting!]: v })} />
+                  {/* one write at a time: two quick clicks sent together could reach the server in the other order */}
+                  <Switch id={id} checked={on} disabled={locked || save.isPending} onCheckedChange={(v) => save.mutate({ [n.setting!]: v })} />
                 </span>
               )}
             </div>
