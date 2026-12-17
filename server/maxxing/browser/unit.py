@@ -600,7 +600,7 @@ def kill_now(slug: str, proc: asyncio.subprocess.Process | None) -> None:
             os.killpg(proc.pid, 9)
         return
     with contextlib.suppress(OSError, subprocess.SubprocessError):
-        subprocess.run(["systemctl", "stop", "--no-block", unit_name(slug)], timeout=5, capture_output=True)
+        subprocess.run(["systemctl", "stop", "--no-block", unit_name(slug)], timeout=5, capture_output=True, check=False)
 
 
 def stop_all_units() -> None:
