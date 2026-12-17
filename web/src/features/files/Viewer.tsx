@@ -415,8 +415,10 @@ function usePrefetchNeighbours(list: string[], index: number) {
         const k = kindOf(basename(p))
         if (k === 'image') void fileStamp(p).then((v) => prefetchImage(filePreviewUrl(p, PREVIEW_W, v)))
         else if (k === 'video') {
-          void fileStamp(p).then((v) => prefetchImage(fileThumbUrl(p, 1280, v)))
-          void qc.prefetchQuery(videoInfoQuery(p)) // the player's box gets the video's shape at once
+          void fileStamp(p).then((v) => {
+            prefetchImage(fileThumbUrl(p, 1280, v))
+            void qc.prefetchQuery(videoInfoQuery(p, v)) // the player's box gets the video's shape at once
+          })
         }
         else if (k === 'pdf') prefetchImage(fileThumbUrl(p, 240, null))
         else if (k === 'document') void qc.prefetchQuery(fileDocQuery(p))

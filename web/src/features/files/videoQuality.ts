@@ -70,12 +70,14 @@ export function canDecode(info: VideoInfo | undefined, path: string): boolean | 
   return can('video/mp4')
 }
 
-export const videoInfoQuery = (path: string) => ({
-  queryKey: ['files', 'video', path] as const,
+/** `version`: the file's (a new file at the same path has its own sound, length and copies). */
+export const videoInfoQuery = (path: string, version?: number | null) => ({
+  queryKey: videoInfoKey(path, version),
   queryFn: ({ signal }: { signal?: AbortSignal }) => api.get<VideoInfo>('/api/files/video', { path }, { signal }),
   staleTime: 30_000,
   retry: false,
 })
+export const videoInfoKey = (path: string, version?: number | null) => ['files', 'video', path, version ?? null] as const
 /** 'auto' | 'original' | a height. */
 type QualityChoice = 'auto' | 'original' | number
 
@@ -145,9 +147,9 @@ function targetQuality(info: VideoInfo | undefined, choice: QualityChoice): numb
 export function useVideoQuality(path: string, enabled: boolean, version?: number | null, active = true, decodable = true, speed: number | null = null, cap = Infinity) {
   const qc = useQueryClient()
   const [choice, setChoiceState] = React.useState<QualityChoice>(readChoice)
-  const key = React.useMemo(() => ['files', 'video', path] as const, [path])
+  const key = React.useMemo(() => videoInfoKey(path, version), [path, version])
   const info = useQuery({
-    ...videoInfoQuery(path),
+    ...videoInfoQuery(path, version),
     enabled,
     refetchInterval: (q) => (q.state.data?.qualities.some(busy) ? 1500 : false),
   })

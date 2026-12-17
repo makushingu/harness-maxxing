@@ -175,12 +175,12 @@ export function MediaPlayer({ path, kind, version, onError, onOpen, keepAlive, w
   const [origFailed, setOrigFailed] = React.useState(false) // the browser could not decode the original
   const [copyFailed, setCopyFailed] = React.useState(false)
   const copyRetries = React.useRef(0)
-  const info = useQuery({ ...videoInfoQuery(path), enabled: video }).data // the query useVideoQuality runs too
+  const info = useQuery({ ...videoInfoQuery(path, version), enabled: video }).data // the query useVideoQuality runs too
   const decodable = video ? canDecode(info, path) : true
   const origBad = decodable === false || origFailed
   // Auto makes its copy once the video is played, not for a video only opened to have a look.
   const vq = useVideoQuality(path, video, version, started, !origBad, net, cap)
-  usePreloadCopy(path, vq.info, video && !!preloadAll)
+  usePreloadCopy(path, vq.info, video && !!preloadAll, version)
   const gif = video && gifLike(info)
   React.useEffect(() => {
     if (gif) setIdle(true) // a GIF-like clip: controls only on hover / tap

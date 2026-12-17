@@ -5,11 +5,11 @@
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
-import type { VideoInfo } from './videoQuality'
+import { videoInfoKey, type VideoInfo } from './videoQuality'
 
 const PRELOAD_DELAY_MS = 5000
 
-export function usePreloadCopy(path: string, info: VideoInfo | undefined, enabled: boolean) {
+export function usePreloadCopy(path: string, info: VideoInfo | undefined, enabled: boolean, version?: number | null) {
   const qc = useQueryClient()
   const asked = React.useRef<string | null>(null)
   const auto = info?.auto
@@ -20,9 +20,9 @@ export function usePreloadCopy(path: string, info: VideoInfo | undefined, enable
       asked.current = path
       api
         .post<VideoInfo>('/api/files/video/prepare', { path, q: need })
-        .then((d) => qc.setQueryData(['files', 'video', path], d))
+        .then((d) => qc.setQueryData(videoInfoKey(path, version), d))
         .catch(() => undefined)
     }, PRELOAD_DELAY_MS)
     return () => clearTimeout(timer)
-  }, [need, path, qc])
+  }, [need, path, qc, version])
 }
