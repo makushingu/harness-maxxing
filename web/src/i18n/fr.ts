@@ -5104,6 +5104,7 @@ export const fr: Record<keyof typeof en, string> = {
   'code.ask': "Demander à Claude",
   'code.selectLine': "Choisir cette ligne",
   'code.selectHint': "Cliquez sur un numéro de ligne (Maj pour plusieurs) pour demander à Claude.",
+  'code.diffLimit': "Trop long pour être affiché en entier ici : ouvrez le fichier pour lire la suite.",
   'code.showAll': "Tout afficher ({count} lignes)",
   'copy.newLabel': "Copie à part",
   'copy.detecting': "Lecture des dépôts pour la copie à part : renvoyez dans un instant",

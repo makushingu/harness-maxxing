@@ -5134,6 +5134,7 @@ export const en = {
   'code.ask': "Ask Claude",
   'code.selectLine': "Select this line",
   'code.selectHint': "Click a line number (Shift for several) to ask Claude about those lines.",
+  'code.diffLimit': "Too long to show whole here: open the file to read the rest.",
   'code.showAll': "Show all ({count} lines)",
   'copy.newLabel': "Separate copy",
   'copy.detecting': "Reading the repositories for the separate copy - send again in a moment",

@@ -618,11 +618,17 @@ function FileBody({ sid, repo, file }: { sid: string; repo: RepoChanges; file: C
           sel={sel}
           onPick={pick}
           footer={
-            d.data.cut && (
+            d.data.cut &&
+            (full ? (
+              // still cut with everything asked: the server's own ceiling
+              <p className="sticky left-0 px-3 py-2 font-sans text-xs text-muted-foreground" data-testid="diff-limit">
+                {t('code.diffLimit')}
+              </p>
+            ) : (
               <button type="button" onClick={() => setFull(true)} className="sticky left-0 px-3 py-2 font-sans text-xs text-primary hover:underline">
                 {t('code.showAll', { count: d.data.lines })}
               </button>
-            )
+            ))
           }
         />
       )}
