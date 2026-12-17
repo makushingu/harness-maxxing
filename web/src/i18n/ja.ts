@@ -1124,6 +1124,7 @@ export const ja: Record<keyof typeof en, string> = {
   "packs.done": "{name} を追加しました（{count} トピック）",
   "packs.doneMany": "{count} 件のプロジェクトを追加しました",
   "packs.doneMany#one": "{count} 件のプロジェクトを追加しました",
+  "packs.loadError": "The list of packs could not be loaded",
   "packs.all": "すべてインストール",
   "packs.choose": "選択",
   "packs.none": "なし",

@@ -1151,6 +1151,7 @@ export const en = {
   'packs.done': '{name} added ({count} topics)',
   'packs.doneMany': '{count} projects added',
   'packs.doneMany#one': '{count} project added',
+  'packs.loadError': 'The list of packs could not be loaded',
   'packs.all': 'Install all',
   'packs.choose': 'Choose',
   'packs.none': 'None',

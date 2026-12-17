@@ -395,7 +395,7 @@ function WorkspaceStep({ onNext, onBack }: { onNext: () => void; onBack: () => v
       <div className="grid gap-6">
         <PackChooser
           onDone={onNext}
-          footer={(next, busy) => (
+          footer={(next, busy, waiting) => (
             <>
               <div className="grid gap-3">
                 {created ? (
@@ -414,7 +414,7 @@ function WorkspaceStep({ onNext, onBack }: { onNext: () => void; onBack: () => v
                   </button>
                 )}
               </div>
-              <StepFooter onBack={onBack} onNext={next} loading={busy} />
+              <StepFooter onBack={onBack} onNext={next} loading={busy} busy={busy} nextDisabled={waiting} />
             </>
           )}
         />

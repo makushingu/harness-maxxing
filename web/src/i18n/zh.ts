@@ -1124,6 +1124,7 @@ export const zh: Record<keyof typeof en, string> = {
   "packs.done": "已添加 {name}（{count} 个主题）",
   "packs.doneMany": "已添加 {count} 个项目",
   "packs.doneMany#one": "已添加 {count} 个项目",
+  "packs.loadError": "The list of packs could not be loaded",
   "packs.all": "全部安装",
   "packs.choose": "选择",
   "packs.none": "无",

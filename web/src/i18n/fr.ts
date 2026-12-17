@@ -1139,6 +1139,7 @@ export const fr: Record<keyof typeof en, string> = {
   'packs.done': '{name} ajouté ({count} topics)',
   'packs.doneMany': '{count} projets ajoutés',
   'packs.doneMany#one': '{count} projet ajouté',
+  'packs.loadError': "La liste des packs n'a pas pu être chargée",
   'packs.all': 'Tout installer',
   'packs.choose': 'Choisir',
   'packs.none': 'Aucun',
