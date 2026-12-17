@@ -5290,6 +5290,7 @@ export const fr: Record<keyof typeof en, string> = {
   'browser.notReady': "Ce serveur n'est pas encore prêt pour le navigateur",
   'browser.notReadyDesc': 'Il manque : {missing}. « Installer » les ajoute (quelques minutes, une fois).',
   'browser.setup': 'Installer',
+  'browser.pasteCut': 'Seuls les {max} premiers caractères ont été collés.',
   'browser.more': 'Plus de réglages',
   'browser.ask': 'Me demander quand il bloque',
   'browser.askDesc': "Un captcha, une connexion, un code : il vous le demande (notification, Telegram) et attend au lieu d'essayer lui-même.",

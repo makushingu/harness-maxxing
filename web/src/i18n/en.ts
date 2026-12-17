@@ -5334,6 +5334,7 @@ export const en = {
   'browser.notReady': 'This server is not ready for the browser yet',
   'browser.notReadyDesc': 'Missing: {missing}. Set up installs them (a few minutes, once).',
   'browser.setup': 'Set up',
+  'browser.pasteCut': 'Only the first {max} characters were pasted.',
   'browser.more': 'More settings',
   'browser.ask': 'Ask me when it is stuck',
   'browser.askDesc': 'A captcha, a sign-in, a code: it asks you (notification, Telegram) and waits instead of trying itself.',
