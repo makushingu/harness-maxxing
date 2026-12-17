@@ -1101,3 +1101,13 @@ def test_a_remote_answer_saying_reject_is_a_delivery_that_waits():
     line = ("2026-01-02T10:08:00+00:00 box postfix/smtp[6]: 4AB12C3D4E: to=<zoe@example.org>, relay=mx.example.org"
             "[192.0.2.9]:25, delay=1, status=deferred (host mx.example.org said: 450 4.7.1 reject: try later)")
     assert [e["kind"] for e in journal.events(line)] == ["waiting"]
+
+
+def test_the_log_command_shows_as_many_events_as_tail_asks(mx, monkeypatch, capsys):
+    from maxxing import cli, cmd_mailserver  # noqa: F401
+    line = ("2026-01-02T10:00:{s:02d}+00:00 box postfix/smtp[6]: 4AB12C3D{k:02X}: to=<zoe@example.org>, relay=mx.example.org"
+            "[192.0.2.9]:25, delay=1, status=sent (250 ok)")
+    text = "\n".join(line.format(s=k % 60, k=k) for k in range(250))
+    monkeypatch.setattr(system, "logs", lambda tail=200: text)
+    assert cli.main(["mailserver", "logs", "--tail", "1000"]) == 0
+    assert len(capsys.readouterr().out.splitlines()) == 250

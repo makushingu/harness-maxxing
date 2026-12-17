@@ -158,7 +158,7 @@ def _handler(a) -> int:
                 print(text)
             else:
                 from .mailserver import journal
-                for e in journal.events(text)[::-1]:
+                for e in journal.events(text, limit=max(a.tail, 1))[::-1]:
                     print(f"{e['at']}  {e['kind']:<8}  {e['from'] or '(report)'} -> {e['to']}" + (f"  {e['detail']}" if e["detail"] else ""))
             return 0
         if a.action == "domain":
