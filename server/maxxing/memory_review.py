@@ -368,6 +368,12 @@ def review(sid: str, model: str = "haiku", text: str | None = None, prompt: str 
     return {"proposals": new, "cost": cost, "ms": int((time.time() - t0) * 1000)}
 
 
+# what apply / undo / reject answer when they did it (any other answer says why not)
+DONE = frozenset({"skill moved to the Trash", "skill written", "added", "replaced", "removed",   # apply
+                  "skill removed", "taken back",                                                    # undo
+                  "rejected"})                                                                      # reject
+
+
 def apply(pid: str) -> str:
     with _lock:                                                                # read, change, write: one step
         return _apply(pid)

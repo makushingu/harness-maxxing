@@ -637,3 +637,15 @@ def test_learn_write_never_replaces_a_skill_of_the_folder(mx, monkeypatch, capsy
     res = json.loads(capsys.readouterr().out)
     assert [p.rsplit("/", 2)[-2] for p in res["written"]] == ["ship-it"] and len(res["skipped"]) == 2
     assert "1. y" in (own.parent.parent / "ship-it" / "SKILL.md").read_text()
+
+
+
+def test_cli_failures_exit_with_an_error(client, topic, monkeypatch, capsys):
+    from maxxing import cli
+    s = _session(T)
+    monkeypatch.setattr(mr, "review", lambda sid, model, prompt="a": {"error": "empty session"})
+    assert cli.main(["memory-review", "run", s["id"], "--json"]) == 1
+    for verb in ("reject", "undo", "apply"):
+        assert cli.main(["memory-review", verb, "nope"]) == 1, verb
+    pid = _stored()
+    assert cli.main(["memory-review", "reject", pid]) == 0
