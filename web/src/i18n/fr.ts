@@ -5504,6 +5504,7 @@ export const fr: Record<keyof typeof en, string> = {
   'browser.exit.direct': 'IP du serveur',
   'browser.exit.directLine': "l'adresse du serveur",
   'browser.exit.directDesc': "Les pages sortent par l'adresse de ce serveur, une adresse de centre de données. Bien pour la plupart des sites ; certains (boutiques, réseaux sociaux) demandent plus de vérifications ou la bloquent.",
+  'browser.exit.gone': "Cette connexion n'existe plus.",
   'browser.exit.down': 'hors ligne',
   'browser.exit.downSince': 'hors ligne depuis {min} min',
   'browser.exit.untested': 'pas testée',

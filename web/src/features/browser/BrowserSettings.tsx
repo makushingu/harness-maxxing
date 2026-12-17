@@ -39,10 +39,19 @@ export function BrowserSettingsSection() {
   const on = !!s?.browser_feature
   const { data: st } = useBrowserStatus(on)
   const [adding, setAdding] = React.useState(params.get('new') === 'profile')
+  // ?new=profile asked while this page is already open (the menu of a browser window)
+  const wantsNew = params.get('new') === 'profile'
+  React.useEffect(() => {
+    if (wantsNew) setAdding(true)
+  }, [wantsNew])
   const exitId = params.get('exit')
   const pid = params.get('profile')
   const session = params.get('session') || undefined
-  const navId = params.get('nav') || (session ? navOfSession(st, session) : null)
+  // an agent run's navigator is known from its request only: once the request is handled, the window stays on it
+  const agentNav = React.useRef<{ session: string; nav: string } | null>(null)
+  const found = session ? navOfSession(st, session) : null
+  if (session && found?.startsWith('agent:')) agentNav.current = { session, nav: found }
+  const navId = params.get('nav') || (session ? (agentNav.current?.session === session ? agentNav.current.nav : found) : null)
   const drop = (...keys: string[]) =>
     setParams((p) => {
       const next = new URLSearchParams(p)
@@ -78,7 +87,7 @@ export function BrowserSettingsSection() {
       <SectionStack>
         {back}
         <SettingsCard title={exitId === 'new' ? t('browser.exit.addTitle') : exitId === 'direct' ? t('browser.exit.direct') : exit?.name || ''}>
-          {exitId === 'new' ? <AddExit /> : exitId === 'direct' ? <DirectPanel /> : exit ? <ExitPanel key={exit.id} exit={exit} /> : <Skeleton className="h-40" />}
+          {exitId === 'new' ? <AddExit /> : exitId === 'direct' ? <DirectPanel /> : exit ? <ExitPanel key={exit.id} exit={exit} /> : st.exits ? <p className="text-[13px] text-muted-foreground" data-testid="browser-exit-gone">{t('browser.exit.gone')}</p> : <Skeleton className="h-40" />}
         </SettingsCard>
       </SectionStack>
     )

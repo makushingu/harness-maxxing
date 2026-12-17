@@ -5548,6 +5548,7 @@ export const en = {
   'browser.exit.direct': "Server's IP",
   'browser.exit.directLine': "this server's address",
   'browser.exit.directDesc': "Pages go out by this server's own address, a data-center one. Fine for most sites; some (shops, social networks) ask more checks or block it.",
+  'browser.exit.gone': 'This connection no longer exists.',
   'browser.exit.down': 'offline',
   'browser.exit.downSince': 'offline for {min} min',
   'browser.exit.untested': 'not tested',
