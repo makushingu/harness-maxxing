@@ -155,7 +155,17 @@ def listen_addrs(port: int) -> list[str]:
     return sorted(set(found))
 
 
-def process_paths() -> set[str]:
-    """Every absolute path on a running command line (what a process may be working from)."""
+def process_paths() -> set[str] | None:
+    """Every absolute path on a running command line (what a process may be working from); None when `ps` failed.
+    A path may hold spaces (/Users/First Last/...): from each word that starts one, the rest of the line counts too."""
     code, out = _out(["ps", "-axww", "-o", "command="], timeout=10)
-    return {w for line in out.splitlines() for w in line.split() if w.startswith("/")}
+    if code != 0:
+        return None
+    seen: set[str] = set()
+    for line in out.splitlines():
+        words = line.split(" ")
+        for k, w in enumerate(words):
+            if w.startswith("/"):
+                seen.add(w)
+                seen.add(" ".join(words[k:]).rstrip())
+    return seen

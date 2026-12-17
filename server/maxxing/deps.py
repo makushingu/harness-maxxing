@@ -1351,7 +1351,10 @@ def _in_use(roots: list[Path]) -> set[Path]:
     seen: set[str] = set()
     if sys.platform == "darwin":
         from . import mac
-        seen = mac.process_paths()
+        got = mac.process_paths()
+        if got is None:                    # what runs is unknown: nothing is taken from under it
+            return set(roots)
+        seen = got
     for d in Path("/proc").glob("[0-9]*"):
         with contextlib.suppress(OSError):
             seen.update(x for x in (d / "cmdline").read_bytes().decode("utf-8", "replace").split("\0") if x.startswith("/"))

@@ -162,3 +162,13 @@ def test_a_copy_never_overwrites_uncommitted_changes_of_the_install(tmp_path):
     r = sh(f'USER_ROOT="{tmp_path}"; INSTALL_DIR="{dest}"; SOURCE_DIR="{src}"; fetch_code', tmp_path)
     assert (dest / "server/mine.py").read_text() == "my change", r.stdout + r.stderr
     assert "local changes" in r.stdout
+
+
+def test_a_running_path_with_a_space_keeps_its_cache_folder(mx, monkeypatch, tmp_path):
+    npx = tmp_path / "First Last" / ".npm" / "_npx" / "abc"
+    monkeypatch.setattr(mac, "_out", lambda argv, timeout=0: (0, f"node {npx}/node_modules/.bin/mcp --stdio\n"))
+    monkeypatch.setattr(deps.sys, "platform", "darwin")
+    assert any(p.startswith(str(npx)) for p in mac.process_paths())
+    assert deps._in_use([npx]) == {npx}
+    monkeypatch.setattr(mac, "_out", lambda argv, timeout=0: (1, ""))           # ps failed: nothing is removed
+    assert deps._in_use([npx]) == {npx}
