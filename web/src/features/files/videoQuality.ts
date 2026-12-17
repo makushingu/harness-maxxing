@@ -166,16 +166,28 @@ export function useVideoQuality(path: string, enabled: boolean, version?: number
   const asked = React.useRef(new Set<number>())
   const again = React.useRef(new Set<number>()) // picked again by hand after an error: ask once more
 
+  const refused = React.useRef(new Map<number, number>()) // refusals in a row, per copy
+  const alive = React.useRef(true)
+  React.useEffect(() => {
+    alive.current = true
+    return () => { alive.current = false }
+  }, [])
   const prepare = React.useCallback(
     async (q: number) => {
       asked.current.add(q)
       try {
         qc.setQueryData(key, await api.post<VideoInfo>('/api/files/video/prepare', { path, q }))
+        refused.current.delete(q)
       } catch {
-        // refused (queue full, no ffmpeg): asked again a bit later, not in a loop
+        // refused (queue full, no ffmpeg): asked again a bit later, a few times, not in a loop. Asked here: the state
+        // read again is often the same ('none'), which would not run the effect below again
+        const n = (refused.current.get(q) ?? 0) + 1
+        refused.current.set(q, n)
+        if (n > 4) return
         setTimeout(() => {
-          asked.current.delete(q)
+          if (!alive.current) return
           void qc.invalidateQueries({ queryKey: key })
+          void prepare(q)
         }, 15_000)
       }
     },
