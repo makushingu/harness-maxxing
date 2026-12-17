@@ -540,6 +540,20 @@ def test_the_check_starts_one_turn_per_check_for_matching_mail(client, box, monk
     assert next(m for m in allm["messages"] if m["uid"] == 4)["seen_by"][0]["name"] == "Writer"
 
 
+@pytest.mark.parametrize("cur", ['[1, "me-example", "INBOX", 1e400]', '[1, "me-example", "INBOX", 99999999999999999999]',
+                                 '[1, "me-example", "INBOX", -1]', '[1e400, "me-example", "INBOX", 1]',
+                                 '[NaN, "me-example", "INBOX", 1]', '[-Infinity, "me-example", "INBOX", 1]'])
+def test_a_forged_cursor_of_all_mail_is_a_400(client, box, cur):
+    from fastapi.testclient import TestClient
+    store.remember("me-example", "INBOX", [dict(box["rows"][u]) for u in (1, 3)])
+    c = TestClient(client.app, raise_server_exceptions=False)
+    c.cookies.update(client.cookies)
+    c.headers.update(client.headers)
+    assert client.get("/api/mail/all", params={"limit": 1}).json()["next"]       # a real cursor works
+    r = c.get("/api/mail/all", params={"cursor": cur, "limit": 1})
+    assert r.status_code == 400, (r.status_code, r.text[:200])
+
+
 def test_a_busy_agent_gets_the_mail_later(client, box, monkeypatch):
     _grant(client, rights=["read"], trigger={"enabled": True})
     answers = [{"started": False, "reason": "busy"}, {"started": False, "reason": "busy"}, {"started": True}]

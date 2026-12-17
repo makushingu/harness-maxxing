@@ -12,6 +12,7 @@ import hashlib
 import inspect
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -550,10 +551,12 @@ async def get_all(limit: int = 100, before: Optional[float] = None, cursor: Opti
     _need_on()
     after = None
     if cursor:
-        with contextlib.suppress(ValueError, TypeError):
+        with contextlib.suppress(ValueError, TypeError, OverflowError, RecursionError):
             c = json.loads(cursor)
             if isinstance(c, list) and len(c) == 4:
                 after = (float(c[0]), str(c[1]), str(c[2]), int(c[3]))
+                if not math.isfinite(after[0]) or not 0 <= after[3] < 2 ** 63:  # SQLite integers: 64 bits
+                    after = None
         if after is None:
             raise HTTPException(400, "invalid cursor")
     accs = {a["id"]: a for a in mail.list_accounts()}
