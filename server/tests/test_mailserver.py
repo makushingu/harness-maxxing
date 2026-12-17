@@ -1111,3 +1111,14 @@ def test_the_log_command_shows_as_many_events_as_tail_asks(mx, monkeypatch, caps
     monkeypatch.setattr(system, "logs", lambda tail=200: text)
     assert cli.main(["mailserver", "logs", "--tail", "1000"]) == 0
     assert len(capsys.readouterr().out.splitlines()) == 250
+
+
+def test_every_mailserver_command_says_json_when_asked(ms, capsys):
+    from maxxing import cli, cmd_mailserver  # noqa: F401
+    mailserver.install("example.com")
+    mailserver.create_mailbox("ann@example.com", "Ann", "a-long-password-1", False)
+    capsys.readouterr()
+    for argv in (["alias", "set", "sales@example.com", "ann@example.com"], ["alias", "remove", "sales@example.com"],
+                 ["box", "remove", "ann@example.com"], ["logs"], ["uninstall", "--yes"]):
+        assert cli.main(["mailserver", *argv, "--json"]) == 0, argv
+        json.loads(capsys.readouterr().out)

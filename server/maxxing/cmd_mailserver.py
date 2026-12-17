@@ -145,6 +145,9 @@ def _handler(a) -> int:
                       (" and its mail is deleted)" if a.purge else "; the mail stays on disk)"), file=sys.stderr)
                 return 2
             dns = mailserver.uninstall(a.purge)
+            if a.json:
+                _json({"uninstalled": True, "purged": a.purge, "dns": dns})
+                return 0
             print("mail server stopped" + (" and its data deleted" if a.purge else f"; its data stays in {store.root()}"))
             _unpublished(dns)
             return 0
@@ -154,7 +157,10 @@ def _handler(a) -> int:
             return 0
         if a.action == "logs":
             text = system.logs(a.tail)
-            if a.raw:
+            if a.json:
+                from .mailserver import journal
+                _json(text.splitlines() if a.raw else journal.events(text, limit=max(a.tail, 1)))
+            elif a.raw:
                 print(text)
             else:
                 from .mailserver import journal
@@ -167,6 +173,9 @@ def _handler(a) -> int:
                 _json(d) if a.json else print(f"{d['name']} added: publish its records (maxxing mailserver dns {d['name']})")
             else:
                 dns = mailserver.remove_domain(a.name)
+                if a.json:
+                    _json({"removed": a.name, "dns": dns})
+                    return 0
                 print(f"{a.name} removed")
                 _unpublished(dns)
             return 0
@@ -207,11 +216,17 @@ def _handler(a) -> int:
                 return 0
             if a.verb == "remove":
                 mailserver.delete_mailbox(a.address, a.purge)
+                if a.json:
+                    _json({"removed": a.address, "purged": a.purge})
+                    return 0
                 print(f"{a.address} removed" + (" with its mail" if a.purge else " (its mail stays on disk)"))
                 return 0
             b = mailserver.set_password(a.address, _stdin())
             if not b.get("kept"):                         # not on the E-mail page: printed, or it is lost
                 a.show_password = True
+            if a.json:
+                _json({k: v for k, v in b.items() if k != "password" or a.show_password})
+                return 0
             print(f"new password for {b['address']}" + (f": {b['password']}" if a.show_password else
                                                          " (kept in the vault)"))
             return 0
@@ -223,10 +238,10 @@ def _handler(a) -> int:
                 _json(al) if a.json else print("\n".join(f"{x['source']} -> {', '.join(x['targets'])}" for x in al))
             elif a.verb == "set":
                 x = store.set_alias(a.source or "", (a.targets or "").split(","))
-                print(f"{x['source']} -> {', '.join(x['targets'])}")
+                _json(x) if a.json else print(f"{x['source']} -> {', '.join(x['targets'])}")
             else:
                 store.remove_alias(a.source or "")
-                print(f"alias {a.source} removed")
+                _json({"removed": a.source}) if a.json else print(f"alias {a.source} removed")
             return 0
     except mailserver.MailServerError as e:
         print(f"mailserver: {e.message}", file=sys.stderr)
