@@ -482,3 +482,21 @@ def test_web_install_needs_node(web, monkeypatch):
     with pytest.raises(ChannelError) as e:
         run(ch.install())
     assert "Node.js 20" in str(e.value)
+
+
+def test_a_bridge_install_cut_in_the_middle_is_not_taken_for_done(web, monkeypatch):
+    _, ch = web
+
+    async def node():
+        return "/usr/bin/node"
+    monkeypatch.setattr(wa, "node_check", node)
+    baileys = wa.web_dir() / "node_modules" / "@whiskeysockets" / "baileys"
+    baileys.mkdir(parents=True)
+    (baileys / "package.json").write_text("{}")                     # an older install
+
+    async def cut(*args, **kw):
+        raise ChannelError("npm ci: no answer after 900 s", "timeout")
+    monkeypatch.setattr(wa, "_run", cut)
+    with pytest.raises(ChannelError):
+        run(ch.install())
+    assert not wa.installed()

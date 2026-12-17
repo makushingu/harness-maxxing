@@ -613,8 +613,12 @@ class WhatsAppChannel(Channel):
         for name in ("package.json", "package-lock.json"):
             await asyncio.to_thread(shutil.copyfile, BRIDGE_SRC / name, d / name)
         log.info("whatsapp: installing the QR code bridge in %s", d)
-        rc, _, err = await _run(npm, "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund",
-                                "--loglevel=error", cwd=d, timeout=900)
+        try:
+            rc, _, err = await _run(npm, "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund",
+                                    "--loglevel=error", cwd=d, timeout=900)
+        except BaseException:                              # cut (a timeout, the app stopped): never taken for done
+            (d / "package-lock.json").unlink(missing_ok=True)
+            raise
         if rc != 0 or not installed():
             (d / "package-lock.json").unlink(missing_ok=True)    # tried again at the next start
             tail = " ".join(err.strip().splitlines()[-3:])[:400]
