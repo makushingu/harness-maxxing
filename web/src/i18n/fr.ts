@@ -2160,6 +2160,7 @@ export const fr: Record<keyof typeof en, string> = {
   'files.deleteDesc': 'Il sera déplacé dans la corbeille. Vous pourrez le restaurer depuis le dossier corbeille du serveur.',
   'files.deleteFailed': 'Suppression impossible',
   'files.descending': 'Ordre décroissant',
+  'files.mixedEol': 'Ce fichier mélange des fins de ligne Windows et Unix : l’enregistrement les écrit toutes de la même façon.',
   'files.discard': 'Abandonner les modifications',
   'files.diskChanged': 'Ce fichier a changé sur le disque pendant que vous le modifiiez.',
   'files.goneUnsaved': 'Ce fichier a été supprimé du disque pendant que vous le modifiiez. Enregistrer le remet avec votre texte.',

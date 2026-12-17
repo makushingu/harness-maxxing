@@ -2178,6 +2178,7 @@ export const en = {
   'files.deleteDesc': 'It will be moved to the trash. You can restore it from the server trash folder.',
   'files.deleteFailed': 'Could not delete',
   'files.descending': 'Descending',
+  'files.mixedEol': 'This file mixes Windows and Unix line breaks: saving writes them all the same way.',
   'files.discard': 'Discard changes',
   'files.diskChanged': 'This file changed on disk while you were editing it.',
   'files.goneUnsaved': 'This file was deleted on disk while you were editing it. Save puts it back with your text.',

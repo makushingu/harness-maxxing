@@ -84,6 +84,8 @@ export function FileView({ path, siblings, folder, actions, entry, gone }: { pat
   const [params] = useSearchParams()
   const [mode, setMode] = React.useState<MdMode>(params.get('edit') === '1' ? 'edit' : 'preview')
   const dirty = !!base && doc !== base.content
+  // Windows and Unix line breaks in one file: the editor writes them all like the first one (CodeEditor eolOf)
+  const mixedEol = !!base && /\r\n/.test(base.content) && /(^|[^\r])\n/.test(base.content)
   const live = React.useRef({ doc, base, dirty, skipGuard: false })
   live.current = { ...live.current, doc, base, dirty }
 
@@ -433,6 +435,11 @@ export function FileView({ path, siblings, folder, actions, entry, gone }: { pat
       {gone && (
         <div className="shrink-0 border-b bg-warning/10 px-4 py-2 text-[13px]" role="alert" data-testid="file-gone">
           {t('files.goneUnsaved')}
+        </div>
+      )}
+      {dirty && mixedEol && (
+        <div className="shrink-0 border-b bg-warning/10 px-4 py-2 text-[13px]" role="status" data-testid="file-mixed-eol">
+          {t('files.mixedEol')}
         </div>
       )}
       {diskChanged && !gone && (
