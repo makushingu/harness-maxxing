@@ -328,11 +328,13 @@ def imap_gone(acc: dict, saved: dict) -> bool:
 
 def draft_saved(acc_id: str, old: dict, new: dict) -> None:
     """The owner saved a new version of a waiting draft on the E-mail page: the request follows the new copy (so
-    sending or deleting it there still ends it), and Allow no longer sends the agent's version."""
+    sending or deleting it there still ends it), and Allow no longer sends the agent's version. A new copy filed but
+    not found again (uid 0): the old one stays in Drafts and the request keeps pointing at it."""
     for row in store.outbox_list("waiting", acc_id):
         saved = row["data"].get("saved") or {}
         if saved.get("folder") == old.get("folder") and int(saved.get("uid") or 0) == int(old.get("uid") or 0):
-            data = {**row["data"], "saved": {"folder": new.get("folder"), "uid": new.get("uid")}, "changed": True}
+            follow = {"folder": new.get("folder"), "uid": new.get("uid")} if new.get("uid") else saved
+            data = {**row["data"], "saved": follow, "changed": True}
             if store.outbox_data(row["id"], data) and row.get("event_id"):
                 from .. import feed
                 with contextlib.suppress(Exception):

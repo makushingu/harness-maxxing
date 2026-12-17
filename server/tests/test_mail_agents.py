@@ -402,6 +402,25 @@ def test_a_draft_changed_by_the_owner_is_never_sent_twice(client, box, monkeypat
     assert r.status_code == 200 and len(smtp.messages) == 1 and not outbox.pending()
 
 
+def test_a_draft_saved_without_a_new_uid_keeps_the_request_on_the_old_copy(client, box, monkeypatch, capsys, smtp):
+    import json
+    _grant(client, rights=["read", "send"])
+    _as_agent(monkeypatch)
+    _cli(capsys, "write", "--to", "bob@x.org", "-s", "S", "--send", stdin="x", monkeypatch=monkeypatch)
+    [w] = outbox.pending()
+    monkeypatch.setattr(imap, "append_draft", lambda acc, raw: ("Drafts", 0))   # filed, not found again (no UIDPLUS)
+    r = client.post("/api/mail/me-example/draft", data={"data": json.dumps(
+        {"to": ["bob@x.org"], "subject": "S2", "text": "owner", "draft": w["draft"]})})
+    assert r.json() == {"folder": "Drafts", "uid": 0}
+    assert outbox.pending()[0]["draft"] == w["draft"]                   # the old copy is still there: it follows it
+    with pytest.raises(imap.MailError) as e:                            # Allow no longer sends the agent's version
+        outbox.approve(w["id"])
+    assert e.value.code == "changed" and not smtp.messages
+    r = client.post("/api/mail/me-example/send", data={"data": json.dumps(
+        {"to": ["bob@x.org"], "subject": "S2", "text": "owner", "draft": w["draft"]})})
+    assert r.status_code == 200 and len(smtp.messages) == 1 and not outbox.pending()
+
+
 def test_allow_sends_nothing_once_the_draft_is_deleted(client, box, monkeypatch, capsys, smtp):
     _grant(client, rights=["read", "send"])
     _as_agent(monkeypatch)
