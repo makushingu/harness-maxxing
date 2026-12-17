@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import secrets as _secrets
 import threading
 import time
@@ -111,6 +112,17 @@ def _path(cid: str) -> Path:
 def load(cid: str) -> dict:
     d = config.read_json(_path(cid), {})
     return d if isinstance(d, dict) else {}
+
+
+def unreadable(cid: str) -> bool:
+    """The state file exists but cannot be read or is not a JSON object (load() gives {} for it, as when missing)."""
+    try:
+        with open(_path(cid), encoding="utf-8") as f:
+            return not isinstance(json.load(f), dict)
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError, RecursionError):
+        return True
 
 
 def change(cid: str, fn: Callable[[dict], Any]) -> Any:

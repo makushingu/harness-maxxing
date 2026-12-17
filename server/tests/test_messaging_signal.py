@@ -543,3 +543,20 @@ def test_a_restart_while_the_sms_code_is_awaited_sends_no_second_sms(mx):
         return proc
     proc = run(go())
     assert proc.calls("register") == [] and ch.health()["state"] == "waiting_code"
+
+
+def test_an_unreadable_state_file_never_wipes_the_linked_account(mx):
+    store.update("signal", enabled=True, options={"mode": "link"})
+    store.change("signal", lambda d: d.__setitem__("account", {"number": ME, "aci": ACI, "mode": "link"}))
+    keys = sig.data_dir() / "data" / "accounts.json"
+    keys.parent.mkdir(parents=True, exist_ok=True)
+    keys.write_text("{}")
+    store._path("signal").write_text("{corrupt")
+    ch = sig.SignalChannel(FakeCore())
+
+    async def spawn():
+        raise OSError("no signal-cli here")
+    ch._spawn = spawn
+    run(ch._run_once())
+    assert keys.exists()                                          # the keys of the account are still there
+    assert ch.health()["state"] == "error" and "cannot be read" in ch.health()["error"]

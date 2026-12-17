@@ -466,6 +466,12 @@ class SignalChannel(Channel):
     async def _run_once(self) -> str:
         """Run signal-cli until it exits (or the work of this run is done). Returns "again", "stop" or "exited"."""
         if not self._account() and self.mode == "link":
+            if await asyncio.to_thread(store.unreadable, CID):
+                # no account only because the state cannot be read: never wipe the keys of a linked account
+                self._acct = None
+                self._set_state("error", "The Signal state (messaging/signal.json) cannot be read: nothing was "
+                                         "deleted. Repair or remove it, then restart Signal.")
+                return "stop"
             # a fresh link: leftovers of an earlier account would make finishLink refuse ("already exists")
             await asyncio.to_thread(self._wipe_data)
         try:
