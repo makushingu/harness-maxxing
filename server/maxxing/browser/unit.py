@@ -400,6 +400,9 @@ async def start(slug: str, profile: Path, run: Path, policy: dict, downloads: Pa
              "PrivateTmp=yes", "PrivateIPC=yes", "NoNewPrivileges=yes", f"MemoryMax={MEMORY_MAX}", "TasksMax=512",
              "CPUWeight=30", "IOWeight=30", "ProtectKernelTunables=yes", "ProtectKernelModules=yes", "ProtectControlGroups=yes",
              "RestrictSUIDSGID=yes", "LockPersonality=yes", "UMask=0077",
+             # Harness asks Chromium to quit first (unit.close); a stop that still finds it signals Chromium alone
+             # (the main process: host.sh execs it), the rest of the unit (Xvfb, x11vnc, socat) once it is gone
+             "KillMode=mixed", "TimeoutStopSec=15",
              f"BindReadOnlyPaths={chrome.parent}:/opt/mxchrome", f"BindPaths={profile}:/mxprofile",
              f"BindPaths={run}:/mxrun", f"BindReadOnlyPaths={HOST_SH.resolve()}:/mxhost.sh",
              "Environment=HOME=/tmp", f"Environment=LANG={locale()[0].replace('-', '_')}.UTF-8",
@@ -523,16 +526,54 @@ async def unit_active(slug: str) -> bool:
     return await proc.wait() == 0
 
 
-async def stop(slug: str, proc: asyncio.subprocess.Process | None) -> None:
+CLOSE_WAIT = 5.0
+
+
+async def close(run: Path, slug: str, proc: asyncio.subprocess.Process | None, wait: float = CLOSE_WAIT) -> bool:
+    """Ask Chromium to quit by itself (DevTools Browser.close) and wait until it is gone: its network process writes
+    the cookies it keeps in memory (sign-ins of the last minutes) only on such a quit. A signal is not enough: when
+    the main process ends, the unit kills the rest at once, that process with it. True = it quit."""
+    from .relay import Cdp
+    sock = run / "cdp.sock"
+    if not sock.exists():
+        return False
+    try:
+        v = await http_get(sock, "/json/version", 3)
+        url = str(v.get("webSocketDebuggerUrl") or "")
+        if "/devtools/" not in url:
+            return False
+        cdp = await asyncio.wait_for(Cdp.open(sock, "/devtools/" + url.split("/devtools/", 1)[1]), 5)
+    except (OSError, ValueError, asyncio.TimeoutError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
+        return False
+    try:
+        with contextlib.suppress(Exception):           # the connection goes with the browser: no answer is fine
+            await asyncio.wait_for(cdp.call("Browser.close", own=True), 3)   # a fixed command of the server
+    finally:
+        with contextlib.suppress(Exception):
+            await cdp.close()
+    deadline = time.monotonic() + wait
+    while time.monotonic() < deadline:
+        if proc is not None and proc.returncode is not None:
+            return True
+        if proc is None and not await unit_active(slug):
+            return True
+        await asyncio.sleep(0.2)
+    return False
+
+
+async def stop(slug: str, proc: asyncio.subprocess.Process | None, run: Path | None = None) -> None:
+    """Stop a profile's browser: a quit asked to Chromium first (run given: its sign-ins are written), then the unit."""
+    if run is not None:
+        with contextlib.suppress(Exception):
+            await close(run, slug, proc)
     if proc is not None:
         if proc.returncode is None:
             with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.killpg(proc.pid, 15)
-            try:
+                os.kill(proc.pid, 15)            # Chromium first (host.sh execs it), as KillMode=mixed in a unit
+            with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(proc.wait(), 5)
-            except asyncio.TimeoutError:
-                with contextlib.suppress(ProcessLookupError, PermissionError):
-                    os.killpg(proc.pid, 9)
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(proc.pid, 9)               # then its screen and bridges
         return
     p = await asyncio.create_subprocess_exec("systemctl", "stop", unit_name(slug),
                                              stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
@@ -549,6 +590,11 @@ def stop_all_units() -> None:
         out = subprocess.run(["systemctl", "list-units", "--plain", "--no-legend", f"{prefix}*"],
                              capture_output=True, text=True, timeout=20).stdout
         names = [ln.split()[0] for ln in out.splitlines() if ln.strip().startswith(prefix)]
+        from . import run_dir
+        for name in names:                             # each quits by itself first: its sign-ins are written
+            slug = name[len(prefix):].removesuffix(".service")
+            with contextlib.suppress(Exception):
+                asyncio.run(close(run_dir() / slug, slug, None))
         if names:
             subprocess.run(["systemctl", "stop", *names], timeout=60, capture_output=True)
     except (OSError, subprocess.SubprocessError):

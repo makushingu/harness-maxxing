@@ -14,6 +14,7 @@ New:
 - **Pinned messages in Team.** Pin an important message of a chat (its menu -> **Pin**): it stays at hand in a bar under the chat's name, for every member. A click on the bar shows the message and goes to the next pin; the list button shows them all, with **Unpin**.
 
 Fixed:
+- **Browser:** a sign-in made in the last minutes before a browser goes to sleep, is stopped or the server restarts is kept: the browser now closes itself properly and writes it first.
 - **Browser:** testing a SOCKS5 exit whose proxy answers very slowly says that it did not answer in time, as for an HTTP proxy.
 - **"Continue with Google" windows reach Claude's session, and sites no longer say "You are offline".** In the Harness Browser, the sign-in window Chromium opens by itself after such a button now belongs to the session that clicked it, instead of the person's browser where the session could not see it. Pages also stopped believing the browser was offline, which made some sign-in buttons do nothing.
 - **Links that open an application no longer block a page.** In the Harness Browser, a link such as `mailto:` or an app's own address (`tiktok://`, `zoommtg:`) is now cancelled and the page stays as it is. In a browser with a window, Chromium answered with its own "Open xdg-open?" window, which Claude could neither see nor close.

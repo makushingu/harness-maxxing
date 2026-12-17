@@ -7,6 +7,12 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Browser stop: `unit.stop(slug, proc, run)` first asks Chromium to quit (`unit.close`: DevTools `Browser.close` sent
+  with `own=True` on the run's `cdp.sock`, then waits up to `CLOSE_WAIT` 5 s for the unit to end); `stop_all_units`
+  does the same for each unit of a previous run. Chromium's network process writes the cookies it keeps in memory only
+  on such a quit: stopped by the unit, a sign-in of the last ~30 s was lost (measured; worse with the noVNC screen,
+  stopped with it). The unit gets `KillMode=mixed` + `TimeoutStopSec=15` (a stop signals Chromium alone, the rest of
+  the unit once it is gone); direct mode signals Chromium before its process group.
 - Browser exits: `_socks5_sync`'s `recv` turns a socket timeout at the deadline into `ConnectionError` (it raised
   `TimeoutError`, `test_the_exit_test_gives_up_on_a_socks5_proxy_that_drips_its_answer` failed).
 - Harness Browser, one browser with a window (noVNC), no setting. `browser.display()` = `vnc` when

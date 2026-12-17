@@ -2875,7 +2875,7 @@ def test_a_browser_found_dead_never_stops_the_one_started_again_meanwhile(mx, mo
     async def start(b):
         b.state, b.watcher = "running", _FakeWatcher()
 
-    async def unit_stop(slug, proc):
+    async def unit_stop(slug, proc, run=None):
         stopped.append(slug)
 
     async def unit_active(slug):
@@ -2900,7 +2900,7 @@ def test_an_idle_browser_taken_again_while_its_stop_waits_for_the_lock_stays(mx,
     b.state, b.watcher, b.last_use = "running", _FakeWatcher(), time.time() - 86400
     stopped = []
 
-    async def unit_stop(slug, proc):
+    async def unit_stop(slug, proc, run=None):
         stopped.append(slug)
 
     async def unit_active(slug):
@@ -2940,7 +2940,7 @@ def test_an_error_on_one_profile_never_stops_the_tidy_of_the_others(mx, monkeypa
     async def unit_active(slug):
         return True
 
-    async def unit_stop(slug, proc):
+    async def unit_stop(slug, proc, run=None):
         pass
     monkeypatch.setattr(pool_mod, "turn_alive", turn_alive)
     monkeypatch.setattr(browser, "feature_on", lambda: True)
@@ -3370,6 +3370,89 @@ def test_a_vnc_profile_has_a_window_and_the_standard_one_stays_headless(monkeypa
     assert f"--window-size={unit.VNC_SCREEN[0]},{unit.VNC_SCREEN[1]}" in vnc
     assert [a for a in std if a != "--headless=new" and not a.startswith("--window-size")] == \
         [a for a in vnc if a in std and not a.startswith("--window-size")]     # everything else is the same browser
+
+
+def test_a_stop_lets_chromium_write_its_sign_ins_before_its_screen_goes(mx, monkeypatch, tmp_path):
+    """Stopped all at once, Chromium lost its screen (Xvfb) and died before writing its latest cookies: the unit asks
+    Chromium alone first (KillMode=mixed), the rest is killed once it is gone."""
+    from maxxing.browser import unit
+    monkeypatch.delenv("MAXXING_BROWSER_LAUNCH", raising=False)
+    monkeypatch.setattr(unit, "chrome_bin", lambda: tmp_path / "chrome")
+    monkeypatch.setattr(unit, "chrome_major", lambda chrome: "140")
+    seen: list[list[str]] = []
+
+    class Done:
+        returncode = 0
+
+        async def communicate(self):
+            return b"", b""
+
+    async def fake_exec(*cmd, **kw):
+        seen.append([str(c) for c in cmd])
+        return Done()
+
+    async def no_online(slug):
+        return None
+    monkeypatch.setattr(unit.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setattr(unit, "_online", no_online)
+    (tmp_path / "run").mkdir()
+    asyncio.run(unit.start("main", tmp_path / "p", tmp_path / "run", {}, None, display="vnc"))
+    cmd = seen[0]
+    assert cmd[0] == "systemd-run" and "KillMode=mixed" in cmd and "TimeoutStopSec=15" in cmd
+    assert cmd[cmd.index("/bin/sh"):][:2] == ["/bin/sh", "/mxhost.sh"]          # host.sh execs Chromium: the main process
+    assert "exec \"${MX_CHROME" in unit.HOST_SH.read_text()
+
+
+def test_a_stop_asks_chromium_to_quit_first_so_its_sign_ins_are_written(mx, monkeypatch, tmp_path):
+    """Chromium's network process writes the cookies it holds in memory (the sign-ins of the last minutes) only when
+    the browser quits by itself: a stop sends Browser.close (a command of the server, past the rules that refuse it to
+    clients) and waits for the unit to end, then stops it; a unit stop alone signals Chromium only (KillMode=mixed)."""
+    from maxxing.browser import relay, unit
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "cdp.sock").touch()
+    calls: list = []
+    alive = {"on": True}
+
+    async def http_get(sock, path, timeout=5.0):
+        return {"webSocketDebuggerUrl": "ws://localhost/devtools/browser/abc"}
+
+    class FakeCdp:
+        @classmethod
+        async def open(cls, sock, path, on_event=None):
+            calls.append(("open", path))
+            return cls()
+
+        async def call(self, method, params=None, session=None, timeout=30.0, *, own=False):
+            calls.append((method, own))
+            alive["on"] = False
+            return {}
+
+        async def close(self):
+            calls.append("closed")
+
+    async def unit_active(slug):
+        return alive["on"]
+
+    class Proc:
+        async def wait(self):
+            calls.append("systemctl stop")
+            return 0
+
+    async def fake_exec(*cmd, **kw):
+        return Proc()
+    monkeypatch.setattr(unit, "http_get", http_get)
+    monkeypatch.setattr(relay, "Cdp", FakeCdp)
+    monkeypatch.setattr(unit, "unit_active", unit_active)
+    monkeypatch.setattr(unit.asyncio, "create_subprocess_exec", fake_exec)
+    asyncio.run(unit.stop("main", None, run))
+    assert calls == [("open", "/devtools/browser/abc"), ("Browser.close", True), "closed", "systemctl stop"]
+    from maxxing.browser import rules
+    assert rules.check_command('{"id": 1, "method": "Browser.close"}')[0]          # still refused to every client
+    calls.clear()
+    (run / "cdp.sock").unlink()                                                  # no DevTools: the plain stop
+    asyncio.run(unit.stop("main", None, run))
+    assert calls == ["systemctl stop"]
 
 
 def test_the_vnc_link_and_page_of_a_navigator(mx):

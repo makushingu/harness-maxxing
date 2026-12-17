@@ -290,7 +290,7 @@ class Pool:
             with contextlib.suppress(Exception):
                 await b.watcher.stop()
         try:
-            await unit.stop(b.pid, b.proc)
+            await unit.stop(b.pid, b.proc, b.run)
         except Exception:  # noqa: BLE001
             log.exception("stopping the browser")
         if b.proxy:

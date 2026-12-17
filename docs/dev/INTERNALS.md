@@ -970,6 +970,9 @@ Modules:
   proxy socket, MemoryMax 1536M, in `maxxing-turns.slice` when CPU priorities are on); `set_level(pid, live|background)`
   -> `cpu.set_level` (live while someone watches it or Claude acted in the last 15 s). Chromium gets `--lang` /
   `--accept-lang` from the interface's language and `TZ` from the Harness time zone (`unit.locale`, `unit.timezone`).
+  Stop (`unit.stop(slug, proc, run)`, `stop_all_units`): `unit.close` asks Chromium to quit first (`Browser.close`,
+  `own=True`: refused to clients by rules.json) so its network process writes the in-memory cookies; then
+  `systemctl stop` (`KillMode=mixed`: Chromium alone is signalled, Xvfb / x11vnc / socat once it is gone).
 - `navs` the navigators: `me` (the person's one, `navigators.json`: its profile; older `me-<n>` ignored),
   `agent:<path>` (lasting), `session:<sid>` (temporary: `pool._close_sessions` in `tidy` closes its tabs once no turn,
   person or viewer used them for `idle_min`; `replays.sessions(pid)` = the journal lines of those, from actions with a
