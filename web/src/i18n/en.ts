@@ -3085,6 +3085,7 @@ export const en = {
   'pwa.card.phone': 'On your phone',
   'pwa.card.phoneDesc': 'Open this address on the phone (scan the code), sign in, then add it to the home screen: it works like an app, full screen, with notifications.',
   'pwa.card.qr': 'Scan to open on your phone',
+  'pwa.card.qrLocal': "This page is open on the server's own address, which a phone cannot reach: open Harness from its public address to get the code.",
   'settings.memory': 'Memory',
   'settings.memory.desc': 'Second brain cleaner: memory.md size limit and clean-up',
   'notify.title': "In this browser",

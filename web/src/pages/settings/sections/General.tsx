@@ -42,8 +42,18 @@ function HelpCard() {
 
 /** Settings -> General -> App: install on this computer (one click when the browser offers it, else its steps),
  *  and how to add it to a phone's home screen (with a QR code to open this address there). */
+/** The address a phone can open: this page's, unless it is the server's own (localhost, 127.0.0.1), then the public
+ *  address set in the settings; null when there is none. */
+function phoneUrl(publicUrl: string | undefined): string | null {
+  const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)$/.test(location.hostname)
+  if (!local) return location.origin
+  return publicUrl && /^https?:\/\//.test(publicUrl) ? publicUrl : null
+}
+
 function AppCard() {
   const t = useT()
+  const { data: settings } = useSettings()
+  const qr = phoneUrl(settings?.public_url)
   const install = useInstallMode()
   const installed = usePWA((s) => s.installed) || isStandalone()
   const [guide, setGuide] = React.useState(false)
@@ -78,8 +88,14 @@ function AppCard() {
           </div>
           <div className="grid gap-4 md:grid-cols-[auto_1fr_1fr]">
             <div className="flex flex-col items-center gap-2 max-md:hidden">
-              <QRCode value={window.location.origin} className="size-36 p-1" label={t('pwa.card.qr')} />
-              <span className="max-w-36 text-center text-xs text-muted-foreground">{t('pwa.card.qr')}</span>
+              {qr ? (
+                <>
+                  <QRCode value={qr} className="size-36 p-1" label={t('pwa.card.qr')} />
+                  <span className="max-w-36 text-center text-xs text-muted-foreground">{t('pwa.card.qr')}</span>
+                </>
+              ) : (
+                <span className="max-w-36 text-center text-xs text-muted-foreground">{t('pwa.card.qrLocal')}</span>
+              )}
             </div>
             <div className="grid content-start gap-2">
               <div className="text-[13px] font-medium">{t('pwa.p.ios')}</div>

@@ -3036,6 +3036,7 @@ export const ja: Record<keyof typeof en, string> = {
   "pwa.card.phone": "スマートフォン",
   "pwa.card.phoneDesc": "スマートフォンでこのアドレスを開き（コードをスキャン）、サインインしてからホーム画面に追加してください。通知付きで、全画面のアプリのように使えます。",
   "pwa.card.qr": "スキャンしてスマートフォンで開く",
+  "pwa.card.qrLocal": "This page is open on the server's own address, which a phone cannot reach: open Harness from its public address to get the code.",
   "settings.memory": "メモリ",
   "settings.memory.desc": "セカンドブレインの整理：memory.md のサイズ上限とクリーンアップ",
   "notify.title": "このブラウザ",

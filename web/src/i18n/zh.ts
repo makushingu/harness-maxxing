@@ -3036,6 +3036,7 @@ export const zh: Record<keyof typeof en, string> = {
   "pwa.card.phone": "在手机上",
   "pwa.card.phoneDesc": "在手机上打开此地址（扫描二维码），登录后添加到主屏幕：它像应用一样使用，全屏显示，并支持通知。",
   "pwa.card.qr": "扫描以在手机上打开",
+  "pwa.card.qrLocal": "This page is open on the server's own address, which a phone cannot reach: open Harness from its public address to get the code.",
   "settings.memory": "记忆",
   "settings.memory.desc": "第二大脑清理：memory.md 大小限制与清理",
   "notify.title": "在此浏览器中",

@@ -3036,6 +3036,7 @@ export const it: Record<keyof typeof en, string> = {
   "pwa.card.phone": "Sul tuo telefono",
   "pwa.card.phoneDesc": "Apri questo indirizzo sul telefono (scansiona il codice), accedi, poi aggiungilo alla schermata Home: si usa come un'app, a schermo intero, con le notifiche.",
   "pwa.card.qr": "Scansiona per aprire sul telefono",
+  "pwa.card.qrLocal": "This page is open on the server's own address, which a phone cannot reach: open Harness from its public address to get the code.",
   "settings.memory": "Memoria",
   "settings.memory.desc": "Pulizia del secondo cervello: limite di dimensione di memory.md e pulizia",
   "notify.title": "In questo browser",
