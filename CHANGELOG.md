@@ -14,6 +14,7 @@ New:
 - **Pinned messages in Team.** Pin an important message of a chat (its menu -> **Pin**): it stays at hand in a bar under the chat's name, for every member. A click on the bar shows the message and goes to the next pin; the list button shows them all, with **Unpin**.
 
 Fixed:
+- **"Continue with Google" windows reach Claude's session, and sites no longer say "You are offline".** In the Harness Browser, the sign-in window Chromium opens by itself after such a button now belongs to the session that clicked it, instead of the person's browser where the session could not see it. Pages also stopped believing the browser was offline, which made some sign-in buttons do nothing.
 - **Files:** a shortcut (symbolic link) whose target was removed shows in its folder again, so it can be renamed or deleted from the page.
 - **Webhooks:** the times of a store hook's CSV export and of `maxxing webhooks list`, `calls` and `data` are in the time zone of Settings, as on the page, instead of the server's.
 - **Webhooks:** a call whose event name holds a NUL character runs the script instead of failing, and a NUL in a hook's command or folder is refused when it is saved.

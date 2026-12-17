@@ -49,6 +49,7 @@ CHILD_IDLE = 300.0                     # a turn's tools stop after this long wit
 CONTROL_IDLE = 60.0                    # the person's hand on a tab lapses after this long without input
 TAB_WAIT = 100.0                       # Claude's command on a tab the person has waits at most this long
 TURN_END_SLEEP = 15 * 60.0             # a session's tabs sleep this long after its turn ended (if no new turn)
+POPUP_S = 5.0                          # a page nobody opened, this soon after Claude's command on a tab: its popup
 CLAUDE_BUSY = 15.0                     # Claude acted on a tab this recently: it is "using" it
 EXIT_POLL = 10.0                       # a tool waiting for its exit checks it this often
 TRAIL_MAX = 30                         # pages a person went to in a tab of a turn (told to Claude after)
@@ -121,6 +122,7 @@ class Browser:
         self.claude_at: dict[str, float] = {}       # targetId -> last command of a turn on it
         self.turn_ended: dict[str, float] = {}      # session navigator -> when its last turn ended
         self.trail: dict[str, list[dict]] = {}      # targetId -> pages the person went to
+        tabs.recent = self._recent                  # whose is a page nobody opened (tabs.resolve)
         self.mem = 0
         self.last_input: dict[str, float] = {}      # navigator -> the person's last input in it
         self.create_lock = asyncio.Lock()           # one new tab at a time: each lands in its navigator
@@ -134,6 +136,12 @@ class Browser:
     @property
     def data(self) -> Path:
         return browser.profile_dir(self.pid)
+
+    def _recent(self) -> dict | None:
+        """The tab Claude acted on a moment ago (POPUP_S), if any: a window that appears by itself right after is its."""
+        now = time.time()
+        near = [(at, tid) for tid, at in self.claude_at.items() if now - at < POPUP_S]
+        return self.tabs.of_target(max(near)[1]) if near else None
 
     def busy(self) -> bool:
         """Someone uses it now: a turn, a viewer, the person's hand."""
