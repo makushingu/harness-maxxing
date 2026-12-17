@@ -1165,7 +1165,7 @@ def _env(h: dict, cid: str, req: dict) -> dict[str, str]:
         "MAXXING_WEBHOOK_FILES": str(d / "files") if files else "",
         "MAXXING_RESPONSE_FILE": str(d / "response"),
     })
-    return env
+    return {k: v.replace("\x00", "") for k, v in env.items()}   # a caller's NUL would stop bash from starting
 
 
 def run_shell(hid: str, cid: str) -> int:
