@@ -225,8 +225,11 @@ function XtermView({ id, visible, onSelection, onGone, register }: { id: string;
       if (!token) {
         try {
           token = (await termApi.token(id)).token
-        } catch {
-          if (alive) live.current.onGone()
+        } catch (e) {
+          if (!alive) return
+          // gone on the server: the tab goes; offline or a server restarting: the shell may still run, try again
+          if (isApiError(e) && e.status === 404) live.current.onGone()
+          else if (tries++ < 20) window.setTimeout(() => alive && void connect(), Math.min(5000, 400 * tries))
           return
         }
       }
