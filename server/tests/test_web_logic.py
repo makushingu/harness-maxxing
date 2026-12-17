@@ -1088,6 +1088,12 @@ def test_a_team_link_keeps_the_closing_paren_it_opened_itself(tmp_path):
     assert "linkParts(text)" in chat and "URL_RE" not in chat
 
 
+def test_a_team_link_keeps_the_bracket_it_opened(tmp_path):
+    out = _run_ts(tmp_path, TEAM_TEXT, """return [m.linkParts('open http://[::1] now'), m.linkParts('[see https://x.io/a]'),
+        m.linkParts('https://x.io/items[1]/b_(c)].')]""")
+    assert out == [["open ", "http://[::1]", " now"], ["[see ", "https://x.io/a", "]"], ["", "https://x.io/items[1]/b_(c)", "]."]]
+
+
 def test_a_team_copy_the_browser_refuses_says_so(tmp_path):
     out = _run_ts(tmp_path, TEAM_TEXT, """const seen = []
         let unhandled = 0
