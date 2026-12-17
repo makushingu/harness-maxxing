@@ -720,6 +720,7 @@ export const ja: Record<keyof typeof en, string> = {
   "onb.done.finish": "セッションを開く",
   "onb.summary.password": "パスワード",
   "onb.summary.claude": "Claudeへの接続",
+  "onb.summary.engine": "{engine} connection",
   "onb.summary.workspace": "最初のプロジェクト",
   "onb.summary.telegram": "メッセージアプリ",
   "onb.summary.backup": "メモリのバックアップ",

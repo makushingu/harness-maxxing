@@ -735,6 +735,7 @@ export const en = {
   'onb.done.finish': 'Open Sessions',
   'onb.summary.password': 'Password',
   'onb.summary.claude': 'Claude connection',
+  'onb.summary.engine': '{engine} connection',
   'onb.summary.workspace': 'First project',
   'onb.summary.telegram': "Messaging app",
   'onb.summary.backup': 'Memory backup',

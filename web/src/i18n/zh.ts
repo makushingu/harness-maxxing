@@ -720,6 +720,7 @@ export const zh: Record<keyof typeof en, string> = {
   "onb.done.finish": "打开会话",
   "onb.summary.password": "密码",
   "onb.summary.claude": "Claude 连接",
+  "onb.summary.engine": "{engine} connection",
   "onb.summary.workspace": "第一个项目",
   "onb.summary.telegram": "消息应用",
   "onb.summary.backup": "记忆备份",

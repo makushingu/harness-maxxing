@@ -720,6 +720,7 @@ export const es: Record<keyof typeof en, string> = {
   "onb.done.finish": "Abrir sesiones",
   "onb.summary.password": "Contraseña",
   "onb.summary.claude": "Conexión con Claude",
+  "onb.summary.engine": "{engine} connection",
   "onb.summary.workspace": "Primer proyecto",
   "onb.summary.telegram": "App de mensajería",
   "onb.summary.backup": "Copia de seguridad de la memoria",

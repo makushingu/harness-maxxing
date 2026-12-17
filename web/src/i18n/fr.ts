@@ -729,6 +729,7 @@ export const fr: Record<keyof typeof en, string> = {
   'onb.done.finish': 'Ouvrir les sessions',
   'onb.summary.password': 'Mot de passe',
   'onb.summary.claude': 'Connexion à Claude',
+  'onb.summary.engine': 'Connexion à {engine}',
   'onb.summary.workspace': 'Premier projet',
   'onb.summary.telegram': "Messagerie",
   'onb.summary.backup': 'Sauvegarde mémoire',

@@ -548,9 +548,14 @@ function DoneStep({ onBack, onboarding }: { onBack: () => void; onboarding: Onbo
     ui.setNotify({ notifyDone: on })
     if (on && perm !== 'granted' && (await ask()) === 'denied') toast.error(t('notify.blocked'), t('notify.blockedDesc'))
   }
-  const rows: { label: TKey; ok: boolean; optional?: boolean }[] = [
+  // another engine than Claude: its own connection, not Claude's
+  const { id: engine, caps } = useActiveEngine()
+  const ownEngine = !ENGINE_UI[engine]?.ownOnboarding
+  const rows: { label: TKey; text?: string; ok: boolean; optional?: boolean }[] = [
     { label: 'onb.summary.password', ok: !!onboarding?.steps.password },
-    { label: 'onb.summary.claude', ok: !!onboarding?.steps.claude },
+    ownEngine
+      ? { label: 'onb.summary.engine', text: t('onb.summary.engine', { engine: caps?.label || engine }), ok: !!caps?.ready }
+      : { label: 'onb.summary.claude', ok: !!onboarding?.steps.claude },
     { label: 'onb.summary.workspace', ok: !!onboarding?.steps.workspace },
     { label: 'onb.summary.telegram', ok: !!onboarding?.steps.telegram, optional: true },
     { label: 'onb.summary.backup', ok: !!onboarding?.steps.backup, optional: true },
@@ -565,7 +570,7 @@ function DoneStep({ onBack, onboarding }: { onBack: () => void; onboarding: Onbo
               <span className={cn('flex size-5 items-center justify-center rounded-full', r.ok ? 'bg-success/15 text-success' : 'bg-muted text-muted-foreground')}>
                 {r.ok ? <Check className="size-3.5" strokeWidth={3} /> : <span className="size-1.5 rounded-full bg-current" />}
               </span>
-              <span className={cn(!r.ok && 'text-muted-foreground')}>{t(r.label)}</span>
+              <span className={cn(!r.ok && 'text-muted-foreground')}>{r.text ?? t(r.label)}</span>
               {!r.ok && <span className="text-xs text-muted-foreground">{r.optional ? t('onb.summary.skipped') : t('onb.summary.todo')}</span>}
             </li>
           ))}
