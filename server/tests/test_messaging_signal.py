@@ -596,3 +596,13 @@ def test_a_thumbs_up_on_an_older_message_of_the_bot_does_not_answer_the_choice(l
         await core.settle()
     run(go())
     assert core.received == []
+
+
+def test_a_mention_keeps_the_line_breaks_and_indentation_of_the_message(linked):
+    _, ch = linked
+    data = {"timestamp": 1703, "message": "￼ look:\ndef f():\n    return 1\n\nend, ￼ ok",
+            "groupInfo": {"groupId": "Z3JvdXA=", "type": "DELIVER"},
+            "mentions": [{"uuid": ACI, "number": ME, "start": 0, "length": 1},
+                         {"uuid": ACI, "number": ME, "start": 37, "length": 1}]}
+    inc, _ = ch._map(env(data))
+    assert inc.text == "look:\ndef f():\n    return 1\n\nend, ok"

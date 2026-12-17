@@ -901,17 +901,21 @@ class SignalChannel(Channel):
         text = str(data.get("message") or "")
         mentions = sorted((m for m in data.get("mentions") or [] if isinstance(m, dict)),
                           key=lambda m: int(m.get("start") or 0))
-        out, k = [], 0
+        out, k, dropped = [], 0, False
         for ch in text:
             if ch == "\ufffc" and k < len(mentions):
                 m = mentions[k]
                 k += 1
                 if {str(m.get("number") or ""), str(m.get("uuid") or "")} & me:
+                    dropped = True
                     continue
                 out.append("@" + str(m.get("name") or m.get("number") or "someone"))
+            elif dropped and ch in " \t" and (not out or out[-1] in " \t\n"):
+                pass                                       # the space left by the removed mention, only that one
             else:
                 out.append(ch)
-        return re.sub(r"\s{2,}", " ", "".join(out)).strip() if mentions else text.strip()
+            dropped = False
+        return "".join(out).strip()
 
     def _remember(self, chat: str, ts: str, author: str) -> None:
         if author:
