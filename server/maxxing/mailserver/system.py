@@ -78,11 +78,15 @@ def unsupported() -> str | None:
 
 
 def foreign_packages() -> list[str]:
-    """Mail packages already on the machine before our install: someone else's mail server."""
-    if dry() or store.installed() or _ours().exists():
+    """Mail packages already on the machine before our install: someone else's mail server. Postfix, Dovecot and
+    OpenDKIM installed by Harness are ours; Exim or Sendmail installed since are always someone else's."""
+    if dry():
         return []
+    ours = store.installed() or _ours().exists()
     out = []
     for p in ("postfix", "dovecot-core", "opendkim", "exim4-daemon-light", "exim4-daemon-heavy", "sendmail-bin"):
+        if ours and not p.startswith(("exim4", "sendmail")):
+            continue
         code, text = _sh("dpkg-query", "-W", "-f=${Status}", p, timeout=30)
         if code == 0 and "install ok installed" in text:
             out.append(p)

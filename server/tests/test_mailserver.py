@@ -1144,3 +1144,11 @@ def test_a_domain_with_a_final_dot_is_the_same_domain_for_the_dns_command(ms, ca
     assert cli.main(["mailserver", "install", "example.com."]) == 0
     assert "mailserver dns example.com [--publish]" in capsys.readouterr().out
     assert cli.main(["mailserver", "dns", "example.com.", "--json"]) == 0
+
+
+def test_exim_installed_after_an_uninstall_is_still_seen(mx, monkeypatch):
+    system.claim()                                          # Harness installed the mail packages once
+    monkeypatch.setattr(system, "dry", lambda: False)
+    monkeypatch.setattr(system, "_sh", lambda *cmd, **kw: (0, "install ok installed") if cmd[-1] in (
+        "exim4-daemon-light", "postfix") else (1, ""))
+    assert system.foreign_packages() == ["exim4-daemon-light"]
