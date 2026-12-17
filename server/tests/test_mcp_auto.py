@@ -122,6 +122,8 @@ def test_usage_is_kept_60_days(mx):
     mcp_auto.record_used("projects/a/topics/b", {"facebook-ads"}, now)
     assert set(mcp_auto.used("projects/a/topics/b", now)) == {"facebook-ads"}
     assert mcp_auto.used("projects/a/topics/other", now) == {}
+    mcp_auto.record_used("projects/a/topics/c", {"tools.prod"}, now)       # a name with punctuation: as _plan reads it
+    assert mcp_auto.norm("tools.prod") in mcp_auto.used("projects/a/topics/c", now)
 
 
 # ---- turns ----------------------------------------------------------------------------------

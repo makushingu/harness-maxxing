@@ -93,11 +93,15 @@ def used(path: str, now: float | None = None) -> dict[str, float]:
     u = d.get("used") if isinstance(d, dict) else None
     if not isinstance(u, dict):
         return {}
-    return {str(k): float(v) for k, v in u.items() if isinstance(v, (int, float)) and now - v < USED_KEEP_S}
+    out: dict[str, float] = {}
+    for k, v in u.items():                      # in tool form, as _plan compares them (older files: raw names)
+        if isinstance(v, (int, float)) and now - v < USED_KEEP_S:
+            out[norm(k)] = max(float(v), out.get(norm(k), 0.0))
+    return out
 
 
 def record_used(path: str, servers: set[str] | list[str], now: float | None = None) -> None:
-    servers = {s for s in servers if s and s not in {norm(n) for n in TURN_NAMES}}
+    servers = {norm(s) for s in servers if s} - {norm(n) for n in TURN_NAMES}   # "tools.prod" -> "tools_prod"
     if not servers:
         return
     now = time.time() if now is None else now
