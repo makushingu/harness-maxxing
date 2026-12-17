@@ -31,8 +31,12 @@ export function AddExit() {
   const t = useT()
   const nav = useNavigate()
   const save = useSaveExit()
+  // a proxy is made with its address (the server refuses one without): its form comes first
+  const [proxy, setProxy] = React.useState(false)
   const add = (type: BrowserExitKind) =>
-    save.mutate({ type, name: t(`browser.exit.kind.${type}`) }, { onSuccess: (e) => 'id' in e && nav(`/settings/browser?exit=${encodeURIComponent(e.id)}`) })
+    type === 'proxy'
+      ? setProxy(true)
+      : save.mutate({ type, name: t(`browser.exit.kind.${type}`) }, { onSuccess: (e) => 'id' in e && nav(`/settings/browser?exit=${encodeURIComponent(e.id)}`) })
   const card = (key: BrowserExitKind, Icon: typeof Globe, recommended = false) => (
     <button
       key={key}
@@ -59,6 +63,7 @@ export function AddExit() {
         {card('wireguard', Router)}
         {card('device', Laptop)}
       </div>
+      {proxy && <ProxyForm />}
       <p className="text-[12px] text-muted-foreground">{t('browser.add.never')}</p>
     </div>
   )
@@ -235,17 +240,21 @@ function DevicePick({ exit }: { exit: BrowserExit }) {
   )
 }
 
-function ProxyForm({ exit }: { exit: BrowserExit }) {
+/** A proxy's address and sign-in: of `exit`, or of a new one (no `exit`: made on Save, then its page opens). */
+function ProxyForm({ exit }: { exit?: BrowserExit }) {
   const t = useT()
+  const nav = useNavigate()
   const save = useSaveExit()
-  const [v, setV] = React.useState<ExitInput>({ url: exit.url || '', user: exit.user || '', secret: '' })
-  const dirty = v.url !== (exit.url || '') || v.user !== (exit.user || '') || !!v.secret
+  const [v, setV] = React.useState<ExitInput>({ url: exit?.url || '', user: exit?.user || '', secret: '' })
+  const dirty = exit ? v.url !== (exit.url || '') || v.user !== (exit.user || '') || !!v.secret : !!v.url?.trim()
   return (
     <form
       className="grid max-w-xl gap-3"
       onSubmit={(e) => {
         e.preventDefault()
-        save.mutate({ id: exit.id, url: v.url?.trim(), user: v.user?.trim(), ...(v.secret ? { secret: v.secret } : {}) }, { onSuccess: () => setV((x) => ({ ...x, secret: '' })) })
+        const body = { url: v.url?.trim(), user: v.user?.trim(), ...(v.secret ? { secret: v.secret } : {}) }
+        if (!exit) return save.mutate({ type: 'proxy', name: t('browser.exit.kind.proxy'), ...body }, { onSuccess: (x) => 'id' in x && nav(`/settings/browser?exit=${encodeURIComponent(x.id)}`) })
+        save.mutate({ id: exit.id, ...body }, { onSuccess: () => setV((x) => ({ ...x, secret: '' })) })
       }}
       data-testid="browser-proxy-form"
     >
@@ -261,7 +270,7 @@ function ProxyForm({ exit }: { exit: BrowserExit }) {
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="px-pass">{t('browser.proxy.password')}</Label>
-          <SecretInput id="px-pass" value={v.secret} onValueChange={(x) => setV({ ...v, secret: x })} placeholder={exit.secret ? t('browser.proxy.kept') : ''} />
+          <SecretInput id="px-pass" value={v.secret} onValueChange={(x) => setV({ ...v, secret: x })} placeholder={exit?.secret ? t('browser.proxy.kept') : ''} />
         </div>
       </div>
       <p className="text-[12px] text-muted-foreground">{t('browser.proxy.vault')}</p>
