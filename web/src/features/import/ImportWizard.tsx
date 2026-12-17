@@ -264,6 +264,8 @@ export function ImportWizard({ onDone, compact, autoFinish }: { onDone?: (r: Imp
                 </Button>
                 <Button
                   variant="ghost"
+                  // the import runs on the server once applied: Cancel would only hide it, then its result came anyway
+                  disabled={apply.isPending}
                   onClick={() => {
                     discard.mutate(plan.id)
                     setPlan(null)
