@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Files listing: `api/files._scan_entry` falls back to `stat(follow_symlinks=False)` when following the link fails
+  (dangling link, loop): the entry is a `file` with the link's own size and mtime; `read`/`raw` answer 404 on it.
 - Engine per session. Session meta `engine_choice` (absent = Harness's engine), `engines.of_session(meta, cfg)`
   read by `Runner.turn`, `runner_caps` and `sessions/aside.py`; everything else keeps `engines.active`. API: `engine`
   on `POST /api/sessions` and `PATCH /api/sessions/{id}` (`""` clears it; 400 `bad_engine`, 409 `not_ready` through
