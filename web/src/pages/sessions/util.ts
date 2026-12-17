@@ -18,7 +18,7 @@ import {
   SquareTerminal,
   Wrench,
 } from 'lucide-react'
-import type { Agent, ClaudeModel, Session, ToolKind, Topic, WorkspaceTree } from '@/lib/types'
+import type { Agent, Session, ToolKind, Topic, WorkspaceTree } from '@/lib/types'
 import { legacyKind } from '@/engines'
 import { AGENT_PATH_RE, agentRunRoute } from '@/lib/queries/agents'
 
@@ -46,7 +46,7 @@ export function windowOf(
 }
 
 /** "claude-sonnet-5-5" → "Sonnet 5.5" (falls back to the known label, then the raw id). */
-export function modelLabel(id: string | null | undefined, models?: ClaudeModel[]): string {
+export function modelLabel(id: string | null | undefined, models?: { id: string; label?: string }[]): string {
   if (!id) return ''
   const known = models?.find((m) => m.id === id)
   if (known?.label) return known.label
