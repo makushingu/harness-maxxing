@@ -327,6 +327,8 @@ function PrBadge({ pr, checks, full }: { pr: { number: number; url: string; draf
 }
 
 type Act = 'commit' | 'push' | 'pr'
+/** The commit message being written, per session and repository: opening a file to read it unmounts the block. */
+const drafts = new Map<string, string>()
 /** A pull request from these branches would first push to them (the server refuses it): create a branch first. */
 const BASES = ['main', 'master']
 
@@ -334,7 +336,12 @@ const BASES = ['main', 'master']
 function GitActions({ sid, scope, repo, st }: { sid: string; scope: ChangesScope; repo: RepoChanges; st: NonNullable<ReturnType<typeof useRepoStatus>['data']> }) {
   const t = useT()
   const refresh = useRefresh()
-  const [msg, setMsg] = React.useState('')
+  const draftKey = `${sid}\n${repo.root}`
+  const [msg, setMsg] = React.useState(() => drafts.get(draftKey) ?? '')
+  React.useEffect(() => {
+    if (msg) drafts.set(draftKey, msg)
+    else drafts.delete(draftKey)
+  }, [draftKey, msg])
   const typed = React.useRef(msg) // the message now, for answers that arrive later (✨, the end of a commit)
   typed.current = msg
   const [busy, setBusy] = React.useState<null | 'message' | Act | 'branch' | 'verify'>(null)
