@@ -704,6 +704,8 @@ export const en = {
   'onb.stepOf': 'Step {n} of {total}',
   'onb.optional': 'Optional',
   'onb.skip': 'Skip for now',
+  'onb.loadFailed': 'This step could not be loaded',
+  'onb.loadFailedDesc': 'The server did not answer. Try again in a moment.',
   'onb.step.language': 'Language & time zone',
   'onb.step.claude': 'Connect Claude',
   'onb.step.workspace': 'Your projects',

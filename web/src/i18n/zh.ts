@@ -689,6 +689,8 @@ export const zh: Record<keyof typeof en, string> = {
   "onb.stepOf": "第 {n} 步，共 {total} 步",
   "onb.optional": "可选",
   "onb.skip": "暂时跳过",
+  "onb.loadFailed": "This step could not be loaded",
+  "onb.loadFailedDesc": "The server did not answer. Try again in a moment.",
   "onb.step.language": "语言和时区",
   "onb.step.claude": "连接 Claude",
   "onb.step.workspace": "你的项目",

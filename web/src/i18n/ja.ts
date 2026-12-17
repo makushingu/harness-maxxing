@@ -689,6 +689,8 @@ export const ja: Record<keyof typeof en, string> = {
   "onb.stepOf": "ステップ {n}／{total}",
   "onb.optional": "任意",
   "onb.skip": "今はスキップ",
+  "onb.loadFailed": "This step could not be loaded",
+  "onb.loadFailedDesc": "The server did not answer. Try again in a moment.",
   "onb.step.language": "言語とタイムゾーン",
   "onb.step.claude": "Claudeに接続",
   "onb.step.workspace": "プロジェクト",

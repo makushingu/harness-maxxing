@@ -197,9 +197,27 @@ function StepFooter({ onBack, onNext, nextLabel, nextDisabled, loading, onSkip, 
   )
 }
 
+/** A step whose data could not be read (the server did not answer): say it, and try again. */
+function StepLoadError({ onRetry }: { onRetry: () => void }) {
+  const t = useT()
+  return (
+    <Callout
+      tone="error"
+      title={t('onb.loadFailed')}
+      action={
+        <Button size="sm" variant="outline" onClick={onRetry}>
+          {t('common.retry')}
+        </Button>
+      }
+    >
+      {t('onb.loadFailedDesc')}
+    </Callout>
+  )
+}
+
 function LanguageStep({ onNext }: { onNext: () => void }) {
   const t = useT()
-  const { data: settings } = useSettings()
+  const { data: settings, isError, refetch } = useSettings()
   const save = useSaveSettings()
   const language = useUI((s) => s.language)
   const setLanguage = useUI((s) => s.setLanguage)
@@ -210,7 +228,9 @@ function LanguageStep({ onNext }: { onNext: () => void }) {
   return (
     <>
       <StepHeader step="language" title={t('onb.language.title')} description={t('onb.language.desc')} />
-      {tz === null ? (
+      {tz === null && isError ? (
+        <StepLoadError onRetry={() => void refetch()} />
+      ) : tz === null ? (
         <div className="grid gap-5">
           <Skeleton className="h-16 w-64" />
           <Skeleton className="h-16" />
@@ -241,8 +261,10 @@ function LanguageStep({ onNext }: { onNext: () => void }) {
 
 function ProfileStep({ onNext, onBack }: { onNext: () => void; onBack: () => void }) {
   const t = useT()
-  const { data: profile } = useProfile()
-  const { data: reg } = useRegister()
+  const profileQ = useProfile()
+  const regQ = useRegister()
+  const profile = profileQ.data
+  const reg = regQ.data
   const saveProfile = useSaveProfile()
   const saveRegister = useSaveRegister()
   const [name, setName] = React.useState<string | null>(null)
@@ -255,16 +277,36 @@ function ProfileStep({ onNext, onBack }: { onNext: () => void; onBack: () => voi
     if (reg && v === null) setV({ email: reg.email, news: reg.news, count: reg.count })
   }, [reg, v])
   const ready = profile && reg && name !== null && v !== null
+  const failed = !ready && (profileQ.isError || regQ.isError)
+  // Back (or the stepper) while the saves run: this step is gone, the page stays where the user went
+  const alive = React.useRef(true)
+  React.useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
   const go = async () => {
     if (!ready) return
-    if (name.trim() !== profile.name) await saveProfile.mutateAsync({ ...profile, name: name.trim().slice(0, 32) })
-    await saveRegister.mutateAsync({ email: v.email.trim(), news: v.news, asked: true })
-    onNext()
+    try {
+      if (name.trim() !== profile.name) await saveProfile.mutateAsync({ ...profile, name: name.trim().slice(0, 32) })
+      await saveRegister.mutateAsync({ email: v.email.trim(), news: v.news, asked: true })
+    } catch {
+      return // the error is shown by the save itself
+    }
+    if (alive.current) onNext()
   }
   return (
     <>
       <StepHeader step="profile" title={t('onb.profile.title')} description={t('onb.profile.desc')} />
-      {!ready ? (
+      {failed ? (
+        <StepLoadError
+          onRetry={() => {
+            if (profileQ.isError) void profileQ.refetch()
+            if (regQ.isError) void regQ.refetch()
+          }}
+        />
+      ) : !ready ? (
         <div className="grid gap-5">
           <Skeleton className="h-16 w-64" />
           <Skeleton className="h-28" />
@@ -280,7 +322,7 @@ function ProfileStep({ onNext, onBack }: { onNext: () => void; onBack: () => voi
           <p className="text-xs text-muted-foreground">{t(reg.count && !reg.count_blocked ? 'onb.profile.counterOn' : 'register.privacy')}</p>
         </div>
       )}
-      <StepFooter onBack={onBack} onNext={go} loading={saveProfile.isPending || saveRegister.isPending} nextDisabled={!ready || !validEmail(v.email)} />
+      <StepFooter onBack={onBack} onNext={go} onSkip={failed ? onNext : undefined} loading={saveProfile.isPending || saveRegister.isPending} nextDisabled={!ready || !validEmail(v.email)} />
     </>
   )
 }

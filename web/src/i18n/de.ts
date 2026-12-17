@@ -689,6 +689,8 @@ export const de: Record<keyof typeof en, string> = {
   "onb.stepOf": "Schritt {n} von {total}",
   "onb.optional": "Optional",
   "onb.skip": "Vorerst überspringen",
+  "onb.loadFailed": "This step could not be loaded",
+  "onb.loadFailedDesc": "The server did not answer. Try again in a moment.",
   "onb.step.language": "Sprache & Zeitzone",
   "onb.step.claude": "Claude verbinden",
   "onb.step.workspace": "Deine Projekte",
