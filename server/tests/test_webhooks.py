@@ -212,6 +212,13 @@ def test_csv_times_are_in_the_workspace_time_zone(client, utc_server):
     assert line.split(",")[1] == tokyo
 
 
+def test_cli_times_are_in_the_workspace_time_zone(mx, utc_server):
+    from maxxing import cmd_webhooks
+    config.update_config(timezone="Asia/Tokyo")
+    assert cmd_webhooks._when(1_800_000_000) == "2027-01-15 17:00:00"
+    assert cmd_webhooks._when(None) == "-"
+
+
 def test_a_body_with_a_payload_key_is_stored_whole(client):
     """{"id": 7, "payload": {...}}: {{payload}} reads the key, but the row (and a JSON relay) is the whole document."""
     h = client.post("/api/webhooks", json={"name": "wrapped", "trigger": {"kind": "in", "unsigned": True},
