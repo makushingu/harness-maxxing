@@ -153,6 +153,7 @@ LOCAL_PAGE = ("Addresses of this server or of a local network (localhost, 127.0.
 SEARCH_ENGINES = {"google": "https://www.google.com/search?q=", "duckduckgo": "https://duckduckgo.com/?q=",
                   "bing": "https://www.bing.com/search?q="}
 SEARCH = SEARCH_ENGINES["google"]
+SEARCH_NAMES = {"google": "Google", "duckduckgo": "DuckDuckGo", "bing": "Bing"}
 HOST_LIKE = re.compile(r"^[^\s/?#]+\.[^\s/?#]{2,}([/?#]\S*)?$|^localhost(:\d+)?([/?#]\S*)?$", re.I)
 
 
@@ -303,8 +304,9 @@ APP_LINK_GUARD = """(() => {
 APP_LINK_WORLD = "mx-guard"
 
 
-def policy(downloads: bool = False) -> dict:
-    """The managed policy of one browser (any public site: the proxy refuses local hosts)."""
+def policy(downloads: bool = False, search: str = "google") -> dict:
+    """The managed policy of one browser (any public site: the proxy refuses local hosts). `search`: the engine of
+    Chromium's own address bar (the window of the noVNC display), the one Harness's address bar uses."""
     p: dict = {
         # "*": anything that is not the web is refused - a page that opens an application of the computer (tiktok://,
         # mailto:, zoommtg:...) makes a Chromium with a window ask "Open xdg-open?", a window of Chromium itself
@@ -326,4 +328,6 @@ def policy(downloads: bool = False) -> dict:
     }
     if downloads:
         p["DownloadDirectory"] = "/mxdownloads"
+    p.update({"DefaultSearchProviderEnabled": True, "DefaultSearchProviderName": SEARCH_NAMES.get(search, "Google"),
+              "DefaultSearchProviderSearchURL": SEARCH_ENGINES.get(search, SEARCH) + "{searchTerms}"})
     return p

@@ -92,7 +92,7 @@ maxxing browser show <p>/<t>      # what this folder gets, and where it comes fr
 | "not set up on this server" | `maxxing browser setup` (root), or **Set up** in Settings -> Features |
 | A page refused (agent in its sandbox) | only its domains: the notification **Add this domain**, or `maxxing agents set <path> domains='["example.com"]'` (owner) |
 | A page refused (anyone) | this server, local networks, raw IPs, `file:` and Chromium pages are refused on purpose |
-| Google "unusual traffic" | Google spots a driven Chromium, not the address: the search engine setting (⋮ menu of the window) -> DuckDuckGo or Bing |
+| Google "unusual traffic" | Google spots a driven Chromium, not the address: the search engine setting (Settings -> Browser -> How it works; ⋮ menu of the live view) -> DuckDuckGo or Bing, from the profile's next start |
 | A site blocks the browser | Settings -> Browser -> the profile's connection -> **Test** (the eye = the address sites see); **Data center** => a phone (Tailscale), a home box (WireGuard) or an ISP proxy |
 | "the connection is down" | stop using the browser and say so; the session shows **Go on when it is back** / **Retry now** |
 | Tailscale phone never online | the phone on, same account, **Run as exit node** on, **and** the exit node approved in the Tailscale admin console (machine -> Edit route settings -> Use as exit node) |

@@ -1007,7 +1007,8 @@ Modules:
   it attaches the front page so its file chooser is intercepted) and `POST /profiles/{pid}/vnc-do` (release | done |
   skip | chooser | text = `Input.insertText` | copy = `COPY_JS`). Paste: short ASCII is typed as keysyms, the rest goes
   through `text` (x11vnc's clipboard loses non-ASCII and is deaf after a cold start). Policy: `URLAllowlist` lets
-  `chrome://omnibox-popup.top-chrome` through (the suggestions under the address bar).
+  `chrome://omnibox-popup.top-chrome` through (the suggestions under the address bar); `DefaultSearchProvider*` =
+  the `search` setting (`rules.policy(downloads, search)`, written at the profile's start).
   Tiles: the Xvfb screen is `unit.VNC_TILES` x `VNC_SCREEN` wide, one x11vnc `-clip` per tile (host.sh: vnc.sock,
   vnc1.sock...; `MX_TILES` unset = one). `Layout.join` gives a tile (its own, a free one, an unwatched one, else the
   oldest: its viewers' relays end through `Layout.kicks`, `vnc-state.evicted`). Size (always, no choice): the view sends its place as `vnc-do` `size` ->

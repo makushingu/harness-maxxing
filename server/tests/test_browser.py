@@ -97,6 +97,10 @@ def test_the_policy_blocks_local_pages_and_downloads():
     # and in the page itself such a link is cancelled, so that the page stays (script of the watcher, own world)
     assert "preventDefault" in rules.APP_LINK_GUARD and "navigate" in rules.APP_LINK_GUARD and rules.APP_LINK_WORLD
     assert p["DownloadRestrictions"] == 3 and rules.policy(downloads=True)["DownloadRestrictions"] == 0
+    # the search engine of the settings is the one of Chromium's own address bar too (the window of the noVNC display)
+    assert p["DefaultSearchProviderSearchURL"] == "https://www.google.com/search?q={searchTerms}"
+    ddg = rules.policy(search="duckduckgo")
+    assert ddg["DefaultSearchProviderEnabled"] and ddg["DefaultSearchProviderSearchURL"] == "https://duckduckgo.com/?q={searchTerms}"
 
 
 

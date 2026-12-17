@@ -232,7 +232,7 @@ class Pool:
             root = str(b.run / "uploads") + "/"
             if root not in rules.UPLOAD_ROOTS:
                 rules.UPLOAD_ROOTS.append(root)
-        b.proc = await unit.start(b.pid, b.data, b.run, rules.policy(s["downloads"]), downloads,
+        b.proc = await unit.start(b.pid, b.data, b.run, rules.policy(s["downloads"], s["search"]), downloads,
                                   **({"display": "vnc"} if b.display == "vnc" else {}))
         b.ws_path = await unit.ready(b.run, b.proc, b.pid)
         b.watcher = Watcher(b.run / "cdp.sock", b.ws_path, b.tabs)
