@@ -473,3 +473,17 @@ def test_a_cron_run_switches_without_a_retry_in_waiting(client, topic, mx, monke
     config.update_config(account_auto_switch=False)
     r = crons.run_job(j["id"], trigger="schedule")
     assert not r["ok"] and crons._read_retries().get(j["id"], {}).get("reason") == "limit"
+
+
+def test_a_new_account_never_takes_the_name_of_another(mx, capsys):
+    from maxxing import cli, cmd_engines  # noqa: F401
+    rec = {"items": [{"id": "a_2", "label": "Account 2"}]}
+    assert accounts._new(rec, {})["label"] == "Account 1"
+    assert accounts._new(rec, {})["label"] == "Account 3"
+    rec2 = {"items": [{"id": "a_x", "label": "Work"}, {"id": "a_y", "label": "work"}]}
+    import unittest.mock as um
+    with um.patch.object(accounts, "supported", lambda e: True), \
+            um.patch.object(accounts, "public", lambda e: {"accounts": rec2["items"]}), \
+            um.patch.object(accounts, "use", lambda e, i: (_ for _ in ()).throw(AssertionError("used"))):
+        assert cli.main(["engines", "accounts", "use", "claude-code", "Work"]) == 2
+    assert "a_x, a_y" in capsys.readouterr().err

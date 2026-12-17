@@ -68,8 +68,13 @@ def _accounts(a) -> int:
             print(f"{eng}: no accounts for this engine", file=sys.stderr)
             return 2
         items = accounts.public(eng)["accounts"]
-        hit = next((i for i in items if i["id"] == ref), None) or \
-            next((i for i in items if i["label"].lower() == ref.lower()), None)
+        hit = next((i for i in items if i["id"] == ref), None)
+        same = [i for i in items if i["label"].lower() == ref.lower()]
+        if hit is None and len(same) > 1:
+            print(f"{eng}: several accounts are named {ref!r}, give its id: " + ", ".join(i["id"] for i in same),
+                  file=sys.stderr)
+            return 2
+        hit = hit or (same[0] if same else None)
         if hit is None:
             print(f"{eng}: no account {ref!r} (maxxing engines accounts {eng})", file=sys.stderr)
             return 2

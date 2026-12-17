@@ -135,7 +135,8 @@ def _clean_label(label: object, default: str) -> str:
 
 
 def _new(rec: dict, cred: dict, label: str = "") -> dict:
-    n = len(rec["items"]) + 1
+    taken = {str(i.get("label") or "").lower() for i in rec["items"]}
+    n = next(k for k in range(1, len(taken) + 2) if f"account {k}" not in taken)   # the first free number
     it = {"id": "a_" + _secrets.token_hex(4), "label": _clean_label(label, f"Account {n}"),
           "added": time.time(), "cred": cred, "limited_until": 0}
     rec["items"].append(it)
