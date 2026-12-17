@@ -265,14 +265,15 @@ function Sending({ s }: { s: Status }) {
   const { mode, ptr, outbound25 } = s.sending
   const head = mode === 'blocked' ? { ok: false, title: t('mail.srv.send.blocked'), desc: t('mail.srv.send.blockedDesc') }
     : ptr?.ok === false ? { ok: false, title: t('mail.srv.send.direct'), desc: t('mail.srv.send.ptrMissing') }
-    : outbound25 ? { ok: true, title: t('mail.srv.send.direct'), desc: t('mail.srv.send.directOk') }
+    // the reverse DNS could not be read (ptr.ok null): not said to be set
+    : outbound25 && ptr?.ok === true ? { ok: true, title: t('mail.srv.send.direct'), desc: t('mail.srv.send.directOk') }
     : { ok: null, title: t('mail.srv.notChecked'), desc: t('mail.srv.over.press') }
   return (
     <Summary title={t('mail.srv.send.title')} testid="mailsrv-sending">
       <State ok={head.ok} title={head.title} desc={head.desc} />
       <Facts rows={[
         [t('mail.srv.send.port25'), <span className="flex items-baseline gap-1.5"><Dot ok={outbound25} /> {outbound25 == null ? t('mail.srv.notChecked') : t(outbound25 ? 'mail.srv.send.open' : 'mail.srv.send.closed')}</span>],
-        [t('mail.srv.send.ptr'), <span className="flex min-w-0 items-baseline gap-1.5"><Dot ok={ptr ? ptr.ok : null} /> <span className="min-w-0 break-all">{!ptr ? t('mail.srv.notChecked') : ptr.ok ? s.host : ptr.found || t('mail.srv.send.ptrUnset')}</span></span>],
+        [t('mail.srv.send.ptr'), <span className="flex min-w-0 items-baseline gap-1.5"><Dot ok={ptr ? ptr.ok : null} /> <span className="min-w-0 break-all">{!ptr || ptr.ok === null ? t('mail.srv.notChecked') : ptr.ok ? s.host : ptr.found || t('mail.srv.send.ptrUnset')}</span></span>],
         [t('mail.srv.queue.title'), t('mail.srv.send.queue', { count: s.queue })],
       ]} />
     </Summary>
