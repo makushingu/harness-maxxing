@@ -156,11 +156,15 @@ def _shown(s: str) -> str:
 
 
 def _scan_entry(d: os.DirEntry) -> dict | None:
-    """One listing entry from a scandir entry (one stat per entry; symlinks followed)."""
+    """One listing entry from a scandir entry (one stat per entry; symlinks followed, a broken one shown as itself
+    so it can still be renamed or deleted)."""
     try:
         st = d.stat()
     except OSError:
-        return None
+        try:
+            st = d.stat(follow_symlinks=False)
+        except OSError:
+            return None
     is_dir = stat.S_ISDIR(st.st_mode)
     return {"name": _shown(d.name), "path": _shown(d.path), "type": "dir" if is_dir else "file",
             "size": 0 if is_dir else st.st_size, "mtime": st.st_mtime,
