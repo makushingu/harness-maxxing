@@ -63,8 +63,9 @@ def _configure(p) -> None:
 
 
 def _when(ts) -> str:
+    from . import crons
     try:
-        return dt.datetime.fromtimestamp(float(ts)).strftime("%Y-%m-%d %H:%M:%S")
+        return dt.datetime.fromtimestamp(float(ts), crons.tz()).strftime("%Y-%m-%d %H:%M:%S")
     except (TypeError, ValueError, OverflowError, OSError):
         return "-"
 
