@@ -76,12 +76,15 @@ def clean(raw: Any, strict: bool = False) -> list[str]:
 
 
 def check_known(chain: list[str]) -> None:
-    """Refuse (FallbackError) an entry whose engine this server does not know (a typo)."""
+    """Refuse (FallbackError) an entry whose engine this server does not know (a typo), or whose model that engine
+    does not run (it would quietly run on its default model)."""
     from . import engines
     for e in chain:
-        eng = e.split(":", 1)[0]
+        eng, _, model = e.partition(":")
         if not engines.known(eng):
             raise FallbackError(f"fallback: unknown engine {eng!r}")
+        if model and not engines.model_fits(eng, model):
+            raise FallbackError(f"fallback: {engines.caps(eng)['label']} does not run the model {model!r}")
 
 
 def chain_for(meta: dict, cfg: dict, agent: dict | None = None) -> list[str]:
@@ -174,7 +177,7 @@ def plan(meta: dict, cfg: dict, agent: dict | None, item: dict, engine: str, mod
 
 
 def pick(item: dict, engine: str, model: str, own_model: str, agent_model: str, cfg: dict) -> tuple[str, str]:
-    """The engine and model of a turn: the fallback item's when it carries one (its model, else the session's or the
+    """The engine and model of a turn: the fallback item's when it carries one (its model when that engine runs it, else the session's or the
     agent's when it fits that engine, else that engine's default), else the ones the runner chose."""
     from . import engines
     fb = item.get("fallback") if isinstance(item.get("fallback"), dict) else None
@@ -182,7 +185,7 @@ def pick(item: dict, engine: str, model: str, own_model: str, agent_model: str, 
     if not eng or not engines.usable(eng):
         return engine, model
     mdl = str(fb.get("model") or "").strip()
-    if mdl:
+    if mdl and engines.model_fits(eng, mdl):
         return eng, mdl
     if own_model and engines.model_fits(eng, own_model):
         return eng, own_model

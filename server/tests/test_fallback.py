@@ -28,6 +28,9 @@ def test_chains_are_cleaned_and_unknown_engines_refused():
     with pytest.raises(fallback.FallbackError):
         fallback.check_known(["nosuchengine"])
     fallback.check_known(["codex"])
+    with pytest.raises(fallback.FallbackError):
+        fallback.check_known(["kimi:sonnet"])                             # a model Kimi does not run
+    fallback.check_known(["claude-code:sonnet", "opencode:openai/gpt-6-luna"])
 
 
 def test_off_by_default_everywhere(client, topic):
