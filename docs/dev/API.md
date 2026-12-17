@@ -896,10 +896,11 @@ BrowserSettings { ask: bool (true), wait_min: int (30, 1..1440), downloads: bool
                   max_active_profiles: int (3, 1..8), exit_wait_s: int (180, 0..900),
                   search: "google"|"duckduckgo"|"bing" ("google": the address bar's search),
                   display: "stream"|"vnc" ("stream": Chromium without a window + the live view; "vnc": a real
-                  window on a virtual screen of the profile's unit, watched with noVNC) }
+                  window on a virtual screen of the profile's unit, watched with noVNC),
+                  human: "off"|"on" ("off": Claude's clicks, drags and typing done as a person's hand does) }
 BrowserProfile  { id (^[a-z0-9][a-z0-9-]{0,23}$, not "direct"), name (<= 40), exit: "direct"|exit id,
                   on_exit_down: "wait"|"vps", project: ""|"projects/<name>" (set by the server),
-                  display: ""|"stream"|"vnc" ("" = the global choice) }
+                  display: ""|"stream"|"vnc" ("" = the global choice), human: ""|"on"|"off" ("" = the global choice) }
                                                                                      (<= 40 profiles, main first)
 BrowserExit     { id, name, type: "proxy"|"tailscale"|"wireguard"|"device",
                   proxy: url ("socks5://host:port"|"http://host:port"; no scheme = socks5), user

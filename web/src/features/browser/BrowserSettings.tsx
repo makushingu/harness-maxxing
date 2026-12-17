@@ -17,6 +17,7 @@ import { SectionStack, SettingsCard } from '@/pages/settings/sections/ui'
 import { BrowserFeature, BrowserSettingsForm } from './BrowserFeature'
 import { BrowserWindow } from './BrowserWindow'
 import { DisplayChoice } from './Display'
+import { HumanChoice } from './Human'
 import { MyBrowser } from './MyBrowser'
 import { ProfilePage } from './ProfilePage'
 import { AddExit, DirectPanel, ExitPanel } from './Exits'
@@ -116,6 +117,9 @@ export function BrowserSettingsSection() {
         </SettingsCard>
         <SettingsCard title={t('browser.display.title')} description={t('browser.display.desc')}>
           <DisplayChoice />
+        </SettingsCard>
+        <SettingsCard title={t('browser.human.title')} description={t('browser.human.desc')}>
+          <HumanChoice />
         </SettingsCard>
         <SettingsCard title={t('browser.behaviour')}>
           <BrowserSettingsForm />

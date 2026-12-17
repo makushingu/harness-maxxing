@@ -3519,3 +3519,82 @@ def test_the_bars_of_the_vnc_window_on_a_browser_that_is_not_running(client, mx)
         assert r.status_code == 409 and r.json()["error"] == "not_running", act
     assert client.post("/api/browser/profiles/main/vnc-do", json={"action": "format-disk"}).status_code == 400
     assert client.post("/api/browser/profiles/main/vnc-do", json={"action": "text", "text": "x" * 2001}).status_code == 422
+
+
+def test_typing_as_key_presses_is_ours_and_never_reaches_the_tools_child():
+    # type_text types as key presses unless mode "fast"; fill / fill_form only with mode "keys"
+    from maxxing.browser import cdm
+    assert cdm.keyed("type_text", {"text": "a"}) and not cdm.keyed("type_text", {"text": "a", "mode": "fast"})
+    assert cdm.keyed("fill", {"mode": "keys"}) and not cdm.keyed("fill", {"uid": "1", "value": "a"})
+    assert cdm.keyed("fill_form", {"mode": "keys"}) and not cdm.keyed("click", {"mode": "keys"})
+    # our arguments are dropped for the child; fill keeps its uid
+    assert cdm.child_args("type_text", {"text": "a", "uid": "1", "mode": "fast", "delayMs": 5}) == {"text": "a"}
+    assert cdm.child_args("fill", {"uid": "1", "value": "a", "mode": "fast"}) == {"uid": "1", "value": "a"}
+    tools = cdm.offered([{"name": "type_text", "inputSchema": {"properties": {"text": {}}}},
+                         {"name": "fill", "inputSchema": {"properties": {"uid": {}, "value": {}}}}])
+    assert {"uid", "mode", "delayMs"} <= set(tools[0]["inputSchema"]["properties"])
+    assert tools[0]["description"] == cdm.TYPE_DESCRIPTION
+    assert tools[1]["inputSchema"]["properties"]["mode"]["default"] == "fast"
+
+
+def test_every_character_gets_the_key_a_person_would_press():
+    from maxxing.browser import keys
+    assert keys.key_of("a") == ("KeyA", 65, False) and keys.key_of("A") == ("KeyA", 65, True)
+    assert keys.key_of("!") == ("Digit1", 49, True) and keys.key_of("?") == ("Slash", 191, True)
+    assert keys.key_of("é") == ("KeyE", 69, False) and keys.key_of("Ç") == ("KeyC", 67, True)
+    assert keys.key_of("😀") is None and keys.key_of("€") is None   # typed without a key code
+def test_the_human_like_driving_is_a_choice_of_the_profile_or_of_all(mx):
+    from maxxing import browser
+    p = browser.set_profile({"name": "Humain"})
+    assert not browser.human_of(browser.profile(p["id"]))                      # off unless asked
+    browser.set_settings({"human": "on"})
+    assert browser.human_of(browser.profile(p["id"]))                          # it follows the global choice
+    browser.set_profile({"human": "off"}, p["id"])
+    assert not browser.human_of(browser.profile(p["id"])) and browser.human_of(browser.profile("main"))
+    with pytest.raises(browser.BrowserError):
+        browser.set_settings({"human": "sometimes"})
+
+
+def test_the_human_like_hand_travels_presses_and_carries():
+    import random
+    from maxxing.browser import human
+    pts = human.path((10, 10), (600, 400), random.Random(3))
+    assert 8 <= len(pts) <= 48 and pts[-1] == (600, 400)                       # a travel, ending exactly on the target
+    assert any(abs((y - 10) - (x - 10) * 390 / 590) > 3 for x, y in pts[:-1])  # a curve, not the straight line
+    box = {"x": 100, "y": 200, "w": 80, "h": 30, "vw": 1000, "vh": 700}
+    for seed in range(20):
+        x, y = human.point_in(box, random.Random(seed))
+        assert 116 <= x <= 164 and 206 <= y <= 224                             # in the element, never on its edge
+
+    class Cdp:
+        def __init__(self):
+            self.sent = []
+
+        async def call(self, method, params=None, **kw):
+            assert method == "Input.dispatchMouseEvent"
+            self.sent.append(params)
+            return {}
+
+    async def run():
+        cdp = Cdp()
+        hand = human.Hand(cdp, "s1", pos=(5, 5), rng=random.Random(1), speed=0)
+        await hand.click(300, 200, count=2)
+        kinds = [e["type"] for e in cdp.sent]
+        assert kinds[-4:] == ["mousePressed", "mouseReleased", "mousePressed", "mouseReleased"]
+        assert [e["clickCount"] for e in cdp.sent[-4:]] == [1, 1, 2, 2] and kinds.count("mouseMoved") >= 8
+        assert hand.pos == (300, 200)
+        cdp.sent.clear()
+        await hand.wheel(900)
+        assert all(e["type"] == "mouseWheel" for e in cdp.sent) and len(cdp.sent) >= 7
+        assert 899 <= sum(e["deltaY"] for e in cdp.sent) <= 901                # notch after notch, the whole way
+        cdp.sent.clear()
+        await hand.drag((300, 200), (700, 500))
+        kinds = [e["type"] for e in cdp.sent]
+        assert kinds[-1] == "mouseReleased" and kinds.count("mousePressed") == 1
+        carried = cdp.sent[kinds.index("mousePressed") + 1:-1]
+        assert carried and all(e["type"] == "mouseMoved" and e["buttons"] == 1 for e in carried)   # the button held
+        assert (cdp.sent[-1]["x"], cdp.sent[-1]["y"]) == (700, 500) and not hand.down
+
+    asyncio.run(run())
+
+

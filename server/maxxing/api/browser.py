@@ -214,6 +214,7 @@ class ProfileIn(BaseModel):
     exit: Optional[str] = Field(default=None, max_length=40)
     on_exit_down: Optional[Literal["wait", "vps"]] = None
     display: Optional[Literal["", "stream", "vnc"]] = None      # "" = the global choice
+    human: Optional[Literal["", "on", "off"]] = None            # the human-like driving; "" = the global choice
 
 
 def _profile_view(pid: str) -> dict:
