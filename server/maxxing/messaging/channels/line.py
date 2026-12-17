@@ -92,12 +92,10 @@ def signature(secret: str, body: bytes) -> str:
 
 
 def _cut_mention(text: str, index: int, length: int) -> str:
-    """Remove text[index:index+length] when it is the mention ("@Bot"). LINE counts in UTF-16 code units: the same as
-    Python characters unless the text has emojis before the mention, so both readings are tried."""
+    """Remove text[index:index+length] when it is the mention ("@Bot"). LINE counts in UTF-16 code units (an emoji
+    outside the BMP is 2), before the mention as in the bot's own name: always read that way."""
     if index < 0 or length <= 0:
         return text
-    if text[index:index + length].startswith("@"):
-        return text[:index] + text[index + length:]
     u = text.encode("utf-16-le")
     if u[2 * index:2 * (index + length)].decode("utf-16-le", "ignore").startswith("@"):
         return (u[:2 * index] + u[2 * (index + length):]).decode("utf-16-le", "ignore")
