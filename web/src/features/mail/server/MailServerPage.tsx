@@ -543,7 +543,7 @@ function Domains({ s }: { s: Status }) {
           </div>
         </form>
       )}
-      {s.domains.map((d: Domain, i) => {
+      {s.domains.map((d: Domain) => {
         const isOpen = open === d.name
         const missing = d.records.filter((r) => r.required && r.ok !== true).length
         return (
@@ -561,7 +561,7 @@ function Domains({ s }: { s: Status }) {
                 </span>
                 <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform duration-200', isOpen && 'rotate-180')} />
               </button>
-              {i > 0 && (
+              {s.domains.length > 1 && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="icon" aria-label={t('mail.srv.dom.actions', { domain: d.name })}><MoreHorizontal /></Button>
