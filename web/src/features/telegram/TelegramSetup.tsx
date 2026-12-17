@@ -205,7 +205,9 @@ export function LinkPanel({ status, intro }: { status: TelegramStatus; intro?: R
   }
   const poll = useTelegramLink(!!link && !expired)
   React.useEffect(() => {
-    if (poll.data?.linked && !poll.data.pending) qc.invalidateQueries({ queryKey: qk.telegram.all })
+    if (!poll.data?.linked || poll.data.pending) return
+    qc.invalidateQueries({ queryKey: qk.telegram.all })
+    qc.invalidateQueries({ queryKey: qk.onboarding }) // the welcome page has no bus: its Telegram step is done
   }, [poll.data, qc])
   const newLink = (
     <Button loading={start.isPending} variant={link ? 'outline' : 'default'} onClick={go}>
