@@ -7,6 +7,8 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Browser exits: `_socks5_sync`'s `recv` turns a socket timeout at the deadline into `ConnectionError` (it raised
+  `TimeoutError`, `test_the_exit_test_gives_up_on_a_socks5_proxy_that_drips_its_answer` failed).
 - Harness Browser, noVNC display. Settings `display` (`stream` default \| `vnc`), profile `display` (`""` = the
   global one), `browser.DISPLAYS`, `browser.display_of(profile, s)`; a running profile nobody uses restarts with a
   changed display at its next use (`_apply_display`). `vnc`: `host.sh` starts Xvfb and one x11vnc `-clip` per tile in

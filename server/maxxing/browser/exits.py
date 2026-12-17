@@ -278,7 +278,10 @@ def _socks5_sync(sock: socket.socket, up: Upstream, ip: str, port: int) -> None:
             if left <= 0:
                 raise ConnectionError("the proxy did not answer in time")
             sock.settimeout(min(left, was) if was else left)
-            chunk = sock.recv(n - len(out))
+            try:
+                chunk = sock.recv(n - len(out))
+            except TimeoutError:                          # the time left ran out inside this byte's wait
+                raise ConnectionError("the proxy did not answer in time") from None
             if not chunk:
                 raise ConnectionError("the SOCKS proxy closed")
             out += chunk
