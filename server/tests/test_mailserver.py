@@ -217,7 +217,8 @@ def test_a_new_password_or_a_removed_mailbox_signs_its_apps_out(ms, monkeypatch)
     mailserver.install("example.com")
     mailserver.create_mailbox("ann@example.com", password="a-long-password")
     ran = []
-    monkeypatch.setattr(system, "_sh", lambda *cmd, **k: ran.append(" ".join(cmd)) or (75, "no such user"))
+    monkeypatch.setattr(system, "_sh", lambda *cmd, **k: ran.append(" ".join(cmd)) or (
+        (75, "no such user") if cmd[0] == "doveadm" else (0, "")))
     mailserver.set_password("ann@example.com")
     mailserver.delete_mailbox("Ann@example.com")
     assert [c for c in ran if c.startswith("doveadm")] == ["doveadm kick ann@example.com"] * 2
@@ -1172,3 +1173,12 @@ def test_uninstall_leaves_stopped_a_service_that_was_neither_enabled_nor_running
     monkeypatch.setattr(system, "dry", lambda: True)
     system.uninstall()
     assert not any(c.startswith(("systemctl enable", "systemctl start")) for c in calls)
+
+
+def test_a_failed_restart_reload_or_postconf_is_an_error(mx, monkeypatch):
+    monkeypatch.setattr(system, "_sh", lambda *cmd, **kw: (1, "Job failed"))
+    monkeypatch.setattr(system, "dry", lambda: False)
+    for call in (lambda: system.restart("opendkim"), lambda: system.reload("postfix"),
+                 lambda: system.set_postfix({"relayhost": ""})):
+        with pytest.raises(store.MailServerError):
+            call()

@@ -269,7 +269,9 @@ def set_postfix(values: dict[str, str]) -> bool:
     code, cur = _sh("postconf", "-h", *values, timeout=30)
     if code == 0 and [x.strip() for x in cur.split("\n")] == list(values.values()):
         return False
-    _sh("postconf", "-e", *(f"{k}={v}" for k, v in values.items()), timeout=30)
+    code, out = _sh("postconf", "-e", *(f"{k}={v}" for k, v in values.items()), timeout=30)
+    if code != 0:
+        raise MailServerError("start_failed", "Postfix's settings were not changed: " + out[-400:], 500)
     return True
 
 
@@ -387,11 +389,16 @@ def start() -> None:
 
 
 def reload(service: str) -> None:
-    _sh("systemctl", "reload", service, timeout=60)
+    code, out = _sh("systemctl", "reload", service, timeout=60)
+    if code != 0:
+        raise MailServerError("start_failed", f"{service} did not read its configuration again: "
+                              + (logs(15) or out)[-600:], 500)
 
 
 def restart(service: str) -> None:
-    _sh("systemctl", "restart", service, timeout=120)
+    code, out = _sh("systemctl", "restart", service, timeout=120)
+    if code != 0:
+        raise MailServerError("start_failed", f"{service} did not restart: " + (logs(15) or out)[-600:], 500)
 
 
 def kick(user: str) -> None:

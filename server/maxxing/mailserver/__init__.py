@@ -74,8 +74,11 @@ def status() -> dict:
     stale = store.setting("rendered") != system.signature()
     cert = system.link_cert(host)
     if cert["changed"]:                                   # Caddy got the certificate since the last look
-        system.reload("postfix")
-        system.reload("dovecot")
+        try:                                              # the page shows the services' state; refresh() says why
+            system.reload("postfix")
+            system.reload("dovecot")
+        except MailServerError:
+            pass
     last = _last()
     sending = last.get("sending") or {}
     mode = "blocked" if sending.get("outbound25") is False else "direct"
