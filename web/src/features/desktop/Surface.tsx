@@ -5,7 +5,7 @@
 import * as React from 'react'
 import { useNavigate } from 'react-router'
 import { Folder, FolderOpen, MessageSquare, Plus, Target, X } from 'lucide-react'
-import { Button, DropdownMenuItem, Sensitive, Tooltip, useContextMenu } from '@/components/ui'
+import { Button, DropdownMenuItem, Sensitive, Tooltip, useContextMenu, useMask } from '@/components/ui'
 import { ErrorBoundary } from '@/components/ui/error-boundary'
 import { useT } from '@/i18n'
 import { useDashboard, useDesk, useFillPendingWidgets, useSaveDesk, useWorkspace } from '@/lib/queries'
@@ -29,6 +29,7 @@ function FolderIcon({ f }: { f: FolderItem }) {
   const navigate = useNavigate()
   const { data: ws } = useWorkspace()
   const ctx = useContextMenu()
+  const mask = useMask()
   const open = () => navigate(f.files)
   const items = (
     <>
@@ -53,7 +54,7 @@ function FolderIcon({ f }: { f: FolderItem }) {
   )
   return (
     <li {...ctx.props}>
-      <button type="button" className="mx-desk-folder" data-folder={f.key} style={pcVars(f.color)} data-pc-chip={f.color ? '' : undefined} onDoubleClick={open} onKeyDown={(e) => e.key === 'Enter' && open()} title={f.label}>
+      <button type="button" className="mx-desk-folder" data-folder={f.key} style={pcVars(f.color)} data-pc-chip={f.color ? '' : undefined} onDoubleClick={open} onKeyDown={(e) => e.key === 'Enter' && open()} title={mask(f.label, 8)}>
         <span className="mx-desk-folder-ico">
           <Folder strokeWidth={1.4} />
           {f.emoji && <span aria-hidden>{f.emoji}</span>}

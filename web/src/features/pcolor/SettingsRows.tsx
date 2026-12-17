@@ -1,5 +1,5 @@
 // Project colors: the rows of Settings -> Appearance -> Layout.
-import { Switch } from '@/components/ui'
+import { Switch, usePresentation } from '@/components/ui'
 import { SettingRow } from '@/features/common'
 import { useT } from '@/i18n'
 import { useWorkspace } from '@/lib/queries/workspace'
@@ -11,7 +11,10 @@ export function ProjectColorsRows() {
   const t = useT()
   const pc = usePc()
   const { data } = useWorkspace()
-  const sample = data?.projects.find((p) => p.color) ?? { name: 'acme', color: PALETTE[0].color }
+  const presentation = usePresentation()
+  const found = data?.projects.find((p) => p.color)
+  // presentation mode: an example name, never a real project's
+  const sample = found ? { color: found.color, name: presentation ? 'acme' : found.name } : { name: 'acme', color: PALETTE[0].color }
   return (
     <>
       <SettingRow label={t('pcolor.card.title')} description={t('pcolor.card.desc')}>
