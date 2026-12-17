@@ -30,7 +30,7 @@ your work is based on Harness Maxxing, or that you install or support it, is fin
 [TRADEMARKS.md](https://github.com/makushingu/harness-maxxing/blob/main/TRADEMARKS.md).
 
 Want the authors to install, host or run Harness Maxxing for your team? Ask for a quote:
-[harness-maxxing.com/#enterprise](https://harness-maxxing.com/#enterprise).
+[harness-maxxing.com/pricing#enterprise](https://harness-maxxing.com/pricing#enterprise).
 The full texts are in the code folder (`/opt/claude-maxxing/LICENSE`, `NOTICE.md`, `TRADEMARKS.md`).
 
 ## Saying hello (optional)

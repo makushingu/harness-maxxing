@@ -5,7 +5,7 @@ Private, technical counterpart of `CHANGELOG.md`. `CHANGELOG.md` is **public**: 
 `maxxing update`. This file is for us: API, data formats, migrations, internals, gotchas. It is never
 shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
-## Unreleased
+## 2.3.0 - 2026-12-18
 
 - Browser stop: `unit.stop(slug, proc, run)` first asks Chromium to quit (`unit.close`: DevTools `Browser.close` sent
   with `own=True` on the run's `cdp.sock`, then waits up to `CLOSE_WAIT` 5 s for the unit to end); `stop_all_units`

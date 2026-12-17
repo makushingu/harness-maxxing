@@ -4,7 +4,7 @@ contact_links:
     url: https://github.com/makushingu/harness-maxxing/security/advisories/new
     about: Report it privately (never in a public issue). See SECURITY.md.
   - name: Installation and management (quote)
-    url: https://harness-maxxing.com/#enterprise
+    url: https://harness-maxxing.com/pricing#enterprise
     about: Want the authors to install, host or run Harness Maxxing for your team? Ask for a quote.
   - name: News on X
     url: https://x.com/HarnessMaxxing

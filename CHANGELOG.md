@@ -3,7 +3,7 @@
 All notable changes to Harness Maxxing. Versions follow semantic versioning (the alphas of 2.0.0 are below).
 `maxxing update` prints the lines added here since your installed version.
 
-## Unreleased
+## 2.3.0 - 2026-12-18
 
 New:
 - **The Harness Browser gets a real window.** The browser is now a real Chromium window on a virtual screen of the server, watched and driven inside Harness (noVNC), instead of a windowless browser and its live view. Nothing to choose: profiles, sign-ins, exits, Claude's tools and limits stay the same. Claude's request and **Hand back to Harness** stay in a bar under the screen, always at the same place; copy and paste, files for the page and full screen are there, and the browser always takes the size of your window; the window is framed in its project's colour and shows its profile and the session using it, so you always know whose sign-ins you are in; up to three sessions of a profile are watched at once, and Claude writes the link of its screen when it needs you. The screen (Xvfb, x11vnc, noVNC) is installed with the browser; on a server set up before, Settings → Browser shows **Install** (or `maxxing browser setup`), and until then the browser runs as before. Thanks to MatisseMoni.

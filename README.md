@@ -274,7 +274,7 @@ Harness Maxxing is free; donations fund its development: [harness-maxxing.com/do
 ## Installation and management
 
 Want the authors to install, host or run Harness Maxxing for your team? Ask for a quote at
-[harness-maxxing.com/#enterprise](https://harness-maxxing.com/#enterprise).
+[harness-maxxing.com/pricing#enterprise](https://harness-maxxing.com/pricing#enterprise).
 
 ## License
 
