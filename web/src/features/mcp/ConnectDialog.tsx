@@ -23,27 +23,32 @@ export function ConnectDialog({ server, onClose }: { server: McpServer | null; o
   const [redirect, setRedirect] = React.useState('')
   const [busy, setBusy] = React.useState(false)
   const current = React.useRef<string | null>(null)
-  const alive = React.useRef(false)
+  // one number per opening (and per Retry): an answer for an older one (the dialog closed, then opened for another
+  // server) is cancelled, never shown under the new server's name
+  const gen = React.useRef(0)
+  const open = React.useRef(false)
   const start = React.useCallback((id: string) => {
+    const g = ++gen.current
     setLogin(null)
     setError(null)
     mcpLoginStart(id).then(
       (r) => {
-        if (alive.current) {
+        if (open.current && g === gen.current) {
           current.current = r.login
           setLogin(r)
         } else mcpLoginCancel(r.login).catch(() => {})
       },
-      (e) => alive.current && setError(errorMessage(e)),
+      (e) => open.current && g === gen.current && setError(errorMessage(e)),
     )
   }, [])
   React.useEffect(() => {
     if (!server) return
-    alive.current = true
+    open.current = true
     setRedirect('')
     start(server.id)
     return () => {
-      alive.current = false
+      open.current = false
+      gen.current++
     }
   }, [server, start])
   const close = () => {
