@@ -61,9 +61,9 @@ def static_file(rel: str) -> Path | None:
     root = unit.novnc_dir().resolve()
     try:
         f = (root / rel).resolve()
-    except (OSError, ValueError):
+        return f if f.is_file() and root in f.parents else None
+    except (OSError, ValueError):   # a name too long (ENAMETOOLONG) is not swallowed by is_file()
         return None
-    return f if f.is_file() and root in f.parents else None
 
 
 def sock_name(tile: int) -> str:

@@ -3480,6 +3480,13 @@ def test_novnc_files_never_leave_their_folder(mx, monkeypatch):
     assert unit.vnc_available(fresh=True)["missing"] in ([], ["xvfb"], ["x11vnc"], ["xvfb", "x11vnc"])   # noVNC is there
 
 
+def test_a_novnc_file_name_too_long_is_not_found_not_an_error(mx):
+    from maxxing.browser import unit, vnc
+    root = unit.novnc_dir()
+    root.mkdir(parents=True, exist_ok=True)
+    assert vnc.static_file("x" * 300) is None          # ENAMETOOLONG -> 404, never a 500
+    assert vnc.static_file("app/" + "x" * 300 + ".js") is None
+
 def test_only_keys_and_clicks_of_the_vnc_page_count_as_the_person_using_it():
     from maxxing.browser import vnc
     assert vnc.is_input(bytes([4, 1, 0, 0, 0, 0, 0, 97]))                     # a key down
