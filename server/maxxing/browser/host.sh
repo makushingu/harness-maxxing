@@ -12,7 +12,7 @@ P="${MX_PROXY_PORT:-3128}"
 D="${MX_CDP_PORT:-9222}"
 socat "TCP-LISTEN:$P,bind=127.0.0.1,reuseaddr,fork" "UNIX-CONNECT:$R/proxy.sock" &
 socat "UNIX-LISTEN:$R/cdp.sock,mode=600,unlink-early,fork" "TCP:127.0.0.1:$D" &
-# The noVNC display (MX_VNC=1, a profile whose display is "vnc"): a virtual screen (Xvfb), Chromium with a real window
+# The noVNC display (MX_VNC=1, once the screen is installed: browser.display()): a virtual screen (Xvfb), Chromium with a real window
 # on it, and x11vnc on the run folder's vnc.sock (reached only by Harness Maxxing, which relays it to noVNC). All in
 # this unit: same memory cap and sandbox as Chromium. No window manager: every window takes the whole screen.
 if [ -n "$MX_VNC" ]; then

@@ -921,6 +921,17 @@ def test_settings_of_before_the_profiles_become_the_main_profile(mx):
     assert (browser.tabs_dir() / "main.json").is_file()
 
 
+def test_the_removed_display_and_human_settings_leave_config_json_at_the_next_save(mx):
+    from maxxing import browser, config
+    config.update_config(browser={"display": "vnc", "human": "on", "idle_min": 40, "later_key": 1,
+                                  "profiles": [{"id": "main", "display": "vnc", "human": "on"}]})
+    browser.set_settings({"tab_sleep_min": 30})
+    saved = config.load_config()["browser"]
+    assert "display" not in saved and "human" not in saved and saved["tab_sleep_min"] == 30
+    assert saved["idle_min"] == 40 and saved["later_key"] == 1                   # nothing else is touched
+    assert "display" not in saved["profiles"][0]
+
+
 def test_profiles_are_added_changed_and_deleted(mx):
     from maxxing import browser
     shop = browser.set_profile({"name": "Boutique Paris", "web": "list", "sites": ["example.com"]})   # of before

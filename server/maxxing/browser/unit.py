@@ -156,7 +156,7 @@ _vnc_avail: tuple[float, dict] | None = None
 
 def vnc_available(fresh: bool = False) -> dict:
     """{ok, missing: [...]}: what the noVNC display needs on top of `available()` (cached 60 s). missing items: xvfb,
-    x11vnc, xauth, novnc. The standard display never needs them."""
+    x11vnc, xauth, novnc. Without them the browser runs headless with the live view."""
     global _vnc_avail
     if _vnc_avail and not fresh and time.time() - _vnc_avail[0] < 60:
         return _vnc_avail[1]

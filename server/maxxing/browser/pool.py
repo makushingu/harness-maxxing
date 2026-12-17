@@ -639,7 +639,7 @@ class Pool:
             self._changed()
 
     async def _human(self, b: Browser, t: Turn, name: str, args: dict) -> dict | None:
-        """click, hover and drag of a human-like profile (human.py): the pointer travels to the element (the wheel
+        """click, hover and drag asked with `human: true` (human.py): the pointer travels to the element (the wheel
         first when it is out of sight), then presses, as a person's hand does. The answers are the tools child's own
         words. None = the child does it its usual way: an element in a frame, covered by another, of no size, or
         the page not ready. Called with t.lock held."""

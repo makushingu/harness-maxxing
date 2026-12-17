@@ -166,9 +166,16 @@ def settings() -> dict:
     return clean_settings(config.load_config().get("browser"))
 
 
+OBSOLETE = ("display", "human")                  # global settings of before one browser with a window (17/12)
+
+
 def _save(out: dict) -> dict:
     out = clean_settings(out, strict=True)
-    config.update_config(browser=out)
+    with config._lock:                              # the obsolete keys leave config.json in the same write; any other stays
+        cfg = config.update_config(browser=out)
+        cur = cfg.get("browser")
+        if isinstance(cur, dict) and any(k in cur for k in OBSOLETE):
+            config.replace_config(browser={k: v for k, v in cur.items() if k not in OBSOLETE})
     return out
 
 
