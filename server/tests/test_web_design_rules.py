@@ -73,3 +73,11 @@ def test_the_period_buttons_of_local_models_usage_are_tall_enough_to_tap():
     assert m, "the period buttons"
     cls = m.group(1).split()
     assert "max-md:min-h-11" in cls and "pointer-coarse:min-h-11" in cls
+
+
+def test_native_controls_follow_the_harness_theme_not_the_os_one():
+    # index.html declares `color-scheme: dark light`: without a rule the browser draws native controls (checkboxes of
+    # page extensions, selects, scrollbars) in the OS scheme, dark boxes on a light theme (issue #292)
+    css = _code(SRC / "styles" / "globals.css")
+    assert re.search(r"(?m)^:root\s*\{\s*color-scheme:\s*light;?\s*\}", css)
+    assert re.search(r"(?m)^:root\.dark\s*\{\s*color-scheme:\s*dark;?\s*\}", css)
