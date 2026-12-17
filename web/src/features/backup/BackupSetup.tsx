@@ -2,7 +2,7 @@ import * as React from 'react'
 import { CloudUpload, ExternalLink, GitBranch, Lock } from 'lucide-react'
 import { useBackup, useBackupConfig, useBackupRun } from '@/lib/queries'
 import { errorMessage } from '@/lib/api'
-import type { BackupRunResult } from '@/lib/types'
+import type { BackupConfigBody, BackupRunResult } from '@/lib/types'
 import { useT } from '@/i18n'
 import { Badge, Button, Checkbox, FormField, Input, Label, SecretInput, Sensitive, Skeleton } from '@/components/ui'
 import { Callout, Steps } from '../common'
@@ -33,6 +33,9 @@ export function BackupSetup({ onFirstRun }: { onFirstRun?: (r: BackupRunResult) 
   // run.isPending only disables the button on the next render: a fast double click would send a second
   // run, answered 409 busy, whose error replaced the first run's result.
   const running = React.useRef(false)
+  // connected, but the nightly job could not be scheduled: said, with Retry (the same repository and token again)
+  const [warning, setWarning] = React.useState<string | null>(null)
+  const lastBody = React.useRef<BackupConfigBody | null>(null)
 
   if (isLoading || !b) return <Skeleton className="h-64" />
   const configured = b.configured && !editing
@@ -44,19 +47,21 @@ export function BackupSetup({ onFirstRun }: { onFirstRun?: (r: BackupRunResult) 
     if (!token.trim()) errs.token = t('backup.tokenRequired')
     setErrors(errs)
     if (Object.keys(errs).length) return
-    config.mutate(
-      { repo: repo.trim(), token: token.trim(), create },
-      {
-        onSuccess: (r) => {
-          if (!r.ok) return setErrors({ form: r.error || t('backup.configFailed') })
-          if (r.private === false) return setErrors({ form: t('backup.notPrivate') })
-          setToken('')
-          setEditing(false)
-        },
-        onError: (e) => setErrors({ form: errorMessage(e) }),
-      },
-    )
+    send({ repo: repo.trim(), token: token.trim(), create })
   }
+  const send = (body: BackupConfigBody, retry = false) =>
+    config.mutate(body, {
+      onSuccess: (r) => {
+        const fail = !r.ok ? r.error || t('backup.configFailed') : r.private === false ? t('backup.notPrivate') : null
+        if (fail) return retry ? setWarning(fail) : setErrors({ form: fail })
+        setWarning(r.warning || null)
+        lastBody.current = r.warning ? body : null
+        if (!retry) setResult(null) // the last run's result was another repository's
+        setToken('')
+        setEditing(false)
+      },
+      onError: (e) => (retry ? setWarning(errorMessage(e)) : setErrors({ form: errorMessage(e) })),
+    })
 
   if (configured)
     return (
@@ -85,6 +90,13 @@ export function BackupSetup({ onFirstRun }: { onFirstRun?: (r: BackupRunResult) 
             )}
           </span>
         </Callout>
+        {warning && (
+          <Callout
+            tone="warning"
+            title={warning}
+            action={lastBody.current ? <Button variant="outline" size="sm" loading={config.isPending} onClick={() => lastBody.current && send(lastBody.current, true)}>{t('common.retry')}</Button> : undefined}
+          />
+        )}
         {result && (
           <Callout tone={result.ok ? 'success' : 'error'} title={result.ok ? t('backup.runOk') : t('backup.runFailed')}>
             {result.ok ? t('backup.runOkDesc', { files: result.files, commit: (result.commit || '').slice(0, 7) }) : result.error}
