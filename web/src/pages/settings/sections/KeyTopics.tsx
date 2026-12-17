@@ -3,16 +3,17 @@ import { ChevronDown } from 'lucide-react'
 import { useWorkspace } from '@/lib/queries'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
-import { Button, Checkbox } from '@/components/ui'
+import { Button, Checkbox, Sensitive, useMask } from '@/components/ui'
 
 const short = (path: string) => path.replace(/^projects\//, '').replace('/topics/', ' / ')
 
 /** The muted label of a key limited to some projects / topics (nothing when it is given to every topic). */
 export function KeyScopeLabel({ topics }: { topics?: string[] }) {
   const t = useT()
+  const mask = useMask()
   if (!topics?.length) return null
   return (
-    <span className="shrink-0 whitespace-pre" title={topics.map(short).join('\n')}>
+    <span className="shrink-0 whitespace-pre" title={mask(topics.map(short).join('\n'))}>
       {' · '}
       {t('keys.scopeCount', { count: topics.length })}
     </span>
@@ -67,11 +68,13 @@ export function KeyTopics({ value, onChange }: { value: string[]; onChange: (v: 
             return (
               <React.Fragment key={p.path}>
                 <Row checked={whole} onChange={(on) => toggle(p.path, on)}>
-                  <span className="font-medium">{p.name}</span>
+                  <span className="font-medium">
+                    <Sensitive>{p.name}</Sensitive>
+                  </span>
                 </Row>
                 {p.topics.map((x) => (
                   <Row key={x.path} indent checked={whole || value.includes(x.path)} disabled={whole} onChange={(on) => toggle(x.path, on)}>
-                    {x.name}
+                    <Sensitive>{x.name}</Sensitive>
                   </Row>
                 ))}
               </React.Fragment>
@@ -79,7 +82,9 @@ export function KeyTopics({ value, onChange }: { value: string[]; onChange: (v: 
           })}
           {gone.map((v) => (
             <Row key={v} checked onChange={() => toggle(v, false)}>
-              <span className="text-muted-foreground">{short(v)}</span>
+              <span className="text-muted-foreground">
+                <Sensitive>{short(v)}</Sensitive>
+              </span>
             </Row>
           ))}
           {!projects.length && !gone.length && <p className="px-3 py-1.5 text-[13px] text-muted-foreground">{t('keys.scopeEmpty')}</p>}

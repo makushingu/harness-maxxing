@@ -9,6 +9,8 @@ import { useOnlyOneOpen } from '@/lib/oneOpen'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { Sensitive } from '@/components/ui/sensitive'
+import { useMediaQuery } from '@/stores/media'
 import { useT } from '@/i18n'
 import type { Session } from '@/lib/types'
 import { useHasPushDevice } from '@/features/notify/push'
@@ -72,14 +74,15 @@ export function SessionOptions({
   }
   const idle = !running && !!session.turns
   const phones = useHasPushDevice()
-  const wide = React.useMemo(() => typeof matchMedia !== 'undefined' && matchMedia('(min-width: 768px)').matches, [])
+  const wide = useMediaQuery('(min-width: 768px)')
   if (wide && anchor)
     return (
       <Popover open={open} onOpenChange={onOpenChange}>
         <PopoverAnchor virtualRef={anchor as React.RefObject<HTMLElement>} />
         <PopoverContent
           align="end"
-          className="w-72 p-3"
+          // a low window: the end of the list (Archive, Delete) scrolls instead of leaving the screen
+          className="max-h-[var(--radix-popover-content-available-height)] w-72 overflow-y-auto p-3"
           data-testid="session-options"
           onOpenAutoFocus={(e) => e.preventDefault()}
           onCloseAutoFocus={(e) => keepFocus?.() && e.preventDefault()}
@@ -87,7 +90,7 @@ export function SessionOptions({
           onInteractOutside={(e) => anchor.current?.contains(e.target as Node) && e.preventDefault()}
         >
           <div className="mb-1.5 flex items-baseline gap-2">
-            <span className="min-w-0 truncate text-sm font-semibold">{session.title || t('sessions.options.title')}</span>
+            <span className="min-w-0 truncate text-sm font-semibold">{session.title ? <Sensitive>{session.title}</Sensitive> : t('sessions.options.title')}</span>
             <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{t('sessions.options.small')}</span>
           </div>
           <Label>{t('sessions.options.secSettings')}</Label>
@@ -134,7 +137,7 @@ export function SessionOptions({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="gap-0 p-0 sm:max-w-sm" onCloseAutoFocus={(e) => keepFocus?.() && e.preventDefault()} data-testid="session-options">
         <div className="px-5 pt-5 pb-3 max-md:pt-1">
-          <DialogTitle className="truncate pr-6">{session.title || t('sessions.options.title')}</DialogTitle>
+          <DialogTitle className="truncate pr-6">{session.title ? <Sensitive>{session.title}</Sensitive> : t('sessions.options.title')}</DialogTitle>
           <DialogDescription className="sr-only">{t('sessions.options.desc')}</DialogDescription>
         </div>
 
