@@ -168,6 +168,8 @@ class Turn(acp.Turn):
         """It sends no tool name: its tools are told by the kind of the call and the fields of its input."""
         raw, kind, title = up.get("rawInput"), str(up.get("kind") or ""), str(up.get("title") or "")
         raw = raw if isinstance(raw, dict) else {}
+        if kind == "other" and any(title.startswith(f"{s}-") for s in getattr(self, "mcp", None) or {}):
+            return title                             # an MCP tool whose input has a `command` or a `query`
         if "command" in raw or kind == "execute":
             return "bash"
         if "file_text" in raw:

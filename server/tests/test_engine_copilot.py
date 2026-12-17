@@ -112,3 +112,13 @@ def test_a_provider_error_of_copilot_is_an_error_not_an_answer(mx):
 def test_copilot_without_a_key_does_not_start_a_session(mx):
     evs, _, p = _run(mx, "hello", env={"OPENROUTER_API_KEY": ""})
     assert not evs[-1]["ok"] and "Authentication required" in "".join(evs[-1]["errors"])
+
+
+def test_a_copilot_mcp_tool_with_a_command_is_not_a_shell():
+    from maxxing.engines import copilot
+    t = copilot.Turn.__new__(copilot.Turn)
+    t.mcp = {"harness-devices": {}}
+    up = {"title": "harness-devices-run", "kind": "other", "rawInput": {"command": "ls"}}
+    assert t.name_of(up) == "harness-devices-run"
+    assert t.tool("harness-devices-run", "other", up["rawInput"]) == ("mcp", {"command": "ls"}, "harness-devices")
+    assert t.name_of({"title": "Run ls", "kind": "execute", "rawInput": {"command": "ls"}}) == "bash"
