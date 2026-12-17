@@ -225,12 +225,17 @@ export function SetupForm({ app }: { app: MessagingApp }) {
   React.useEffect(() => {
     if (!touched) setValues(initial)
   }, [initial, touched])
+  // edits made while a save runs: the save's success must not let the server's values replace them
+  const rev = React.useRef(0)
   const set = (k: string, v: string | boolean) => {
+    rev.current++
     setTouched(true)
     setValues((o) => ({ ...o, [k]: v }))
   }
   const submit = async () => {
     setError(null)
+    const sent = rev.current
+    const saved = () => rev.current === sent && setTouched(false)
     const missing = app.fields.find((f) => f.required && !f.set && f.kind !== 'bool' && !String(values[f.key] ?? '').trim())
     if (missing) return setError({ message: t('msg.required', { field: missing.label }), field: missing.key })
     const changed = app.fields.filter((f) => values[f.key] !== initial[f.key])
@@ -239,7 +244,7 @@ export function SetupForm({ app }: { app: MessagingApp }) {
         { options: Object.fromEntries(changed.map((f) => [f.key, values[f.key]])) },
         {
           onSuccess: () => {
-            setTouched(false)
+            saved()
             toast.success(t('msg.saved', { app: app.name }))
           },
           onError: (e) => setError({ message: errorMessage(e), field: e instanceof ApiError ? e.field : undefined }),
@@ -254,7 +259,7 @@ export function SetupForm({ app }: { app: MessagingApp }) {
     }
     setup.mutate(values, {
       onSuccess: (r) => {
-        setTouched(false)
+        saved()
         const name = str(r.info?.name) || str(r.info?.bot) || str(r.info?.user)
         toast.success(t('msg.saved', { app: app.name }), name || undefined)
       },
