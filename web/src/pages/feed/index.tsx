@@ -65,7 +65,7 @@ export default function FeedPage() {
       description={t('feed.pageDesc')}
       actions={
         <>
-          <Button variant="outline" size="sm" disabled={!shownUnread} onClick={() => read.mutate({ ...(source && !pendingOnly ? { source } : { all: true }), ...feedReadUpto(events) })}>
+          <Button variant="outline" size="sm" disabled={!shownUnread || !events.length} onClick={() => read.mutate({ ...(source && !pendingOnly ? { source } : { all: true }), ...feedReadUpto(events) })}>
             <CheckCheck /> <span className="max-lg:sr-only">{t('feed.markAllRead')}</span>
           </Button>
           <Button variant="ghost" size="icon-sm" className="max-md:hidden" onClick={() => navigate('/settings/feed')} aria-label={t('feed.settings')}>

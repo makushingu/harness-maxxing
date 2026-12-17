@@ -214,7 +214,7 @@ export function FeedPanel({ className }: { className?: string }) {
           </button>
         )}
         <Tooltip content={t('feed.markAllRead')}>
-          <Button variant="ghost" size="icon-sm" className="size-7" disabled={!unread} onClick={() => read.mutate({ all: true, ...feedReadUpto(data?.events ?? []) })} aria-label={t('feed.markAllRead')}>
+          <Button variant="ghost" size="icon-sm" className="size-7" disabled={!unread || !data?.events.length} onClick={() => read.mutate({ all: true, ...feedReadUpto(data?.events ?? []) })} aria-label={t('feed.markAllRead')}>
             <CheckCheck />
           </Button>
         </Tooltip>
