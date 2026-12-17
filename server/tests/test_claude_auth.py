@@ -185,3 +185,29 @@ def test_doctor_reports_a_claude_code_behind_its_latest_release(monkeypatch):
     monkeypatch.setattr(claude_update, "enabled", lambda: False)
     c = claude_doctor.check_version()
     assert c["level"] == "info" and "2.1.3 available" in c["title"]
+
+
+def test_live_check_uses_the_claude_folder_of_harness(mx, tmp_path, monkeypatch):
+    """The live test runs Claude Code with the same folder (config claude_dir) as the turns, not the default one."""
+    from maxxing import config
+    _creds(tmp_path, monkeypatch)
+    monkeypatch.setattr(claude_doctor, "home", lambda: tmp_path / "home")
+    config.update_config(claude_dir=str(tmp_path / "home" / ".claude"))
+    seen = {}
+    monkeypatch.setattr(claude_doctor, "run", lambda cmd, **k: (seen.update(k["env"]), (0, "ok"))[1])
+    c = claude_doctor.check_auth(True)
+    assert c["level"] == "ok", c
+    assert seen["CLAUDE_CONFIG_DIR"] == str(tmp_path / "home" / ".claude")
+
+
+def test_doctor_accepts_claude_code_through_a_provider(mx, tmp_path, monkeypatch):
+    """No Claude account but the default model of Claude Code goes through a connected provider: not a failure."""
+    from maxxing import engines, providers
+    monkeypatch.setattr(claude_doctor, "home", lambda: tmp_path / "empty")
+    monkeypatch.setattr(claude_doctor, "sign_in", lambda: (None, "no token, API key or CLI sign-in found"))
+    monkeypatch.setattr(engines, "provider_of", lambda model: "zai")
+    monkeypatch.setattr(providers, "connected", lambda cfg, pid: pid == "zai")
+    c = claude_doctor.check_auth(False)
+    assert c["level"] == "ok" and "zai" in c["title"]
+    monkeypatch.setattr(providers, "connected", lambda cfg, pid: False)
+    assert claude_doctor.check_auth(False)["level"] == "fail"

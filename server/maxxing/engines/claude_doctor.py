@@ -76,6 +76,12 @@ def check_version(fetch: bool = True) -> Check | None:
 def check_auth(live: bool = False) -> Check:
     method, detail = sign_in()
     if not method:
+        from maxxing import engines, providers
+        cfg = config.load_config()
+        via = engines.provider_of(engines.settings_of(cfg, "claude-code")["model"])
+        if via and providers.connected(cfg, via):        # as claude_code.info: its turns go through that provider
+            return _c("claude_auth", OK, f"Claude Code runs through {via} (no Claude account)",
+                      "its default model is a model of that provider")
         return _c("claude_auth", FAIL, "Claude is not signed in", detail,
                   "run `claude setup-token` (any machine with a browser) and paste the token in "
                   "Settings -> Engine -> Claude Code, or set an API key there")
@@ -95,12 +101,10 @@ def check_auth(live: bool = False) -> Check:
                 if st["method"] == method and st.get("checked_at") else ", not verified yet")
         return _c("claude_auth", OK, f"Claude auth: {method}{when}", detail)
     b = claude_bin()
+    from . import claude_code
     env = dict(os.environ)
-    tok, key = config.get_secret("claude_oauth_token"), config.get_secret("anthropic_api_key")
-    if tok:
-        env["CLAUDE_CODE_OAUTH_TOKEN"] = tok
-    if key:
-        env["ANTHROPIC_API_KEY"] = key
+    claude_code.config_env(env)                   # the folder of Claude Code the turns use (config claude_dir)
+    env.update(claude_code.credentials_env())
     t0 = time.time()
     # an empty folder of its own, under the state folder: in /tmp any local account could leave project settings
     # (hooks) or a CLAUDE.md that this call, made as root with the Claude sign-in, would load
