@@ -138,8 +138,9 @@ def _handler(a) -> int:
             if not devices.feature_on():
                 print("Devices are off: maxxing devices enable", file=sys.stderr)
                 return 1
-            inv = store.new_invite(a.os)
-            base, code = _server_url(getattr(a, "url", "")), inv["code"]
+            base = _server_url(getattr(a, "url", ""))
+            inv = store.new_invite(a.os, url=base if getattr(a, "url", "") else "")
+            code = inv["code"]
             if _local_only(base):
                 print(f"Warning: {base} only works on this server itself, not from another device. Give the address "
                       "the device reaches this server at: maxxing devices add --url https://ui.example.com (or set the "

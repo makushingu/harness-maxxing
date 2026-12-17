@@ -367,7 +367,7 @@ See [Harness Browser](33-browser.md).
 |---|---|
 | `maxxing devices enable` / `disable` | switch the feature on or off (as Settings -> Features) |
 | `maxxing devices list [--json]` | the devices (online or not, mode, who may use them), the codes not used yet, the devices waiting for your OK |
-| `maxxing devices add [--os windows\|darwin\|linux\|android]` | a one-time code to connect a device (15 minutes), with the command to paste on it or the link for a phone |
+| `maxxing devices add [--os windows\|darwin\|linux\|android] [--url URL]` | a one-time code to connect a device (15 minutes), with the command to paste on it or the link for a phone; `--url`: the address the device reaches this server at, used by that code's script, app and link page (default: the public address) |
 | `maxxing devices confirm ID [--refuse]` | accept a device waiting for your OK, or refuse it (it is disconnected and forgets this server) |
 | `maxxing devices remove ID` | remove a device: Claude can no longer use it, Harness Link there forgets this server |
 | `maxxing devices functions ID` | what Claude may use on the device now: its mode (`maxxing devices mode ID view\|power\|control`) and what the device itself turned off (there: `harness-link allow F`) |

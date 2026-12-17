@@ -188,8 +188,10 @@ def get(device_id: str) -> dict | None:
 
 
 # ---- invitations and pairing ---------------------------------------------------------------------------------------
-def new_invite(os_name: str = "") -> dict:
-    """A one-time code for one device (15 min). -> {code, os, expires_at, expires_in}."""
+def new_invite(os_name: str = "", url: str = "") -> dict:
+    """A one-time code for one device (15 min). -> {code, os, expires_at, expires_in}.
+    `url`: the address the device reaches this server at, when it is not the public one (`devices add --url`); the
+    install script, the app and the link page of this code use it."""
     if os_name and os_name not in OSES:
         raise DevicesError(422, "invalid", f"os: one of {', '.join(OSES)}")
     with _lock:
@@ -201,6 +203,8 @@ def new_invite(os_name: str = "") -> dict:
             raise DevicesError(429, "too_many", "Too many codes waiting: use one or wait 15 minutes")
         code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LEN))
         inv = {"code_hash": _hash(code), "os": os_name, "created": now, "expires": now + INVITE_TTL}
+        if url:
+            inv["url"] = _text(url, 500).rstrip("/")
         d["invites"].append(inv)
         save(d)
         return {"code": code, "os": os_name, "expires_at": inv["expires"], "expires_in": INVITE_TTL}

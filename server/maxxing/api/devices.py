@@ -57,7 +57,15 @@ def _err(e: devices.DevicesError | asks.AskError) -> HTTPException:
     return HTTPException(e.status, detail={"error": e.code, "message": e.message})
 
 
-def _server_url(request: Request) -> str:
+def _server_url(request: Request, code: str = "") -> str:
+    """The address given to a device: the one its code was made for (`devices add --url`), else the public one."""
+    if code:
+        try:
+            url = str(store.invite(code).get("url") or "")
+        except devices.DevicesError:
+            url = ""
+        if url:
+            return url
     base = (config.load_config().get("public_url") or "").rstrip("/")
     return base or str(request.base_url).rstrip("/")
 
@@ -244,7 +252,8 @@ async def install(name: str, request: Request):
         raise HTTPException(404, detail={"error": "not_found", "message": "<code>.sh or <code>.ps1"})
     _gate(request)
     try:
-        text = await asyncio.to_thread(dist.install_script, kind, code, _server_url(request))
+        text = await asyncio.to_thread(dist.install_script, kind, code,
+                                       await asyncio.to_thread(_server_url, request, code))
     except devices.DevicesError as e:
         if e.code not in ("bad_code", "expired"):
             raise _err(e) from None
@@ -259,7 +268,8 @@ async def download(target: str, request: Request, code: str = ""):
     if target not in dist.TARGETS:
         raise HTTPException(404, detail={"error": "not_found", "message": "unknown target"})
     _gate(request)
-    name, app, trailer = await _code_ok(request, dist.personalised, target, code, _server_url(request))
+    name, app, trailer = await _code_ok(request, dist.personalised, target, code,
+                                         await asyncio.to_thread(_server_url, request, code))
     f = await asyncio.to_thread(app.open, "rb")       # opened now: a cache replaced meanwhile does not matter
     size = os.fstat(f.fileno()).st_size
 
@@ -310,7 +320,8 @@ async def link_page(code: str, request: Request):
     if not devices.feature_on():
         st, page = 410, dist.link_page("", _server_url(request), lang)[1]
     else:
-        st, page = await asyncio.to_thread(dist.link_page, code, _server_url(request), lang)
+        st, page = await asyncio.to_thread(dist.link_page, code,
+                                              await asyncio.to_thread(_server_url, request, code), lang)
     if st != 200:
         _failed(request)
     return HTMLResponse(page, status_code=st, headers={

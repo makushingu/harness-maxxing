@@ -1301,3 +1301,18 @@ def test_cli_add_warns_of_a_local_only_address_and_takes_url(dv, capsys):
     assert cli.main(["devices", "add", "--os", "android", "--url", "https://ui.example.com/"]) == 0
     out = capsys.readouterr()
     assert "https://ui.example.com/link/" in out.out and "only works" not in out.err
+
+
+def test_cli_url_is_the_one_the_install_script_and_link_page_give(dv, capsys):
+    """`devices add --url X` with another public address: the script, the app and the link page point at X too."""
+    from maxxing import cli, config
+    config.update_config(public_url="http://127.0.0.1:8080")
+    assert cli.main(["devices", "add", "--os", "linux", "--url", "http://10.0.0.5:8080"]) == 0
+    code = capsys.readouterr().out.split("Code ", 1)[1].split()[0]
+    sh = dv.get(f"/api/devices/install/{code}.sh").text
+    assert "http://10.0.0.5:8080/api/devices/download/" in sh and "127.0.0.1:8080" not in sh
+    assert "http://10.0.0.5:8080" in dv.get(f"/link/{code}").text
+    # a code made without --url keeps the public address
+    assert cli.main(["devices", "add", "--os", "linux"]) == 0
+    code = capsys.readouterr().out.split("Code ", 1)[1].split()[0]
+    assert "http://127.0.0.1:8080/api/devices/download/" in dv.get(f"/api/devices/install/{code}.sh").text
