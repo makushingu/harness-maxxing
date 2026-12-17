@@ -502,10 +502,13 @@ def uninstall(purge: bool = False) -> None:
         _sh("systemctl", "daemon-reload")
     backup = store.root() / "backup"
     for dst in [*config_files(), etc() / "mailname"]:
+        # once put back, the copy goes: a next install keeps aside what is there then (the owner's later changes)
         if (backup / dst.name).exists():
             shutil.copy2(backup / dst.name, dst)
+            (backup / dst.name).unlink()
         elif (backup / (dst.name + ".absent")).exists():   # nothing was there before us
             dst.unlink(missing_ok=True)
+            (backup / (dst.name + ".absent")).unlink()
     close_firewall()
     try:                                                   # the mail server that was there before runs again
         before = json.loads(_was_on().read_text())

@@ -266,6 +266,21 @@ def test_uninstall_puts_back_what_was_there_and_removes_what_was_not(ms):
     assert not main.exists() and master.read_text() == "# the distribution's own\n"
 
 
+def test_a_change_of_the_owner_between_two_installs_is_what_uninstall_puts_back(ms):
+    main, mailname = system.etc() / "postfix" / "main.cf", system.etc() / "mailname"
+    main.parent.mkdir(parents=True, exist_ok=True)
+    main.write_text("# A\n")
+    mailname.unlink(missing_ok=True)
+    mailserver.install("example.com")
+    mailserver.uninstall()
+    assert main.read_text() == "# A\n" and not mailname.exists()
+    main.write_text("# B\n")                               # the owner's own, written after
+    mailname.write_text("mx.example.org\n")
+    mailserver.install("example.com")
+    mailserver.uninstall()
+    assert main.read_text() == "# B\n" and mailname.read_text() == "mx.example.org\n"
+
+
 def test_the_configuration_files_are_replaced_whole_with_their_mode(ms):
     main = system.etc() / "postfix" / "main.cf"
     main.parent.mkdir(parents=True, exist_ok=True)
