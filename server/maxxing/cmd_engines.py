@@ -190,7 +190,7 @@ def _handler(a) -> int:
             return 2
         label = engines.caps(a.engine)["label"]
         print(f"Installing {label} {mod.PIN}...", flush=True)
-        ok, msg = mod.install()
+        ok, msg = engines.install(a.engine)
         print(f"{label} {msg}" if ok else msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1
     if c == "use":

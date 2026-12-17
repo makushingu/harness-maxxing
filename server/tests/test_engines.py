@@ -1459,3 +1459,23 @@ def test_a_key_limited_to_some_topics_is_not_suggested(client):
     vault.put("OPENROUTER_API_KEY", "sk-or-1", topics=["projects/acme"])
     o = next(p for p in client.get("/api/providers").json()["providers"] if p["id"] == "openrouter")
     assert o["suggested"] == ""
+
+
+def test_two_installs_of_one_engine_never_run_at_once(mx, monkeypatch):
+    import threading
+    started, go = threading.Event(), threading.Event()
+
+    def slow():
+        started.set()
+        go.wait(5)
+        return True, "1.0"
+    monkeypatch.setattr(engines, "module", lambda eid: type("M", (), {"install": staticmethod(slow)}))
+    first: list = []
+    t = threading.Thread(target=lambda: first.append(engines.install("antigravity")))
+    t.start()
+    assert started.wait(5)
+    ok, msg = engines.install("antigravity")
+    go.set()
+    t.join(5)
+    assert not ok and "already being installed" in msg and first == [(True, "1.0")]
+    assert engines.install("antigravity") == (True, "1.0")                     # free again

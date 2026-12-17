@@ -447,6 +447,26 @@ def module(engine: str):
     return _REG["modules"].get(engine)
 
 
+def install(engine: str) -> tuple[bool, str]:
+    """Run an engine module's `install()` - one at a time per engine across the server and `maxxing` commands (the
+    installs write their downloads to fixed paths of the engine's home): a second one is refused while one runs."""
+    import fcntl
+
+    from maxxing import config
+    mod = module(engine)
+    if mod is None or not hasattr(mod, "install"):
+        return False, f"nothing to install for {engine}"
+    fd = os.open(config.STATE / f".engine-install-{engine}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False, f"{caps(engine)['label']} is already being installed: try again when it is done"
+        return mod.install()
+    finally:
+        os.close(fd)                           # (the lock goes with it)
+
+
 class McpUnavailable(RuntimeError):
     """No engine of this installation keeps Harness's list of MCP servers."""
 

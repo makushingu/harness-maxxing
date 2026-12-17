@@ -300,7 +300,7 @@ async def install(eid: str):
             raise HTTPException(409, detail={"error": "busy", "message": "Already installing"})
         _installing.add(eid)
     try:
-        ok, msg = await asyncio.to_thread(mod.install)
+        ok, msg = await asyncio.to_thread(engines.install, eid)
     finally:
         _installing.discard(eid)
     if not ok:
