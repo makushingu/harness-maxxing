@@ -1316,3 +1316,18 @@ def test_cli_url_is_the_one_the_install_script_and_link_page_give(dv, capsys):
     assert cli.main(["devices", "add", "--os", "linux"]) == 0
     code = capsys.readouterr().out.split("Code ", 1)[1].split()[0]
     assert "http://127.0.0.1:8080/api/devices/download/" in dv.get(f"/api/devices/install/{code}.sh").text
+
+
+@pytest.mark.parametrize("url", ["http://0.0.0.0:8080", "http://[::]:8080", "http://[::ffff:127.0.0.1]:8080",
+                                 "http://localhost.:8080", "http://127.0.0.1.:8080", "http://app.localhost:8080"])
+def test_local_only_sees_every_address_that_does_not_reach_this_server(url):
+    from maxxing import cmd_devices
+    assert cmd_devices._local_only(url)
+    assert not cmd_devices._local_only("http://10.0.0.5:8080") and not cmd_devices._local_only("https://ui.example.com")
+
+
+def test_cli_add_refuses_an_url_without_its_scheme(dv, capsys):
+    from maxxing import cli
+    assert cli.main(["devices", "add", "--url", "127.0.0.1:8080"]) == 1
+    assert "http://" in capsys.readouterr().err
+    assert store.invites_public() == []

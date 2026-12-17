@@ -79,16 +79,19 @@ def _server_url(url: str = "") -> str:
 
 
 def _local_only(url: str) -> bool:
-    """An address that leads back to the device itself (127.0.0.1, localhost, ::1), not to this server."""
+    """An address that leads back to the device itself (127.0.0.1, localhost, ::1) or to no machine (0.0.0.0), not to
+    this server."""
     import ipaddress
     from urllib.parse import urlsplit
-    host = (urlsplit(url).hostname or "").lower()
-    if host == "localhost":
+    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    if host == "localhost" or host.endswith(".localhost"):
         return True
     try:
-        return ipaddress.ip_address(host).is_loopback
+        ip = ipaddress.ip_address(host)
     except ValueError:
         return False
+    ip = getattr(ip, "ipv4_mapped", None) or ip                  # ::ffff:127.0.0.1
+    return ip.is_loopback or ip.is_unspecified                   # 0.0.0.0 / :: is not an address to reach
 
 
 def _handler(a) -> int:
@@ -137,6 +140,11 @@ def _handler(a) -> int:
         if cmd == "add":
             if not devices.feature_on():
                 print("Devices are off: maxxing devices enable", file=sys.stderr)
+                return 1
+            url = (getattr(a, "url", "") or "").strip()
+            if url and not url.lower().startswith(("http://", "https://")):
+                print(f"--url {url}: give the whole address, with http:// or https:// (e.g. https://ui.example.com)",
+                      file=sys.stderr)
                 return 1
             base = _server_url(getattr(a, "url", ""))
             inv = store.new_invite(a.os, url=base if getattr(a, "url", "") else "")
