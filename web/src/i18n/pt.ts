@@ -5253,6 +5253,8 @@ export const pt: Record<keyof typeof en, string> = {
   "term.openCount": "{count} abertos",
   "term.openCount#one": "{count} aberto",
   "term.closeAll": "Fechar tudo",
+  "term.closeAllOthers": "This also closes {count} terminals open in other sessions.",
+  "term.closeAllOthers#one": "This also closes a terminal open in another session.",
   "term.hide": "Ocultar o terminal",
   "term.opening": "Abrindo…",
   "term.ended": "[terminal encerrado]",

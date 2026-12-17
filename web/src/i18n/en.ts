@@ -5318,6 +5318,8 @@ export const en = {
   'term.openCount': "{count} open",
   'term.openCount#one': "{count} open",
   'term.closeAll': "Close all",
+  'term.closeAllOthers': 'This also closes {count} terminals open in other sessions.',
+  'term.closeAllOthers#one': 'This also closes a terminal open in another session.',
   'term.hide': "Hide the terminal",
   'term.opening': "Opening…",
   'term.ended': "[terminal ended]",

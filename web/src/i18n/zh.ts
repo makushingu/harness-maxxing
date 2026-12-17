@@ -5253,6 +5253,8 @@ export const zh: Record<keyof typeof en, string> = {
   "term.openCount": "已打开 {count} 个",
   "term.openCount#one": "已打开 {count} 个",
   "term.closeAll": "全部关闭",
+  "term.closeAllOthers": "This also closes {count} terminals open in other sessions.",
+  "term.closeAllOthers#one": "This also closes a terminal open in another session.",
   "term.hide": "隐藏终端",
   "term.opening": "正在打开…",
   "term.ended": "[终端已结束]",

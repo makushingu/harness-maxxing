@@ -7,7 +7,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, MessageSquareQuote, Plus, SquareTerminal, X } from 'lucide-react'
-import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Sensitive, Tooltip, toast } from '@/components/ui'
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Sensitive, Tooltip, confirm, toast } from '@/components/ui'
 import { errorMessage, isApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
@@ -36,6 +36,10 @@ export default function TermDrawer({ sid, places, onQuote, onHide }: { sid: stri
   const views = React.useRef(new Map<string, ViewApi>())
   const [hasSel, setHasSel] = React.useState(false)
   const opening = React.useRef(false)
+  // another tab: its own selection decides the "Send the selection" button
+  React.useEffect(() => {
+    setHasSel(!!(active && views.current.get(active)?.selection()))
+  }, [active])
 
   // the server's list is the truth: a terminal closed elsewhere (or a restarted server) leaves the tabs
   React.useEffect(() => {
@@ -79,7 +83,11 @@ export default function TermDrawer({ sid, places, onQuote, onHide }: { sid: stri
     if (ids.length <= 1) onHide()
   }
   const closeAll = async () => {
-    for (const id of data?.terms.map((x) => x.id) ?? []) {
+    const all = data?.terms.map((x) => x.id) ?? []
+    // the terminals of other sessions close too: said first
+    const others = all.filter((id) => !ids.includes(id)).length
+    if (others && !(await confirm({ title: t('term.closeAll'), description: t('term.closeAllOthers', { count: others }), confirmText: t('term.closeAll'), destructive: true }))) return
+    for (const id of all) {
       ui().remove(id)
       await termApi.close(id).catch(() => undefined)
     }
@@ -174,6 +182,8 @@ export default function TermDrawer({ sid, places, onQuote, onHide }: { sid: stri
             onGone={() => {
               ui().remove(id)
               void qc.invalidateQueries({ queryKey: termKey })
+              // its last terminal ended (exit): the drawer closes, as when the last tab is closed by hand
+              if (!useTermUI.getState().bySid[sid]?.ids.length) onHide()
             }}
             register={(api) => (api ? views.current.set(id, api) : views.current.delete(id))}
           />

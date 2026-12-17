@@ -5253,6 +5253,8 @@ export const ja: Record<keyof typeof en, string> = {
   "term.openCount": "{count} 件開いています",
   "term.openCount#one": "{count} 件開いています",
   "term.closeAll": "すべて閉じる",
+  "term.closeAllOthers": "This also closes {count} terminals open in other sessions.",
+  "term.closeAllOthers#one": "This also closes a terminal open in another session.",
   "term.hide": "ターミナルを隠す",
   "term.opening": "開いています…",
   "term.ended": "[ターミナルが終了しました]",
