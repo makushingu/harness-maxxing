@@ -86,19 +86,17 @@ function typing() {
   return el instanceof HTMLElement && (el.isContentEditable || el.matches('input, textarea, select'))
 }
 
-/** A new build is ready while the app is open (Harness was updated): switch to it by itself as soon as nobody
- *  is typing - right away, or when the field loses focus or the tab goes to the background. Until then the
- *  sidebar shows "New version - reload". */
-function announceUpdate(w: ServiceWorker) {
-  usePWA.setState({ waiting: w })
-  if (!typing() && !isBusy()) return applyUpdate()
+/** Run `fn` as soon as nobody is typing and nothing is being sent - right away, or when the field loses focus,
+ *  the tab goes to the background or the upload ends. */
+function whenFree(fn: () => void) {
+  if (!typing() && !isBusy()) return fn()
   let stopIdle = () => {}
   const later = () => {
     if (isBusy() || (document.visibilityState === 'visible' && typing())) return
     document.removeEventListener('focusout', soon)
     document.removeEventListener('visibilitychange', later)
     stopIdle()
-    applyUpdate()
+    fn()
   }
   // focusout fires before the next element takes focus: look once it has
   const soon = () => setTimeout(later, 0)
@@ -106,6 +104,13 @@ function announceUpdate(w: ServiceWorker) {
   document.addEventListener('visibilitychange', later)
   // A message being sent or a file being uploaded: wait for it to end (a reload would lose it).
   stopIdle = onIdle(soon)
+}
+
+/** A new build is ready while the app is open (Harness was updated): switch to it by itself as soon as nobody
+ *  is typing. Until then the sidebar shows "New version - reload". */
+function announceUpdate(w: ServiceWorker) {
+  usePWA.setState({ waiting: w })
+  whenFree(applyUpdate)
 }
 
 /** The hashed files this page's index.html loads (entry script, styles), read before the app adds lazy chunks. */
@@ -159,16 +164,21 @@ export function initPWA() {
   // newest build: activating a worker that was waiting at load time, or that finishes installing after it (a slow
   // connection), must not reload it a second time.
   let silentSwap = false
-  const hadController = !!navigator.serviceWorker.controller
+  // The first install claims a page that had no worker: no reload for that one only.
+  let firstClaim = !navigator.serviceWorker.controller
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    // First install claims the page: no reload. Afterwards a new controller = the user accepted an update.
-    if (!hadController || reloading) return
+    if (firstClaim) {
+      firstClaim = false
+      return
+    }
+    if (reloading) return
     if (silentSwap) {
       silentSwap = false
       return
     }
+    // A new controller = an update was accepted (here or in another tab): reload once nothing is in progress here.
     reloading = true
-    location.reload()
+    whenFree(() => location.reload())
   })
   const register = async () => {
     try {
@@ -177,6 +187,7 @@ export function initPWA() {
       const track = (w: ServiceWorker | null) => {
         if (!w) return
         w.addEventListener('statechange', () => {
+          if (w.state === 'activated' && usePWA.getState().waiting === w) usePWA.setState({ waiting: null })
           if (w.state !== 'installed' || !navigator.serviceWorker.controller) return
           void sameBuild(w).then((same) => {
             if (!same) return announceUpdate(w)
