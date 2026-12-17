@@ -6,7 +6,8 @@ import { themeLook, useInstalledThemes } from '@/lib/themes'
 
 export function useThemeSync() {
   const id = useUI((s) => s.customTheme?.id ?? null)
-  const { data } = useInstalledThemes(!!id)
+  // the theme in use changes on disk (Claude edits it) without any event: looked at again while the page is shown
+  const { data } = useInstalledThemes(!!id, !!id)
   React.useEffect(() => {
     if (!id || !data) return
     const t = data.themes.find((x) => x.id === id) ?? null

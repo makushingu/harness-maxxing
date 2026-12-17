@@ -116,6 +116,7 @@ export function applyThemeCss(look: ThemeLook | null, cssOff = false) {
   if (el.textContent !== css) el.textContent = css
 }
 
-export function useInstalledThemes(enabled = true) {
-  return useQuery({ queryKey: ['themes'], queryFn: () => api.get<ThemeList>('/api/themes'), enabled, staleTime: 60_000 })
+/** `poll`: read again every 20 s while the page is shown (a theme Claude edits on disk sends no event). */
+export function useInstalledThemes(enabled = true, poll = false) {
+  return useQuery({ queryKey: ['themes'], queryFn: () => api.get<ThemeList>('/api/themes'), enabled, staleTime: 60_000, refetchInterval: poll ? 20_000 : false })
 }
