@@ -373,6 +373,7 @@ export function Desktop() {
   const space = useDesktop((s) => s.space)
   const focus = useFocusProject()
   const { data: ws } = useWorkspace()
+  const pendingSpace = React.useRef<{ full: string; there: string } | null>(null)
   const tint = focus ? pcVars(ws?.projects.find((p) => p.name === focus)?.color) : undefined
 
   // The address changed (a link in a window, the palette, a notification, the address the app was opened with): the
@@ -385,10 +386,18 @@ export function Desktop() {
     const there = here ? projectOfAddress(full) : null
     const tree = there && there !== here ? qc.getQueryData<WorkspaceTree>(workspaceQuery().queryKey) : null
     if (there && tree?.projects.some((p) => p.name === there)) setFocusProject(there, tree)
+    // the workspace not read yet (the app opened at this address): the space comes on screen once it is there
+    pendingSpace.current = there && there !== here && !tree ? { full, there } : null
     const cur = focused(useDesktop.getState())
     if (cur?.path === full) return
     useDesktop.getState().open(full, areaRef.current)
   }, [full, qc])
+  React.useEffect(() => {
+    const p = pendingSpace.current
+    if (!p || p.full !== full || !ws) return
+    pendingSpace.current = null
+    if (useDesktop.getState().space && ws.projects.some((x) => x.name === p.there)) setFocusProject(p.there, ws)
+  }, [ws, full])
   // The address follows the front window (read after the effect above, which may just have opened one).
   const frontPath = front?.path
   React.useLayoutEffect(() => {
