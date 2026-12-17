@@ -12,9 +12,10 @@
 //   - the link of this screen (the one Claude writes in chats), the Harness live view of the same browser, minimize.
 // Opening it starts the profile. The screen is lost when the profile sleeps or restarts: it connects again.
 import * as React from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Check, ClipboardPaste, Copy, ExternalLink, Hand, Keyboard, Loader2, Maximize, Minimize, Minus, MonitorPlay, Paperclip, SkipForward, Square } from 'lucide-react'
 import { useT } from '@/i18n'
-import { browserLiveToken, giveBrowserFiles, useProfileAction, useVncState, vncDo, vncState } from '@/lib/queries'
+import { browserLiveToken, giveBrowserFiles, useProfileAction, useVncState, vncDo, vncState, type VncState } from '@/lib/queries'
 import { fmtBytes } from '@/lib/format'
 import { cn, copyText } from '@/lib/utils'
 import { Button, Input } from '@/components/ui'
@@ -119,6 +120,18 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
     return [Math.round(cw / z), Math.round(ch / z)]
   }, [box, tile[0], tile[1]]) // eslint-disable-line react-hooks/exhaustive-deps
   const asked = React.useRef<[number, number] | null>(null)
+  // the screen is shown once the window has taken its size: before, a loading screen (no window seen jumping from
+  // the screen's own size to the person's)
+  const [ready, setReady] = React.useState(false)
+  const qc = useQueryClient()
+  React.useEffect(() => {
+    if (phase !== 'connected') {
+      setReady(false)
+      return
+    }
+    const timer = window.setTimeout(() => setReady(true), 3000)      // whatever happens, never stuck on it
+    return () => window.clearTimeout(timer)
+  }, [phase])
   React.useEffect(() => {
     if (phase !== 'connected') {
       asked.current = null                       // a new connection asks again
@@ -127,11 +140,17 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
     if (!want[0]) return
     const last = asked.current
     if (last && Math.abs(want[0] - last[0]) <= 8 && Math.abs(want[1] - last[1]) <= last[1] * VNC_KEEP_H) return
-    // after the resizing stops (a window being dragged larger sends one request, not fifty)
+    // the first one at once; then after the resizing stops (a window dragged larger sends one request, not fifty)
     const timer = window.setTimeout(() => {
       asked.current = want
-      void vncDo(profile, nav, 'size', { w: want[0], h: want[1] }).catch(() => {})
-    }, 300)
+      void vncDo(profile, nav, 'size', { w: want[0], h: want[1] })
+        .then((r) => {
+          const w = (r as { win?: [number, number] }).win
+          if (w) qc.setQueryData<VncState>(['browser', 'vnc-state', profile, nav], (o) => (o ? { ...o, win: w } : o))
+        })
+        .catch(() => {})
+        .finally(() => window.setTimeout(() => setReady(true), 400))   // the time for Chromium to draw at its size
+    }, last ? 300 : 0)
     return () => window.clearTimeout(timer)
   }, [phase, profile, nav, want[0], want[1]]) // eslint-disable-line react-hooks/exhaustive-deps
   // the picture noVNC receives is the whole tile: it is scaled so that the window's part fills this place, and the
@@ -392,8 +411,8 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
             </div>
           </div>
         )}
-        {phase !== 'connected' && phase !== 'taken' && (
-          <div className="pointer-events-none absolute inset-0 grid place-items-center bg-background/70 text-[13px] text-muted-foreground" data-testid="browser-vnc-wait">
+        {(phase === 'connected' ? !ready : phase !== 'taken') && (
+          <div className={cn('pointer-events-none absolute inset-0 grid place-items-center text-[13px] text-muted-foreground', phase === 'connected' || phase === 'loading' || phase === 'connecting' ? 'bg-fill-1' : 'bg-background/70')} data-testid="browser-vnc-wait">
             <span className="inline-flex items-center gap-2">
               {phase !== 'failed' && <Loader2 className="size-4 animate-spin" />}
               {phase === 'failed' ? t('browser.vnc.loadFailed') : phase === 'lost' ? t('browser.vnc.lost') : b?.state === 'starting' ? t('browser.starting') : t('browser.connecting')}
