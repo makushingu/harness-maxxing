@@ -409,7 +409,7 @@ def test_a_thumbs_up_on_a_numbered_choice_answers_it(linked):
         await ch._on_envelope(env(src=ME, uuid=ACI, sync=react))           # no choice waiting: nothing
         await core.settle()
         assert core.received == []
-        core._choices[("signal", ME)] = (time.time(), [("Yes", "al:1:ok"), ("No", "al:1:no")])
+        core._choices[("signal", ME)] = (time.time(), [("Yes", "al:1:ok"), ("No", "al:1:no")], ["3000"], False)
         await ch._on_envelope(env(src=ME, uuid=ACI, sync={**react, "timestamp": 3002}))
         down = {**react, "timestamp": 3003, "reaction": {**react["reaction"], "emoji": "👎"}}
         await ch._on_envelope(env(src=ME, uuid=ACI, sync=down))
@@ -579,3 +579,20 @@ def test_saving_the_settings_again_sends_no_sms_for_the_registered_number(mx, mo
     proc, got = run(go())
     assert proc.calls("register") == [] and got["registered"] is True
     assert ch.health()["state"] == "connected"
+
+
+def test_a_thumbs_up_on_an_older_message_of_the_bot_does_not_answer_the_choice(linked):
+    core, ch = linked
+    stamps = iter([100, 102])
+
+    async def go():
+        attach(ch, lambda req: {"result": {"timestamp": next(stamps)}})
+        await ch.send(ME, "An earlier answer")
+        await ch.send(ME, "Approve? 1 = Yes · 2 = No")
+        core._choices[("signal", ME)] = (time.time(), [("Yes", "al:1:ok"), ("No", "al:1:no")], ["102"], False)
+        react = {"timestamp": 103, "destinationNumber": ME,
+                 "reaction": {"emoji": "👍", "targetAuthorUuid": ACI, "targetSentTimestamp": 100, "isRemove": False}}
+        await ch._on_envelope(env(src=ME, uuid=ACI, sync=react))
+        await core.settle()
+    run(go())
+    assert core.received == []

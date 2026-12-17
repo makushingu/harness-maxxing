@@ -779,13 +779,13 @@ class SignalChannel(Channel):
         return bool(_LINK_CODE.search(inc.text or "")) and store.pending_link(CID) is not None
 
     async def _vote(self, inc: Incoming, emoji: str) -> None:
-        """👍 / 👎 on a message of the bot while a numbered choice waits = answer 1 / 2."""
+        """👍 / 👎 on a message of the numbered choice that waits = answer 1 / 2."""
         if inc.user not in store.settings(CID)["owners"]:
             return
         from ..core import CHOICE_TTL
         got = (getattr(self.core, "_choices", None) or {}).get((CID, inc.chat))
-        if not got or time.time() - got[0] >= CHOICE_TTL:
-            return
+        if not got or time.time() - got[0] >= CHOICE_TTL or len(got) < 3 or inc.reply_to not in got[2]:
+            return                                         # only a reaction on a message of the choice answers it
         inc.text = VOTE[_VARIANTS.sub("", emoji)]
         inc.files = []
         self.spawn(self.core.receive(self, inc), "signal-vote")
@@ -863,7 +863,7 @@ class SignalChannel(Channel):
             if reaction.get("isRemove") or _VARIANTS.sub("", emoji) not in VOTE or target not in self._own:
                 return None
             return Incoming(chat=chat, user=user, msg_id=ts, user_name=name, thread=thread, private=private,
-                            mentioned=True), emoji
+                            mentioned=True, reply_to=target), emoji
         text = self._text(data, me)
         inc = Incoming(chat=chat, user=user, text=text, msg_id=ts, user_name=name, thread=thread, private=private,
                        mentioned=mentioned)
