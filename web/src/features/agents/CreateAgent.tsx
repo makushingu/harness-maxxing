@@ -143,15 +143,23 @@ function ImportAgentFile({ topicPath, onBack, onOpen }: { topicPath?: string; on
   const [name, setName] = React.useState('')
   const [done, setDone] = React.useState<AgentImportResult | null>(null)
   const picked = React.useRef(0)
+  const typedName = React.useRef(false) // the folder's name typed by hand: a new file leaves it
+  const [reading, setReading] = React.useState(false)
   const pick = async (f: File | undefined) => {
     if (!f) return
     const n = ++picked.current
     setFile(f.name)
-    const body = await f.text()
+    setReading(true)
+    let body: string
+    try {
+      body = await f.text()
+    } finally {
+      if (n === picked.current) setReading(false)
+    }
     if (n !== picked.current) return // another file was picked while this one was read: the last one wins
     setText(body)
-    // the file name is the agent's name in Claude Code: offered as the folder
-    if (!name) setName(slugify(f.name.replace(/\.md$/i, '')).slice(0, 48))
+    // the file name is the agent's name in Claude Code: offered as the folder, again for each file picked
+    if (!typedName.current || !name) setName(slugify(f.name.replace(/\.md$/i, '')).slice(0, 48))
   }
   const err = imp.error ? (isApiError(imp.error) && imp.error.code === 'bad_file' ? t('agents.import.badFile', { why: errorMessage(imp.error) }) : errorMessage(imp.error)) : null
   const go = () =>
@@ -206,7 +214,7 @@ function ImportAgentFile({ topicPath, onBack, onOpen }: { topicPath?: string; on
           <Select value={where || undefined} onValueChange={setWhere} placeholder={t('agents.create.pickTopic')} options={topics.map((x) => ({ value: x.value, label: mask(x.label, 8) }))} />
         </FormField>
         <FormField label={t('agents.import.name')} hint={t('agents.import.nameHint')}>
-          <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={48} className="font-mono" />
+          <Input value={name} onChange={(e) => { typedName.current = !!e.target.value; setName(e.target.value) }} maxLength={48} className="font-mono" />
         </FormField>
       </div>
       {err && <Callout tone="error">{err}</Callout>}
@@ -214,7 +222,7 @@ function ImportAgentFile({ topicPath, onBack, onOpen }: { topicPath?: string; on
         <Button variant="ghost" onClick={onBack}>
           <ArrowLeft /> {t('common.back')}
         </Button>
-        <Button className="ml-auto" onClick={go} disabled={!where || !text.trim()} loading={imp.isPending} data-testid="agent-import-go">
+        <Button className="ml-auto" onClick={go} disabled={!where || !text.trim() || reading} loading={imp.isPending} data-testid="agent-import-go">
           <FileUp /> {t('agents.import.go')}
         </Button>
       </div>
