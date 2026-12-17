@@ -2757,6 +2757,7 @@ export const zh: Record<keyof typeof en, string> = {
   "listen.off": "朗读回答已关闭（设置 -> 语音）。",
   "listen.nothing": "这里没有可朗读的内容（仅有代码）。",
   "listen.failed": "语音无法朗读此回答",
+  "listen.incomplete": "The voice stopped before the end of the answer",
   "listen.card": "语音回答",
   "listen.cardDesc": "让 Harness 在此服务器上通过 Piper 朗读它的回答：免费且保护隐私。",
   "listen.setting": "朗读菜单项",

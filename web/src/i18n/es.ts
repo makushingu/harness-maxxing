@@ -2757,6 +2757,7 @@ export const es: Record<keyof typeof en, string> = {
   "listen.off": "La lectura de respuestas en voz alta está desactivada (Ajustes -> Voz).",
   "listen.nothing": "No hay nada que leer en voz alta aquí (solo código).",
   "listen.failed": "La voz no ha podido leer esta respuesta",
+  "listen.incomplete": "The voice stopped before the end of the answer",
   "listen.card": "Respuestas habladas",
   "listen.cardDesc": "Haz que Harness lea sus respuestas en voz alta, en este servidor con Piper: gratis y privado.",
   "listen.setting": "Opción Escuchar",

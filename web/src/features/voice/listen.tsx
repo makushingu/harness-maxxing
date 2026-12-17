@@ -114,6 +114,7 @@ export async function startListening(text: string, language: Language) {
       for await (const line of speak(text, language, c.signal)) {
         if (line.error) {
           if (said === 0) fail(line, language)
+          else toast.error(translate(language, 'listen.incomplete')) // read in part: the rest could not be
           break
         }
         if (line.url) queue.push(line)

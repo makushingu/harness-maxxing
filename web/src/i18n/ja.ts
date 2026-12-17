@@ -2757,6 +2757,7 @@ export const ja: Record<keyof typeof en, string> = {
   "listen.off": "回答の読み上げはオフです（設定 -> 音声）。",
   "listen.nothing": "ここには読み上げる内容がありません（コードのみ）。",
   "listen.failed": "この回答を読み上げられませんでした",
+  "listen.incomplete": "The voice stopped before the end of the answer",
   "listen.card": "音声での回答",
   "listen.cardDesc": "Harness の回答を、このサーバー上の Piper で読み上げます。無料でプライバシーも守られます。",
   "listen.setting": "「聞く」項目",

@@ -2757,6 +2757,7 @@ export const de: Record<keyof typeof en, string> = {
   "listen.off": "Das Vorlesen von Antworten ist deaktiviert (Einstellungen -> Stimme).",
   "listen.nothing": "Hier gibt es nichts vorzulesen (nur Code).",
   "listen.failed": "Die Stimme konnte diese Antwort nicht vorlesen",
+  "listen.incomplete": "The voice stopped before the end of the answer",
   "listen.card": "Gesprochene Antworten",
   "listen.cardDesc": "Lass Harness seine Antworten vorlesen, auf diesem Server mit Piper: kostenlos und privat.",
   "listen.setting": "Eintrag „Anhören“",

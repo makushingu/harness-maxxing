@@ -2805,6 +2805,7 @@ export const en = {
   'listen.off': 'Reading answers aloud is off (Settings -> Voice).',
   'listen.nothing': 'Nothing to read aloud here (code only).',
   'listen.failed': 'The voice could not read this answer',
+  'listen.incomplete': 'The voice stopped before the end of the answer',
   'listen.card': 'Spoken answers',
   'listen.cardDesc': 'Have Harness read its answers out loud, on this server with Piper: free and private.',
   'listen.setting': 'Listen item',
