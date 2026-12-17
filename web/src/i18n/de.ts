@@ -6942,6 +6942,7 @@ export const de: Record<keyof typeof en, string> = {
   "browser.vnc.stopped": "Dieser Browser ist gestoppt.",
   "browser.vnc.closed": "Der Bildschirm dieses Browsers ist nicht verfügbar.",
   "browser.vnc.retake": "Diesen Browser wieder anzeigen",
+  "browser.vnc.chooserFirst": "Wähle zuerst eine Datei oder brich die Dateianfrage der Seite ab",
   "browser.screen.title": "Der Bildschirm des Browsers ist nicht installiert",
   "browser.screen.desc": "Bis dahin läuft der Browser ohne Fenster und du siehst ihm in einer einfacheren Ansicht zu. Mit seinem Bildschirm ist er ein echtes Browserfenster, das du in Harness ansehen und übernehmen kannst, mit denselben Profilen und Anmeldungen. Zum Installieren: {list}.",
   "browser.screen.installing": "Bildschirm des Browsers wird installiert…",

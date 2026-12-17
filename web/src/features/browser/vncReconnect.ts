@@ -30,6 +30,9 @@ export function vncLoop<C extends Client>(o: {
   /** the profile's state after a loss; rejects when unknown */
   state: () => Promise<{ state?: string; evicted?: boolean }>
   phase: (p: VncPhase) => void
+  /** an error of `prepare` that a new try would only repeat (signed out); any other one (offline a moment, the
+   * server restarting) is tried again like a lost stream */
+  final?: (e: unknown) => boolean
   wait?: (fn: () => void, ms: number) => unknown
   cancel?: (t: unknown) => void
 }) {
@@ -54,15 +57,21 @@ export function vncLoop<C extends Client>(o: {
     cancel(timer)
     busy = true
     let make: Awaited<ReturnType<typeof o.prepare>>
+    let again = false
     try {
       make = await o.prepare()
-    } catch {
+    } catch (e) {
       make = null
+      again = !o.final?.(e)
     } finally {
       busy = false
     }
     if (dead) return
-    if (!make) return o.phase('failed')
+    if (!make) {
+      o.phase('failed')
+      if (again) timer = wait(() => void connect(), vncRetryDelay(tries++))
+      return
+    }
     o.phase('connecting')
     const old = cur
     cur = null

@@ -6942,6 +6942,7 @@ export const zh: Record<keyof typeof en, string> = {
   "browser.vnc.stopped": "此浏览器已停止。",
   "browser.vnc.closed": "此浏览器的屏幕不可用。",
   "browser.vnc.retake": "重新显示此浏览器",
+  "browser.vnc.chooserFirst": "请先选择文件，或取消页面的文件请求",
   "browser.screen.title": "浏览器画面尚未安装",
   "browser.screen.desc": "在安装之前，浏览器会以无窗口方式运行，你只能在更简单的视图中查看。安装画面后，它就是一个真正的浏览器窗口，你可以在 Harness 中查看并接管，并沿用相同的配置文件和登录状态。需要安装：{list}。",
   "browser.screen.installing": "正在安装浏览器画面…",

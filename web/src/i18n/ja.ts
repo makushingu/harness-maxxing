@@ -6942,6 +6942,7 @@ export const ja: Record<keyof typeof en, string> = {
   "browser.vnc.stopped": "このブラウザは停止しています。",
   "browser.vnc.closed": "このブラウザの画面は利用できません。",
   "browser.vnc.retake": "このブラウザを再表示",
+  "browser.vnc.chooserFirst": "先にファイルを選ぶか、ページのファイル要求をキャンセルしてください",
   "browser.screen.title": "ブラウザの画面がインストールされていません",
   "browser.screen.desc": "インストールするまで、ブラウザはウィンドウなしで動作し、よりシンプルなビューで確認することになります。画面があれば、実際のブラウザウィンドウとして表示され、Harness から確認や操作の引き継ぎができます。プロファイルとサインインも同じものが使われます。インストール対象：{list}。",
   "browser.screen.installing": "ブラウザの画面をインストールしています…",

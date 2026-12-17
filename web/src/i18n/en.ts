@@ -6999,6 +6999,7 @@ export const en = {
   'browser.vnc.stopped': "This browser is stopped.",
   'browser.vnc.closed': "The screen of this browser is not available.",
   'browser.vnc.retake': "Show this browser again",
+  'browser.vnc.chooserFirst': "Pick a file or cancel the page's file request first",
   'browser.screen.title': "The browser's screen is not installed",
   'browser.screen.desc': "Until it is, the browser runs without a window and you watch it in a simpler view. With its screen, it is a real browser window you watch and take over from Harness, with the same profiles and sign-ins. To install: {list}.",
   'browser.screen.installing': "Installing the screen of the browser…",

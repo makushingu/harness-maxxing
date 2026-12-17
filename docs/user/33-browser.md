@@ -169,13 +169,15 @@ are sessions and free agents.
 
 In the live view of such an agent's browser you go where you want, but a bar warns when the page is outside its
 domains (a sign-in page of another site, for example), since its runs would empty that tab: **Add to its domains**
-keeps it.
+keeps it. In the browser's window there is no such bar: add the domain from the notification, or in the agent's
+settings.
 
 ## Using it, watching Claude
 
 The address bar opens what you type: an address (`example.com`), or a **search** for anything else - Google by
 default, or DuckDuckGo or Bing (**Settings -> Browser -> How it works -> Search engine**; Google sometimes asks a
-browser driven by Claude to prove it is not a robot, the other two do not). A new tab has the same search box in its middle.
+browser driven by Claude to prove it is not a robot, the other two do not). In the browser's window it is the search
+engine of Chromium's own address bar, from the next start of the profile (**Stop**, then open it again).
 
 - **Copy and paste**: Ctrl+C (⌘C) on the page copies its selected text to your clipboard; Ctrl+V pastes yours into
   the page (up to 100,000 characters).
@@ -192,9 +194,12 @@ browser driven by Claude to prove it is not a robot, the other two do not). A ne
 - The browser speaks the language of Harness and keeps its time zone (Settings -> General): sites answer in your
   language and see your time.
 
-The **⋮** at the end of the address bar holds what you change while browsing: its **profile** (your browser and an
-agent's; a session's is its project's), the profile's **connection** and its state, the **search engine**, the **picture** (**Auto** follows your network, **Smooth** = lighter pictures, more of them, for a
-far or slow connection, **Sharp**), **Forget sign-ins**, and **Profiles and connections...** for the rest.
+In the live view (a server without the browser's screen, see [The browser's window](#the-browsers-window)), the **⋮**
+at the end of the address bar holds what you change while browsing: its **profile** (your browser and an agent's; a
+session's is its project's), the profile's **connection** and its state, the **search engine**, the **picture**
+(**Auto** follows your network, **Smooth** = lighter pictures, more of them, for a far or slow connection, **Sharp**),
+**Forget sign-ins**, and **Profiles and connections...** for the rest. In the browser's window, all of these are in
+**Settings -> Browser**.
 
 In a session, a line above the message box says when Claude is using the browser, or how many tabs of this session
 are open. **Watch** opens the browser window of that session (of the agent, in an agent's conversation); the **x**
@@ -205,7 +210,7 @@ over**. While you have the tab, Claude's actions on it wait (at most a minute an
 busy); its other tabs go on. You give the tab back with **Hand back to Harness**, or by going to another tab (after a
 minute without using it, it goes back by itself).
 
-The live view follows your connection: a far one still gets a steady flow (a few pictures are on their way at
+The live view (a server without the browser's screen) follows your connection: a far one still gets a steady flow (a few pictures are on their way at
 once), a slow one gets fewer, never late ones, and the picture quality adapts (or pick it in the **⋮**). The gauge button in the bar under the page shows how smooth it is (pictures per second, their size, the delay
 after a click). The view is drawn first while you watch it or Claude acts in it, when the server's processor is busy.
 
@@ -220,8 +225,8 @@ A captcha, a sign-in, a code sent to your phone: Claude does not try to get past
 - for an agent: it shows as waiting for you like a request to allow (the yellow **!**); the **!** opens the browser
   on its tab.
 
-What Claude asks shows in a bar under the address. Do the step in the page, then **Hand back to Harness**, with a word
-for Claude if you like. Claude is told which pages you went to in that tab and gets a picture of the page as you left
+What Claude asks shows in the bar under the screen (in the live view of a server without the screen: in a bar under
+the address). Do the step in the page, then **Hand back to Harness**, with a word for Claude if you like. Claude is told which pages you went to in that tab and gets a picture of the page as you left
 it, then goes on. If you drive one of its tabs without being asked, it is told what you did at its next browser
 action. **Skip** tells it to do without that step. With no answer in time, it gives up that step for this run.
 
@@ -238,7 +243,9 @@ profile still sleeps when unused, tabs too, and no more profiles run at once.
   comes in front. Up to three browsers of a profile are watched at once (three places on its screen); a fourth
   takes the place nobody looks at, else the oldest one, whose window then says so and offers to show it again.
 - The remote Chromium always takes the size of your window (nothing to set): the page fills it up to its borders,
-  one pixel for one pixel when it fits, and follows when you resize it. **Full screen** (button of the window's bar)
+  one pixel for one pixel when it fits, and follows when you resize it. Its window is between 480 x 400 and
+  1440 x 900, so a very wide and low place (wider than 3.6 times its height) or a very narrow and tall one keeps
+  bands on its sides. **Full screen** (button of the window's bar)
   shows the window alone on your screen.
 - **The link in chats.** Claude knows the address of its screen and writes it in its messages when it needs you (a
   sign-in, a code, a captcha it could not solve): `https://<your Harness>/api/browser/vnc/<profile>?nav=<browser>`.
@@ -250,8 +257,10 @@ profile still sleeps when unused, tabs too, and no more profiles run at once.
 - **The bar under the screen** is always there, at the same height, with **Hand back to Harness** always at the same
   place (the screen never moves for it). When Claude asks for you (`ask_human`), it shows its request (a tap opens a
   long one whole), a word for Claude and **Skip**; as soon as you click or type in the screen the tab is yours ("You
-  have this tab") until you hand it back. A page that asks for a file shows there what to pick from your computer.
-  The last line gives the memory used and **Stop**.
+  have this tab") until you hand it back. A page that asks for a file shows there what to pick from your computer;
+  **Hand back to Harness** waits until the file is given or the request cancelled (a tap on the line still shows
+  Claude's request). The last line gives the memory used and **Stop**: the window then stays stopped, with **Show this
+  browser again**, instead of connecting again (which would start the browser).
 - **Copy and paste.** Ctrl+V (Cmd+V on a Mac) or the **Paste** button types your clipboard in the page, accents and
   emojis included; Ctrl+C / Ctrl+X bring the page's selection to your clipboard (a button appears when the browser
   wants a click first). On a Mac, Cmd+A/C/X/Z/Y/F/R/L act as Ctrl in the remote Chromium. On a phone a field under
@@ -284,8 +293,8 @@ nothing to set. An element inside a frame or covered by another is still done th
   back, asleep, the next time it starts (when Claude needs it, or when you open it).
 - Each running profile is its own Chromium. At most 3 run at once: when another one is needed, the one unused the
   longest sleeps (one busy with Claude or with you is never put to sleep).
-- The status bar of the browser window shows the memory the profile takes, with a button that puts its tabs to
-  sleep; when memory is critical, the oldest tabs sleep by themselves.
+- The status bar of the browser window shows the memory the profile takes (in the live view, with a button that puts
+  its tabs to sleep); when memory is critical, the oldest tabs sleep by themselves.
 - These are in **Settings -> Browser -> How it works**: **A tab sleeps after**, **A profile sleeps after**, **Tabs
   awake at most**, **Profiles running at once**, **Wait for a connection that is down**, **Search engine**, plus **Ask me when it
   is stuck**, **Wait for me** and **Allow downloads** (off by default; files go to `downloads/browser` in the workspace).

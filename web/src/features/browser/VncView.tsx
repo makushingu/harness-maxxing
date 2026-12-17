@@ -13,18 +13,37 @@
 // Opening it starts the profile. The screen is lost when the profile sleeps or restarts: it connects again.
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Check, ClipboardPaste, Copy, ExternalLink, Hand, Keyboard, Loader2, Maximize, Minimize, Minus, MonitorPlay, Paperclip, SkipForward, Square } from 'lucide-react'
+import { Check, ClipboardPaste, Copy, ExternalLink, Hand, Keyboard, Loader2, Maximize, Minimize, Minus, MonitorPlay, Paperclip, RotateCw, SkipForward, Square } from 'lucide-react'
 import { useT } from '@/i18n'
 import { browserLiveToken, giveBrowserFiles, useProfileAction, useVncState, vncDo, vncState, type VncState } from '@/lib/queries'
 import { fmtBytes } from '@/lib/format'
+import { ApiError } from '@/lib/api'
 import { cn, copyText } from '@/lib/utils'
-import { Button, Input } from '@/components/ui'
+import { Button, Input, Sensitive, useMask } from '@/components/ui'
 import { pasteChunks } from './paste'
 import { vncLoop, type VncPhase } from './vncReconnect'
 import { ProfileTag, useProfileLook } from './where'
 
 /** a change of height under this share of the window keeps its size (a phone's address bar, a bar shown): scaled */
 const VNC_KEEP_H = 0.2
+/** the smallest window the server makes (browser/vnc.py VNC_MIN: a phone held upright) */
+const VNC_MIN: [number, number] = [480, 400]
+
+/** The size of the remote window for a place of cw x ch: the place's own size while it fits in the tile (one pixel of
+ * the page = one pixel here), else the largest window of its shape; always of the place's shape when the server's
+ * limits allow one (so the picture fills it), else the closest shape (a very wide or very tall place keeps margins). */
+export function vncFit(cw: number, ch: number, tile: [number, number]): [number, number] {
+  if (cw < 50 || ch < 50) return [0, 0]
+  const [maxW, maxH] = tile
+  const [minW, minH] = VNC_MIN
+  const a = cw / ch
+  // the heights whose width, at this shape, stays within the limits
+  const lo = Math.max(minH, minW / a)
+  const hi = Math.min(maxH, maxW / a)
+  if (lo > hi) return a > maxW / minH ? [maxW, minH] : [minW, maxH]
+  const h = Math.min(hi, Math.max(lo, ch))
+  return [Math.max(minW, Math.min(maxW, Math.round(a * h))), Math.round(h)]
+}
 
 /** The link of a navigator's screen (the server sends it to this window, after the sign-in when needed). */
 export const vncLink = (profile: string, nav: string) => `/api/browser/vnc/${encodeURIComponent(profile)}?nav=${encodeURIComponent(nav)}`
@@ -76,6 +95,7 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
   const action = useProfileAction()
   const [copied, setCopied] = React.useState(false)
   const [phase, setPhase] = React.useState<'loading' | VncPhase>('loading')
+  const mask = useMask()
   const [note, setNote] = React.useState('')
   const [busy, setBusy] = React.useState(false)
   const [typing, setTyping] = React.useState('')
@@ -88,7 +108,7 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
   /** the whole window (bars + screen), shown full screen by its button */
   const root = React.useRef<HTMLDivElement>(null)
   const [full, setFull] = React.useState(false)
-  /** connects the screen again (the button shown when another session took its place) */
+  /** connects the screen again (the buttons shown when another session took its place, it stopped, it failed) */
   const again = React.useRef<() => void>(() => {})
   const filePick = React.useRef<HTMLInputElement>(null)
   // full screen: the state follows the browser (Esc leaves it too)
@@ -114,15 +134,16 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
   }, [])
   const tile = st?.tile ?? [1440, 900]
   const win = st?.win ?? tile
-  // the size asked for: the screen's place while it fits in the screen (one pixel of the page = one
-  // pixel here), scaled down when larger, and never narrower than a phone's page
-  const want = React.useMemo<[number, number]>(() => {
-    const [cw, ch] = box
-    if (cw < 50 || ch < 50) return [0, 0]
-    const z = Math.min(Math.max(1, cw / tile[0], ch / tile[1]), Math.max(cw / 480, 0.1))
-    return [Math.round(cw / z), Math.round(ch / z)]
-  }, [box, tile[0], tile[1]]) // eslint-disable-line react-hooks/exhaustive-deps
+  const want = React.useMemo(() => vncFit(box[0], box[1], tile), [box, tile[0], tile[1]]) // eslint-disable-line react-hooks/exhaustive-deps
+  // the place (the area's own size, not the remote one: a small change of height must not change the remote width)
+  // of the size last asked, and of the one the server last confirmed
   const asked = React.useRef<[number, number] | null>(null)
+  const done = React.useRef<[number, number] | null>(null)
+  /** the latest size request (an answer to an older one, or of another connection, is ignored) */
+  const seq = React.useRef(0)
+  const fails = React.useRef(0)
+  const settle = React.useRef<number | undefined>(undefined)
+  const [sizeTry, setSizeTry] = React.useState(0)
   // the screen is shown once the window has taken its size: before, a loading screen (no window seen jumping from
   // the screen's own size to the person's)
   const [ready, setReady] = React.useState(false)
@@ -137,25 +158,40 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
   }, [phase])
   React.useEffect(() => {
     if (phase !== 'connected') {
-      asked.current = null                       // a new connection asks again
+      // a new connection asks again, and what the old one asked no longer counts
+      asked.current = done.current = null
+      seq.current++
+      fails.current = 0
+      window.clearTimeout(settle.current)
       return
     }
     if (!want[0]) return
-    const last = asked.current
-    if (last && Math.abs(want[0] - last[0]) <= 8 && Math.abs(want[1] - last[1]) <= last[1] * VNC_KEEP_H) return
+    const last = asked.current ?? done.current
+    if (last && Math.abs(box[0] - last[0]) <= 8 && Math.abs(box[1] - last[1]) <= last[1] * VNC_KEEP_H) return
     // the first one at once; then after the resizing stops (a window dragged larger sends one request, not fifty)
+    const place: [number, number] = [box[0], box[1]]
     const timer = window.setTimeout(() => {
-      asked.current = want
+      const n = ++seq.current
+      asked.current = place
       void vncDo(profile, nav, 'size', { w: want[0], h: want[1] })
         .then((r) => {
+          if (n !== seq.current) return
+          done.current = place
+          fails.current = 0
           const w = (r as { win?: [number, number] }).win
           if (w) qc.setQueryData<VncState>(['browser', 'vnc-state', profile, nav], (o) => (o ? { ...o, win: w } : o))
+          window.clearTimeout(settle.current)
+          settle.current = window.setTimeout(() => setReady(true), 400)   // the time for Chromium to draw at its size
         })
-        .catch(() => {})
-        .finally(() => window.setTimeout(() => setReady(true), 400))   // the time for Chromium to draw at its size
+        .catch(() => {
+          if (n !== seq.current) return
+          asked.current = null                     // not done: asked again, a few times
+          if (++fails.current <= 3) window.setTimeout(() => n === seq.current && setSizeTry((v) => v + 1), 1500)
+        })
     }, last ? 300 : 0)
     return () => window.clearTimeout(timer)
-  }, [phase, profile, nav, want[0], want[1]]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [phase, profile, nav, want[0], want[1], sizeTry]) // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => () => window.clearTimeout(settle.current), [])
   // the picture noVNC receives is the whole tile: it is scaled so that the window's part fills this place, and the
   // rest of the tile (empty) is cut off
   const scale = box[0] > 50 ? Math.min(box[0] / win[0], box[1] / win[1]) : 1
@@ -172,9 +208,12 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
   const me = !!st?.me
   const chooser = b?.state === 'running' ? b?.chooser : undefined
   const [open, setOpen] = React.useState(false)
-  // the whole text of the dock, opened above it by a tap (a long request is cut to one line in the dock)
-  const dockText = chooser ? null : ask ? `${who ? t('browser.ask.whoNeeds', { name: who }) : t('browser.ask.title')} ${ask.reason}` : null
+  // the whole text of the dock, opened above it by a tap (a long request is cut to one line in the dock); Claude's
+  // request stays there while a page's file window takes the line
+  const dockText = ask ? `${who ? t('browser.ask.whoNeeds', { name: mask(who, 8) }) : t('browser.ask.title')} ${mask(ask.reason, 16)}` : null
   React.useEffect(() => setOpen(false), [ask?.reason, chooser])
+  // the word for Claude belongs to its request: another request starts with an empty one
+  React.useEffect(() => setNote(''), [ask?.id])
   const link = vncLink(profile, nav)
 
   const say = React.useCallback((text: string | null) => {
@@ -277,6 +316,8 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
       // new connection by itself, it would take the place back from the person watching the other one
       state: () => vncState(profile, nav).then((s) => ({ state: s.browser?.state, evicted: s.evicted })),
       phase: (next) => setPhase((p) => (next === 'connecting' && p === 'lost' ? 'lost' : next)),
+      // signed out: the sign-in page takes over, no new try (anything else, offline a moment, is tried again)
+      final: (e) => e instanceof ApiError && (e.status === 401 || e.status === 403),
     })
     again.current = loop.connect
     loop.connect()
@@ -399,11 +440,19 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
             </div>
           </div>
         )}
+        {/* loading: opaque, and it takes the clicks and keys (the screen is not usable before it has its size) */}
         {(phase === 'connected' ? !ready : !held) && (
-          <div className={cn('pointer-events-none absolute inset-0 grid place-items-center text-[13px] text-muted-foreground', phase === 'connected' || phase === 'loading' || phase === 'connecting' ? 'bg-fill-1' : 'bg-background/70')} data-testid="browser-vnc-wait">
-            <span className="inline-flex items-center gap-2">
-              {phase !== 'failed' && <Loader2 className="size-4 animate-spin" />}
-              {phase === 'failed' ? t('browser.vnc.loadFailed') : phase === 'lost' ? t('browser.vnc.lost') : b?.state === 'starting' ? t('browser.starting') : t('browser.connecting')}
+          <div className={cn('absolute inset-0 z-10 grid place-items-center p-6 text-center text-[13px] text-muted-foreground', phase === 'lost' || phase === 'failed' ? 'bg-background/80' : 'bg-background')} data-testid="browser-vnc-wait">
+            <span className="flex flex-col items-center gap-3">
+              <span className="inline-flex items-center gap-2">
+                {phase !== 'failed' && <Loader2 className="size-4 animate-spin" />}
+                {phase === 'failed' ? t('browser.vnc.loadFailed') : phase === 'lost' ? t('browser.vnc.lost') : b?.state === 'starting' ? t('browser.starting') : t('browser.connecting')}
+              </span>
+              {phase === 'failed' && (
+                <Button size="sm" variant="outline" onClick={() => again.current()} data-testid="browser-vnc-retry">
+                  <RotateCw /> {t('common.retry')}
+                </Button>
+              )}
             </span>
           </div>
         )}
@@ -468,7 +517,7 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
                 t(chooser.multiple ? 'browser.chooser.many' : 'browser.chooser.one')
               ) : ask ? (
                 <>
-                  <span className="font-medium">{who ? t('browser.ask.whoNeeds', { name: who }) : t('browser.ask.title')}</span> {ask.reason}
+                  <span className="font-medium">{who ? t('browser.ask.whoNeeds', { name: mask(who, 8) }) : t('browser.ask.title')}</span> <Sensitive length={16}>{ask.reason}</Sensitive>
                 </>
               ) : me ? (
                 <span className="font-medium">{t('browser.youHaveTab')}</span>
@@ -527,7 +576,7 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
             ) : (
               <span className="flex-1 sm:hidden" />
             )}
-            <Button size="sm" className="h-8 shrink-0" loading={busy} disabled={!ask && !me} onClick={() => handBack(ask ? 'done' : 'release')} data-testid="browser-handback">
+            <Button size="sm" className="h-8 shrink-0" loading={busy} disabled={(!ask && !me) || !!chooser || sending} title={chooser ? t('browser.vnc.chooserFirst') : undefined} onClick={() => handBack(ask ? 'done' : 'release')} data-testid="browser-handback">
               {t('browser.handBackToHarness')}
             </Button>
           </div>

@@ -6942,6 +6942,7 @@ export const pt: Record<keyof typeof en, string> = {
   "browser.vnc.stopped": "Este navegador está parado.",
   "browser.vnc.closed": "A tela deste navegador não está disponível.",
   "browser.vnc.retake": "Mostrar este navegador novamente",
+  "browser.vnc.chooserFirst": "Primeiro escolha um arquivo ou cancele o pedido de arquivo da página",
   "browser.screen.title": "A tela do navegador não está instalada",
   "browser.screen.desc": "Enquanto isso, o navegador roda sem janela e você o acompanha em uma visualização mais simples. Com a tela, ele é uma janela de navegador de verdade que você acompanha e assume pelo Harness, com os mesmos perfis e logins. Para instalar: {list}.",
   "browser.screen.installing": "Instalando a tela do navegador…",

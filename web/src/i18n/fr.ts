@@ -6981,6 +6981,7 @@ export const fr: Record<keyof typeof en, string> = {
   'browser.vnc.stopped': "Ce navigateur est arrêté.",
   'browser.vnc.closed': "L'écran de ce navigateur n'est pas disponible.",
   'browser.vnc.retake': "Réafficher ce navigateur",
+  'browser.vnc.chooserFirst': "Choisissez d'abord un fichier ou annulez la demande de fichier de la page",
   'browser.screen.title': "L'écran du navigateur n'est pas installé",
   'browser.screen.desc': "En attendant, le navigateur tourne sans fenêtre et vous le regardez dans une vue plus simple. Avec son écran, c'est une vraie fenêtre de navigateur que vous regardez et reprenez depuis Harness, avec les mêmes profils et connexions. À installer : {list}.",
   'browser.screen.installing': "Installation de l'écran du navigateur…",

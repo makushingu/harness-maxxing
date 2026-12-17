@@ -2429,3 +2429,26 @@ def test_a_vnc_window_keeps_one_client_and_closes_it_with_the_window(tmp_path):
     assert out["double"] == [1, 1, 1]
     assert out["again"] == [2, 1, 0]
     assert out["after"] == [2, 0, 0]
+
+
+def test_a_vnc_window_tries_again_when_its_token_could_not_be_had_but_not_when_signed_out(tmp_path):
+    out = _run_ts(tmp_path, VNC_LOOP, """
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms))
+const run = async (err, n) => {
+  let prepared = 0; const waits = [], phases = []
+  const loop = m.vncLoop({
+    prepare: async () => { prepared++; throw err },
+    state: async () => ({ state: 'running' }),
+    phase: (p) => phases.push(p),
+    final: (e) => e.status === 401,
+    wait: (fn, ms) => { waits.push(ms); return prepared < n ? setTimeout(fn, 0) : null },
+    cancel: (t) => clearTimeout(t),
+  })
+  loop.connect(); await tick(40); loop.close()
+  return { prepared, waits, phase: phases.at(-1) }
+}
+return { offline: await run({ status: 0 }, 3), signedOut: await run({ status: 401 }, 3) }""")
+    # offline a moment: new tries, a longer wait each time (the window shows it failed meanwhile)
+    assert out["offline"] == {"prepared": 3, "waits": [2000, 4000, 8000], "phase": "failed"}
+    # signed out: the sign-in page takes over, no new try
+    assert out["signedOut"] == {"prepared": 1, "waits": [], "phase": "failed"}
