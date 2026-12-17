@@ -7,6 +7,7 @@ import { useAgentCheck, useMcp } from '@/lib/queries'
 import type { AgentCheckItem } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { Checkbox } from '@/components/ui'
+import { serversFor } from '@/features/mcp/visible'
 
 const ICON = { error: XCircle, warning: AlertTriangle, info: Info } as const
 const TONE = { error: 'text-destructive', warning: 'text-warning', info: 'text-muted-foreground' } as const
@@ -54,10 +55,11 @@ export function ReadinessLine({ path }: { path: string }) {
 
 /** The MCP servers of Claude Code (Settings -> MCP) loaded in each of its turns: checkboxes. A pinned server that is
  *  no longer set up stays listed, so it can be unchecked. */
-export function McpPins({ value, onChange }: { value: string[]; onChange: (names: string[]) => void }) {
+export function McpPins({ value, onChange, folder }: { value: string[]; onChange: (names: string[]) => void; /** the agent's folder: only the servers its runs load are offered */ folder?: string }) {
   const t = useT()
   const { data } = useMcp()
-  const names = Array.from(new Set([...(data?.servers || []).map((s) => s.name), ...value])).sort((a, b) => a.localeCompare(b))
+  const offered = folder ? serversFor(data?.servers || [], folder) : data?.servers || []
+  const names = Array.from(new Set([...offered.map((s) => s.name), ...value])).sort((a, b) => a.localeCompare(b))
   if (!names.length) return <p className="text-xs text-muted-foreground">{t('agents.settings.mcpNone')}</p>
   return (
     <div className="grid max-h-56 gap-1.5 overflow-y-auto sm:grid-cols-2" data-testid="agent-mcp-pins">

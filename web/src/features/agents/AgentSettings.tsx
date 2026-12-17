@@ -246,7 +246,7 @@ export function AgentSettings({ agent: a, section }: { agent: AgentDetail; secti
             {/* MCP servers loaded in each of its turns, whatever its topic used lately */}
             <div className="grid gap-2 py-3" data-testid="agent-mcp">
               <Label title={t('agents.settings.mcp')} desc={t('agents.settings.mcpDesc')} />
-              <McpPins value={a.mcp || []} onChange={(mcp) => patch.mutate({ path: a.path, mcp })} />
+              <McpPins value={a.mcp || []} folder={a.path} onChange={(mcp) => patch.mutate({ path: a.path, mcp })} />
             </div>
           </div>
         </Section>
