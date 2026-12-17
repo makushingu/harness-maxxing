@@ -62,10 +62,10 @@ export function MessagingSection() {
           {t('msg.telegramLink')}
         </Link>
       </p>
-      {error ? (
-        <Callout tone="error">{error.message}</Callout>
-      ) : !data ? (
-        <Skeleton className="h-96 rounded-xl" />
+      {/* a failed refresh keeps the cards (and what is being typed in them): the error shows above them */}
+      {error && <Callout tone="error">{error.message}</Callout>}
+      {!data ? (
+        !error && <Skeleton className="h-96 rounded-xl" />
       ) : (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
           {data.apps.map((a) => (
