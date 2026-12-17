@@ -133,7 +133,7 @@ function Pane({ at, path, index, count, fullscreen, canFull, onFull, swipe }: Pr
         ) : (
           <div className="min-h-0 flex-1 space-y-4 overflow-auto p-3 md:p-4" data-testid="changes-list">
             {repos.map((r) => (
-              <RepoBlock key={r.root} sid={at.sid} scope={at.scope} repo={r} onOpen={(f) => toFile(r, f)} />
+              <RepoBlock key={r.root} sid={at.sid} scope={at.scope} n={at.n} repo={r} onOpen={(f) => toFile(r, f)} />
             ))}
           </div>
         )}
@@ -209,7 +209,7 @@ function UndoBarView() {
 }
 
 
-function RepoBlock({ sid, scope, repo, onOpen }: { sid: string; scope: ChangesScope; repo: RepoChanges; onOpen: (f: ChangedFile) => void }) {
+function RepoBlock({ sid, scope, n, repo, onOpen }: { sid: string; scope: ChangesScope; n: number | null; repo: RepoChanges; onOpen: (f: ChangedFile) => void }) {
   const t = useT()
   const restore = useRestore(sid)
   const st = useRepoStatus(repo.root, !repo.error)
@@ -276,7 +276,7 @@ function RepoBlock({ sid, scope, repo, onOpen }: { sid: string; scope: ChangesSc
         ))}
         {!!repo.more && <li className="px-3 py-1 text-[11px] text-muted-foreground">{t('code.more', { count: repo.more })}</li>}
       </ul>
-      {!repo.error && st.data && <GitActions sid={sid} scope={scope} repo={repo} st={st.data} />}
+      {!repo.error && st.data && <GitActions sid={sid} scope={scope} n={n} repo={repo} st={st.data} />}
     </section>
   )
 }
@@ -333,7 +333,7 @@ const drafts = new Map<string, string>()
 const BASES = ['main', 'master']
 
 /** Commit (message proposed on demand: ✨, or a click on Commit with an empty message), push, pull request, new branch. */
-function GitActions({ sid, scope, repo, st }: { sid: string; scope: ChangesScope; repo: RepoChanges; st: NonNullable<ReturnType<typeof useRepoStatus>['data']> }) {
+function GitActions({ sid, scope, n, repo, st }: { sid: string; scope: ChangesScope; n: number | null; repo: RepoChanges; st: NonNullable<ReturnType<typeof useRepoStatus>['data']> }) {
   const t = useT()
   const refresh = useRefresh()
   const draftKey = `${sid}\n${repo.root}`
@@ -473,7 +473,7 @@ function GitActions({ sid, scope, repo, st }: { sid: string; scope: ChangesScope
       )}
       {st.dirty > 0 && scope !== 'uncommitted' && (
         // the list above is a past turn / the session / the branch: a commit takes what is uncommitted now
-        <button type="button" onClick={() => show(changesPath({ sid, scope: 'uncommitted', n: null }))} className="text-left text-[11px] text-muted-foreground hover:underline" data-testid="commit-takes">
+        <button type="button" onClick={() => show(changesPath({ sid, scope: 'uncommitted', n }))} className="text-left text-[11px] text-muted-foreground hover:underline" data-testid="commit-takes">
           {t('code.commitTakes', { count: st.dirty })}
         </button>
       )}
