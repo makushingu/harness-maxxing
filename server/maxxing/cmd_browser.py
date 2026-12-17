@@ -212,6 +212,7 @@ def _handler(a) -> int:
                     subprocess.run(["systemctl", "stop", unit.unit_name(a.id)], capture_output=True, timeout=30)
                 shutil.rmtree(browser.profile_dir(a.id), ignore_errors=True)
                 (browser.tabs_dir() / f"{a.id}.json").unlink(missing_ok=True)
+                replays.forget(a.id)                         # its journal too, as the page does
                 print(f"profile {a.id} deleted")
             return 0
         if cmd == "exit":

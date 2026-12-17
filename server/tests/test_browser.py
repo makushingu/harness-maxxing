@@ -661,7 +661,10 @@ def test_cli_set_show(mx, capsys):
     assert browser.own_block(f"topic:{T}")["enabled"] is False
     assert cli.main(["browser", "settings", "--max-tabs", "99"]) == 1          # out of range
     assert cli.main(["browser", "profile", "rm", "main"]) == 1                 # main stays
+    (browser.actions_dir() / "shop.jsonl").parent.mkdir(parents=True, exist_ok=True)
+    (browser.actions_dir() / "shop.jsonl").write_text("{}\n")                 # its journal
     assert cli.main(["browser", "profile", "rm", "shop"]) == 0 and browser.profile("shop") is None
+    assert not (browser.actions_dir() / "shop.jsonl").exists()                 # erased with it
     with pytest.raises(SystemExit):
         cli.main(["browser", "set", "acme/nope", "on"])
 
