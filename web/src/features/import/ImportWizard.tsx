@@ -159,7 +159,9 @@ export function ImportWizard({ onDone, compact, autoFinish }: { onDone?: (r: Imp
   }
   const finish = (r: ImportResult | null = result, open = true) => {
     if (!r) return
-    const inbox = (ws?.projects || []).flatMap((p) => p.topics).find((tp) => tp.path.endsWith('/topics/inbox'))
+    // the general project's inbox first: another project may have an inbox too (sorted before general)
+    const topics = (ws?.projects || []).flatMap((p) => p.topics)
+    const inbox = topics.find((tp) => tp.path.replace(/^\/+/, '') === 'projects/general/topics/inbox') || topics.find((tp) => tp.path.endsWith('/topics/inbox'))
     create.mutate(
       { path: inbox?.path || '', title: t('import.finishTitle'), message: r.finish_prompt },
       { onSuccess: (s) => (open ? navigate(`/sessions/${s.id}`) : setFinishing(true)) },
