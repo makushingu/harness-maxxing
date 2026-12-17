@@ -238,7 +238,7 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
   }, [nav, profile, toClipboard])
 
   // the screen: noVNC's client on this navigator's stream, connected again when it is lost (vncReconnect.ts: not
-  // after a Stop nor a refusal of the server, a longer wait after each failed try)
+  // after a Stop nor a refusal of the server, a longer wait after each failed try, one client at a time)
   React.useEffect(() => {
     const el = screen.current
     if (!el) return

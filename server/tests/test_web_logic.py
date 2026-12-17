@@ -2417,3 +2417,15 @@ def test_a_vnc_window_does_not_restart_a_stopped_browser_nor_retry_a_refused_scr
     assert out["refused"] == [2, 0, 0, "closed"]
     assert out["waits"] == [2000, 4000, 8000, 2000]
 
+
+def test_a_vnc_window_keeps_one_client_and_closes_it_with_the_window(tmp_path):
+    out = _run_ts(tmp_path, VNC_LOOP, _VNC_FAKES + """
+        loop.connect(); loop.connect(); await tick(40)       // a double click on "Show this browser again"
+        const double = [prepared, made, live.size]
+        loop.connect(); await tick(40)                       // once more: the previous client is closed first
+        const again = [made, live.size, waits.length]
+        loop.connect(); loop.close(); await tick(40)         // the window closes while a connection is prepared
+        return { double, again, after: [made, live.size, waits.length] }""")
+    assert out["double"] == [1, 1, 1]
+    assert out["again"] == [2, 1, 0]
+    assert out["after"] == [2, 0, 0]

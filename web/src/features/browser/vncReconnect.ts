@@ -1,4 +1,4 @@
-// The connection loop of a noVNC window (VncView): connected again when its stream is lost -
+// The connection loop of a noVNC window (VncView): one client at a time, connected again when its stream is lost -
 // but never when that would start a browser the person stopped, nor on a refusal that a new try cannot change.
 // Opening the stream starts the profile (api/browser.py vnc_ws), so a blind retry undoes a Stop.
 
@@ -36,7 +36,7 @@ export function vncLoop<C extends Client>(o: {
   const wait = o.wait ?? ((fn, ms) => setTimeout(fn, ms))
   const cancel = o.cancel ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>))
   let cur: C | null = null
-  let busy = false          // a connection is being prepared
+  let busy = false          // a connection is being prepared: another call is ignored (a double click)
   let dead = false
   let tries = 0
   let timer: unknown
@@ -50,7 +50,7 @@ export function vncLoop<C extends Client>(o: {
   }
 
   const connect = async () => {
-    if (dead) return
+    if (busy || dead) return
     cancel(timer)
     busy = true
     let make: Awaited<ReturnType<typeof o.prepare>>
@@ -64,6 +64,9 @@ export function vncLoop<C extends Client>(o: {
     if (dead) return
     if (!make) return o.phase('failed')
     o.phase('connecting')
+    const old = cur
+    cur = null
+    drop(old)                                     // its 'disconnect' is no longer the current one's: ignored
     const { client, code } = make()
     cur = client
     client.addEventListener('connect', () => {
