@@ -44,7 +44,8 @@ function Bar({ session }: { session: Session }) {
   const pid = turnProfile || st?.navigators.find((n) => n.id === nav)?.profile || o?.profile || 'main'
   const { data: v } = useBrowserProfile(pid, !!st?.summary.running.includes(pid))
   const b = v?.browser
-  const running = b?.state === 'running'
+  // the profile stopped meanwhile: its query is off and keeps its last answer, the summary is the truth
+  const running = b?.state === 'running' && !!st?.summary.running.includes(pid)
   // Asked only while the session has some: once the count drops to 0 the query stops and keeps its last answer, which
   // still lists the request just handed back. The count is the truth then.
   const waiting = session.browser_asks ? asks || [] : []
