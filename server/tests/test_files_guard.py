@@ -88,6 +88,16 @@ def test_a_broken_symlink_is_listed_as_a_file(client, mx):
     assert entries["dangling"]["type"] == entries["loop"]["type"] == "file"
 
 
+def test_a_listed_broken_symlink_opens_as_not_found_and_can_be_deleted(client, mx):
+    os.symlink(str(mx["files"] / "nowhere"), str(mx["files"] / "dangling"))
+    link = str(mx["files"] / "dangling")
+    for url in ("/api/files/read", "/api/files/raw"):
+        assert client.get(url, params={"path": link}).status_code == 404
+    assert client.post("/api/files/delete", json={"path": link}).status_code == 200
+    assert not os.path.lexists(link)
+    assert client.get("/api/files/list", params={"path": str(mx["files"])}).json()["entries"] == []
+
+
 def test_a_nul_byte_in_the_new_last_name_is_a_client_error(client, mx):
     """resolve(new=True) never resolves the last part: a NUL in it reached mkdir / shutil.move as a 500."""
     (mx["files"] / "src.txt").write_text("x")
