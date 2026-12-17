@@ -125,7 +125,13 @@ function autoPick(info: VideoInfo, decodable: boolean, speed: number | null, cap
   const options: (number | null)[] = decodable ? [null, ...copies] : copies
   if (!options.length) return null
   const budget = Math.min(speed != null ? speed * 0.8 : Infinity, cap) // 0 = measured during a stall, not unknown
-  if (budget === Infinity) return decodable ? null : (info.auto ?? copies[0] ?? null)
+  if (budget === Infinity) {
+    if (decodable) return null
+    // a copy that failed is skipped while another one can be played
+    const usable = info.qualities.filter((q) => q.state !== 'error').map((q) => q.q)
+    if (info.auto != null && (usable.includes(info.auto) || !usable.length)) return info.auto
+    return usable[0] ?? info.auto ?? copies[0] ?? null
+  }
   const i = options.findIndex((o) => rateOf(info, o) <= budget) // the original is null: find() ?? would skip it
   return i < 0 ? options[options.length - 1]! : options[i]!
 }
