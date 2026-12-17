@@ -84,7 +84,7 @@ def test_only_a_link_of_the_app_types_a_prompt_in_a_new_session():
     index = _src("pages", "sessions", "index.tsx")
     assert re.search(r"if \(!prompt \|\| [^\n]*\|\| !takePrompt\(prompt\)\) return\n\s+prefillDraft\(", index)
     # the only other text typed for the user: what another app shared to the installed one, never in a browser tab
-    assert re.search(r"takeShare\(\)\.then\(\(s\) => \{\n\s+if \(!s\) return [^\n]*\n\s+if \(s\.text\) prefillDraft\(", index)
+    assert re.search(r"takeShare\(shared\)\.then\(\(s\) => \{\n\s+if \(!s\) return [^\n]*\n\s+if \(s\.text\) prefillDraft\(", index)
     share = _fn((WEB / "pwa" / "share.ts").read_text(encoding="utf-8"), "export async function takeShare(")
     assert share.index("if (!isStandalone())") < share.index("caches.open(")
     assert index.count("prefillDraft(") == 2
