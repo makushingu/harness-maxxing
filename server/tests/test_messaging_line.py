@@ -206,6 +206,12 @@ def test_group_mention(ln):
     assert ch.calls == []                                             # no profile lookup in groups
 
 
+def test_a_mention_of_a_bot_with_an_emoji_in_its_name_keeps_the_command():
+    """LINE counts the mention in UTF-16 units: "@Bot😀" is 6 of them, and the "/" after it is never eaten."""
+    assert line._cut_mention("@Bot😀/help", 0, 6) == "/help"
+    assert line._cut_mention("😀 @Bot😀 /help", 3, 6) == "😀  /help"
+
+
 def test_postback_and_follow(ln):
     core, ch = ln
     run(deliver(core, ch, ev(kind="postback", eid="p1", postback={"data": "al:12:ok"}),

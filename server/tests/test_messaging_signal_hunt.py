@@ -142,7 +142,7 @@ def test_a_vote_in_note_to_self_counts_when_finish_link_gave_only_the_number(mx)
         ch._proc = proc
         core.spawn(ch._read(proc))
         await ch.send(ME, "1 = Yes · 2 = No")
-        core._choices[("signal", ME)] = (time.time(), [("Yes", "y"), ("No", "n")])
+        core._choices[("signal", ME)] = (time.time(), [("Yes", "y"), ("No", "n")], ["9000"], False)
         react = _env(src=ME, uuid=ACI, sync={"timestamp": 9100, "destination": ME, "destinationUuid": ACI,
                                              "reaction": {"emoji": "👍", "targetAuthor": ME,
                                                           "targetSentTimestamp": 9000, "isRemove": False}})
@@ -163,7 +163,7 @@ def test_a_thumbs_up_with_a_skin_tone_answers_the_choice(mx):
         ch._proc = proc
         core.spawn(ch._read(proc))
         await ch.send(ANN, "1 = Yes · 2 = No")
-        core._choices[("signal", ANN)] = (time.time(), [("Yes", "y"), ("No", "n")])
+        core._choices[("signal", ANN)] = (time.time(), [("Yes", "y"), ("No", "n")], ["7000"], False)
         for k, emoji in enumerate(("👍🏽", "👎🏻")):
             proc.feed({"jsonrpc": "2.0", "method": "receive", "params": {"account": ME, "envelope": _env(
                 {"timestamp": 7100 + k, "reaction": {"emoji": emoji, "targetAuthor": ME,

@@ -374,6 +374,10 @@ class SignalChannel(Channel):
         values["number"] = number
         running = (getattr(self.core, "channels", None) or {}).get(CID)
         if isinstance(running, SignalChannel) and running._alive():
+            if running._account().get("number") == number and not re.sub(r"\D", "", values.get("code") or ""):
+                # this number is the account already: saving other options must not ask Signal for a new SMS
+                return {"name": number, "mode": "register", "registered": True,
+                        "next": "Registered. Write to this number from your own Signal and send the link code."}
             return await running._register_step(values)
         return {"name": number, "mode": "register",
                 "next": "Harness installs signal-cli, then asks Signal for a code by SMS (see this screen)."}
@@ -466,6 +470,12 @@ class SignalChannel(Channel):
     async def _run_once(self) -> str:
         """Run signal-cli until it exits (or the work of this run is done). Returns "again", "stop" or "exited"."""
         if not self._account() and self.mode == "link":
+            if await asyncio.to_thread(store.unreadable, CID):
+                # no account only because the state cannot be read: never wipe the keys of a linked account
+                self._acct = None
+                self._set_state("error", "The Signal state (messaging/signal.json) cannot be read: nothing was "
+                                         "deleted. Repair or remove it, then restart Signal.")
+                return "stop"
             # a fresh link: leftovers of an earlier account would make finishLink refuse ("already exists")
             await asyncio.to_thread(self._wipe_data)
         try:
@@ -505,10 +515,16 @@ class SignalChannel(Channel):
                         store.set_secret(CID, key, None)
             await asyncio.to_thread(drop)
             try:
-                await self._call("listAccounts", {}, account=False)
+                got = await self._call("listAccounts", {}, account=False)
             except ChannelError as e:
-                if e.code == "not_connected":
-                    return "exited"
+                if e.code != "not_connected":              # not_connected: the process ended, the next run says why
+                    self._set_state("error", f"signal-cli does not answer: {_mask(e)}")
+                return "exited"
+            number = str(self._account().get("number") or "")
+            if isinstance(got, list) and number and number not in {str((a or {}).get("number") or "")
+                                                                   for a in got if isinstance(a, dict)}:
+                self._set_state("error", f"signal-cli does not know the account {_mask(number)}: set Signal up again.")
+                return "exited"
             self._seen = time.time()
             self._set_state("connected", "")
             await asyncio.to_thread(self._prune)
@@ -769,13 +785,13 @@ class SignalChannel(Channel):
         return bool(_LINK_CODE.search(inc.text or "")) and store.pending_link(CID) is not None
 
     async def _vote(self, inc: Incoming, emoji: str) -> None:
-        """👍 / 👎 on a message of the bot while a numbered choice waits = answer 1 / 2."""
+        """👍 / 👎 on a message of the numbered choice that waits = answer 1 / 2."""
         if inc.user not in store.settings(CID)["owners"]:
             return
         from ..core import CHOICE_TTL
         got = (getattr(self.core, "_choices", None) or {}).get((CID, inc.chat))
-        if not got or time.time() - got[0] >= CHOICE_TTL:
-            return
+        if not got or time.time() - got[0] >= CHOICE_TTL or len(got) < 3 or inc.reply_to not in got[2]:
+            return                                         # only a reaction on a message of the choice answers it
         inc.text = VOTE[_VARIANTS.sub("", emoji)]
         inc.files = []
         self.spawn(self.core.receive(self, inc), "signal-vote")
@@ -853,7 +869,7 @@ class SignalChannel(Channel):
             if reaction.get("isRemove") or _VARIANTS.sub("", emoji) not in VOTE or target not in self._own:
                 return None
             return Incoming(chat=chat, user=user, msg_id=ts, user_name=name, thread=thread, private=private,
-                            mentioned=True), emoji
+                            mentioned=True, reply_to=target), emoji
         text = self._text(data, me)
         inc = Incoming(chat=chat, user=user, text=text, msg_id=ts, user_name=name, thread=thread, private=private,
                        mentioned=mentioned)
@@ -891,17 +907,21 @@ class SignalChannel(Channel):
         text = str(data.get("message") or "")
         mentions = sorted((m for m in data.get("mentions") or [] if isinstance(m, dict)),
                           key=lambda m: int(m.get("start") or 0))
-        out, k = [], 0
+        out, k, dropped = [], 0, False
         for ch in text:
             if ch == "\ufffc" and k < len(mentions):
                 m = mentions[k]
                 k += 1
                 if {str(m.get("number") or ""), str(m.get("uuid") or "")} & me:
+                    dropped = True
                     continue
                 out.append("@" + str(m.get("name") or m.get("number") or "someone"))
+            elif dropped and ch in " \t" and (not out or out[-1] in " \t\n"):
+                pass                                       # the space left by the removed mention, only that one
             else:
                 out.append(ch)
-        return re.sub(r"\s{2,}", " ", "".join(out)).strip() if mentions else text.strip()
+            dropped = False
+        return "".join(out).strip()
 
     def _remember(self, chat: str, ts: str, author: str) -> None:
         if author:
@@ -1072,8 +1092,9 @@ class SignalChannel(Channel):
             raise ChannelError("Signal did not download this file (too big, or expired)", "missing")
         if not f.name:
             ext = Path(ref).suffix or _ext(f.mime)
-            if ext and not dest.name.endswith(ext):
-                dest = dest.with_name(dest.name + ext)
+            if ext and not dest.name.endswith(ext):          # a name of its own: an earlier file of the message is kept
+                from ..core import _unique
+                dest = await asyncio.to_thread(_unique, dest.with_name(dest.name + ext))
         try:
             await asyncio.to_thread(_move, src, dest)      # it lives in the topic now
         except BaseException:

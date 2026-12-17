@@ -409,7 +409,7 @@ def test_a_thumbs_up_on_a_numbered_choice_answers_it(linked):
         await ch._on_envelope(env(src=ME, uuid=ACI, sync=react))           # no choice waiting: nothing
         await core.settle()
         assert core.received == []
-        core._choices[("signal", ME)] = (time.time(), [("Yes", "al:1:ok"), ("No", "al:1:no")])
+        core._choices[("signal", ME)] = (time.time(), [("Yes", "al:1:ok"), ("No", "al:1:no")], ["3000"], False)
         await ch._on_envelope(env(src=ME, uuid=ACI, sync={**react, "timestamp": 3002}))
         down = {**react, "timestamp": 3003, "reaction": {**react["reaction"], "emoji": "👎"}}
         await ch._on_envelope(env(src=ME, uuid=ACI, sync=down))
@@ -543,3 +543,99 @@ def test_a_restart_while_the_sms_code_is_awaited_sends_no_second_sms(mx):
         return proc
     proc = run(go())
     assert proc.calls("register") == [] and ch.health()["state"] == "waiting_code"
+
+
+def test_an_unreadable_state_file_never_wipes_the_linked_account(mx):
+    store.update("signal", enabled=True, options={"mode": "link"})
+    store.change("signal", lambda d: d.__setitem__("account", {"number": ME, "aci": ACI, "mode": "link"}))
+    keys = sig.data_dir() / "data" / "accounts.json"
+    keys.parent.mkdir(parents=True, exist_ok=True)
+    keys.write_text("{}")
+    store._path("signal").write_text("{corrupt")
+    ch = sig.SignalChannel(FakeCore())
+
+    async def spawn():
+        raise OSError("no signal-cli here")
+    ch._spawn = spawn
+    run(ch._run_once())
+    assert keys.exists()                                          # the keys of the account are still there
+    assert ch.health()["state"] == "error" and "cannot be read" in ch.health()["error"]
+
+
+def test_saving_the_settings_again_sends_no_sms_for_the_registered_number(mx, monkeypatch):
+    monkeypatch.setattr(sig, "machine", lambda: "x86_64")
+    num = "+33633333333"
+    store.update("signal", enabled=True, options={"mode": "register", "number": num})
+    store.change("signal", lambda d: d.__setitem__("account", {"number": num, "aci": "", "mode": "register"}))
+    core = FakeCore()
+    ch = sig.SignalChannel(core)
+    core.channels["signal"] = ch
+
+    async def go():
+        proc = attach(ch)
+        ch._set_state("connected", "")
+        got = await sig.SignalChannel(core).check({"mode": "register", "number": num, "places": "none"})
+        return proc, got
+    proc, got = run(go())
+    assert proc.calls("register") == [] and got["registered"] is True
+    assert ch.health()["state"] == "connected"
+
+
+def test_a_thumbs_up_on_an_older_message_of_the_bot_does_not_answer_the_choice(linked):
+    core, ch = linked
+    stamps = iter([100, 102])
+
+    async def go():
+        attach(ch, lambda req: {"result": {"timestamp": next(stamps)}})
+        await ch.send(ME, "An earlier answer")
+        await ch.send(ME, "Approve? 1 = Yes · 2 = No")
+        core._choices[("signal", ME)] = (time.time(), [("Yes", "al:1:ok"), ("No", "al:1:no")], ["102"], False)
+        react = {"timestamp": 103, "destinationNumber": ME,
+                 "reaction": {"emoji": "👍", "targetAuthorUuid": ACI, "targetSentTimestamp": 100, "isRemove": False}}
+        await ch._on_envelope(env(src=ME, uuid=ACI, sync=react))
+        await core.settle()
+    run(go())
+    assert core.received == []
+
+
+def test_a_mention_keeps_the_line_breaks_and_indentation_of_the_message(linked):
+    _, ch = linked
+    data = {"timestamp": 1703, "message": "￼ look:\ndef f():\n    return 1\n\nend, ￼ ok",
+            "groupInfo": {"groupId": "Z3JvdXA=", "type": "DELIVER"},
+            "mentions": [{"uuid": ACI, "number": ME, "start": 0, "length": 1},
+                         {"uuid": ACI, "number": ME, "start": 37, "length": 1}]}
+    inc, _ = ch._map(env(data))
+    assert inc.text == "look:\ndef f():\n    return 1\n\nend, ok"
+
+
+def test_a_list_accounts_that_fails_is_not_connected(linked):
+    _, ch = linked
+
+    async def timeout(method, params, **kw):
+        raise ChannelError("Signal did not answer in time", "timeout")
+    ch._call = timeout
+    assert run(asyncio.wait_for(ch._work(), 2)) == "exited"
+    assert ch.health()["ok"] is False and ch.health()["state"] == "error"
+
+    async def other(method, params, **kw):
+        return [{"number": "+33699999999"}]
+    ch._call = other
+    assert run(asyncio.wait_for(ch._work(), 2)) == "exited"
+    assert ch.health()["state"] == "error" and "does not know the account" in ch.health()["error"]
+def test_two_unnamed_attachments_of_one_message_keep_both_files(linked):
+    from maxxing import config
+    from maxxing.messaging import core
+    _, ch = linked
+    src = sig.data_dir() / "attachments"
+    src.mkdir(exist_ok=True)
+    (src / "a1").write_bytes(b"ONE")
+    (src / "a2").write_bytes(b"TWO")
+    (config.workspace() / "p" / "t").mkdir(parents=True, exist_ok=True)
+    inc = Incoming(chat="c", user="u", msg_id="1700")
+
+    async def go():
+        return [await core.Core._download(None, ch, FileIn(ref=r, mime="image/jpeg"), "p/t", inc) for r in ("a1", "a2")]
+    got = run(go())
+    assert got[0] != got[1] and got[0].suffix == got[1].suffix == ".jpg"
+    assert [p.read_bytes() for p in got] == [b"ONE", b"TWO"]
+    assert sorted(p.name for p in got[0].parent.iterdir()) == ["file-1700-2.jpg", "file-1700.jpg"]

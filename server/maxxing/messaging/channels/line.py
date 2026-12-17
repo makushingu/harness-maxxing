@@ -44,6 +44,7 @@ CID = "line"
 API_DEFAULT = "https://api.line.me"
 DATA_API_DEFAULT = "https://api-data.line.me"
 TEXT_MAX = 5000                    # a text message
+MESSAGES_MAX = 5                   # messages in one reply or push
 QUICK_MAX = 13                     # quick reply items
 LABEL_MAX = 20                     # quick reply label
 DATA_MAX = 300                     # postback data / displayText
@@ -91,12 +92,10 @@ def signature(secret: str, body: bytes) -> str:
 
 
 def _cut_mention(text: str, index: int, length: int) -> str:
-    """Remove text[index:index+length] when it is the mention ("@Bot"). LINE counts in UTF-16 code units: the same as
-    Python characters unless the text has emojis before the mention, so both readings are tried."""
+    """Remove text[index:index+length] when it is the mention ("@Bot"). LINE counts in UTF-16 code units (an emoji
+    outside the BMP is 2), before the mention as in the bot's own name: always read that way."""
     if index < 0 or length <= 0:
         return text
-    if text[index:index + length].startswith("@"):
-        return text[:index] + text[index + length:]
     u = text.encode("utf-16-le")
     if u[2 * index:2 * (index + length)].decode("utf-16-le", "ignore").startswith("@"):
         return (u[:2 * index] + u[2 * (index + length):]).decode("utf-16-le", "ignore")
@@ -109,6 +108,22 @@ def _fit(text: str, n: int) -> str:
         return text
     u = text.encode("utf-16-le")
     return text if len(u) <= 2 * n else u[:2 * n].decode("utf-16-le", "ignore")
+
+
+def _parts(text: str, n: int) -> list[str]:
+    """`text` in pieces of at most `n` UTF-16 code units each (the core cuts in characters: a text rich in emojis
+    can be twice as long for LINE), never half an emoji."""
+    if len(text) * 2 <= n:
+        return [text]
+    out, cur, used = [], [], 0
+    for c in text:
+        k = 2 if ord(c) > 0xFFFF else 1
+        if used + k > n:
+            out.append("".join(cur))
+            cur, used = [], 0
+        cur.append(c)
+        used += k
+    return [*out, "".join(cur)] if cur else out
 
 
 def _source(ev: dict) -> tuple[str, str, str]:
@@ -456,18 +471,19 @@ class LineChannel(Channel):
     async def send(self, chat: str, text: str, *, thread: str | None = None, reply_to: str | None = None,
                    buttons: list[list[Button]] | None = None, silent: bool = False,
                    incoming: Incoming | None = None) -> Sent | None:
-        msg: dict[str, Any] = {"type": "text", "text": _fit(text or "…", TEXT_MAX)}
+        msgs: list[dict[str, Any]] = [{"type": "text", "text": t} for t in _parts(text or "…", TEXT_MAX)[:MESSAGES_MAX]]
+        msg = msgs[0]
         qt = self._quotes.get(str(reply_to)) if reply_to else None
         if not qt and incoming is not None and reply_to and reply_to == incoming.msg_id:
             qt = incoming.extra.get("quote_token")
         if qt:
             msg["quoteToken"] = qt
         if items := self._quick(buttons):
-            msg["quickReply"] = {"items": items}
+            msgs[-1]["quickReply"] = {"items": items}
         if tok := self._take_token(incoming, chat):
             try:
                 got = await self._api("POST", "/v2/bot/message/reply",
-                                      json={"replyToken": tok, "messages": [msg], "notificationDisabled": silent})
+                                      json={"replyToken": tok, "messages": msgs, "notificationDisabled": silent})
                 return self._sent(got, chat)
             except ChannelError as e:
                 if e.code != "reply_token":
@@ -475,7 +491,7 @@ class LineChannel(Channel):
                 log.info("line: reply token refused, pushing instead")
         try:
             got = await self._api("POST", "/v2/bot/message/push", retry_key=str(uuid.uuid4()),
-                                  json={"to": chat, "messages": [msg], "notificationDisabled": silent})
+                                  json={"to": chat, "messages": msgs, "notificationDisabled": silent})
         except ChannelError as e:
             if e.code in ("quota", "auth"):
                 self._error = str(e)

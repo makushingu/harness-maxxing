@@ -345,3 +345,15 @@ def test_an_opencode_zen_or_go_key_reaches_opencode_and_maxxing_code(mx):
         assert not providers.engine_env(cfg, "codex", "gpt-6").get("OPENCODE_API_KEY")      # never another engine's
     only_go = _keys(mx, **{"opencode-go": ("MY_OPENCODE", "oc-key")})
     assert providers.billing(only_go, "opencode", "opencode-go/kimi-k2.6") == "opencode-go"
+
+
+def test_an_approved_mcp_json_reaches_other_engines_without_a_claude_json(claude_home, mx, monkeypatch):
+    """Claude Code never started on this server (no ~/.claude.json): the folder's approved servers still go."""
+    from maxxing.engines import claude_mcp_auto, contract, mcp_bridge
+    monkeypatch.setattr(claude_mcp_auto, "_cfg_file", lambda: mx["tmp"] / "absent" / ".claude.json")
+    folder = mx["ws"] / "proj"
+    (folder / ".claude").mkdir(parents=True)
+    (folder / ".mcp.json").write_text(json.dumps({"mcpServers": {"projecttools": {"command": "pt-mcp"}}}))
+    (folder / ".claude" / "settings.json").write_text(json.dumps({"enabledMcpjsonServers": ["projecttools"]}))
+    out, _ = mcp_bridge.servers(contract.TurnSpec(session="s", cwd=str(folder)), str(folder), "grok")
+    assert out.get("projecttools", {}).get("command") == "pt-mcp", out

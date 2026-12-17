@@ -104,3 +104,25 @@ def test_vibe_is_listed_and_installs_with_uv_or_a_python_of_its_own(mx, monkeypa
     monkeypatch.setattr(vibe.shutil, "which", lambda n: None)
     ok, why = vibe.install()
     assert not ok and "Python 3.12" in why
+
+
+def test_a_failed_reinstall_of_vibe_keeps_the_one_that_works(mx, monkeypatch):
+    """No network (pip fails) or no Python: the installed Vibe is still there, and still where its scripts say."""
+    monkeypatch.delenv("MAXXING_VIBE_BIN", raising=False)
+    exe = vibe.home() / vibe.BIN_PATH
+    exe.parent.mkdir(parents=True)
+    exe.write_text("working")
+
+    def fake_run(argv, **kw):
+        if argv[1] == "venv":
+            (vibe.home() / "venv" / "bin").mkdir(parents=True)
+            return type("P", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+        return type("P", (), {"returncode": 1, "stdout": "", "stderr": "network is unreachable"})()
+    monkeypatch.setattr(vibe.subprocess, "run", fake_run)
+    monkeypatch.setattr(vibe.shutil, "which", lambda n: "/x/uv" if n == "uv" else None)
+    assert vibe.install() == (False, "network is unreachable")
+    assert exe.read_text() == "working" and vibe.binary() == str(exe)
+    monkeypatch.setattr(vibe.shutil, "which", lambda n: None)
+    monkeypatch.setattr(vibe, "_python", lambda: None)
+    assert not vibe.install()[0] and exe.read_text() == "working"
+    assert [p.name for p in vibe.home().iterdir()] == ["venv"]

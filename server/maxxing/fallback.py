@@ -158,7 +158,11 @@ def plan(meta: dict, cfg: dict, agent: dict | None, item: dict, engine: str, mod
     why = WHY.get(kind, "it cannot run this turn")
     keep = {k: item[k] for k in ("refs", "silent_ok", "relay") if item.get(k)}
     to_m = to + (f" ({mdl})" if mdl else "")
-    return {"text": CONTINUE_TEXT.format(label=frm, why=why), "attachments": [], "source": SOURCE, "kind": "user",
+    said = CONTINUE_TEXT.format(label=frm, why=why)
+    files: list = []
+    if kind == "refused":           # the engine never started: the next one has not seen the task, it gets it whole
+        said, files = str(item.get("text") or "") or said, list(item.get("attachments") or [])
+    return {"text": said, "attachments": files, "source": SOURCE, "kind": "user",
             "at": time.time(), "sender": {"kind": "system"}, "shown": SHOWN.format(label=to_m), **keep,
             "fallback": {"engine": eng, "model": mdl, "tried": tried, "from": engine, "why": kind,
                          "note": f"{frm} stopped ({why}): {to_m} carries on with this task (engine fallback)."}}

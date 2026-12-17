@@ -151,3 +151,20 @@ def test_a_chain_never_loops_between_engines(monkeypatch):
         assert seen == want, chain
     # an entry with its own model is still another choice for an engine that ran with a different one
     assert fallback.next_entry(["claude-code:sonnet"], ["claude-code:opus"], "codex", "gpt-5") == ("claude-code", "sonnet")
+
+
+def test_a_refused_first_turn_hands_the_task_itself_to_the_next_engine(monkeypatch):
+    """An engine that refuses the turn never started it: the next one is given the prompt and its files, not
+    "carry on with the task above" about a task it has never seen (and so on along the chain)."""
+    from maxxing.sessions import store
+    monkeypatch.setattr(fallback, "ready", lambda eid: True)
+    monkeypatch.setattr(store, "unattended", lambda meta: True)
+    item = {"kind": "user", "text": "Summarise REPORTXYZ", "attachments": ["/w/a.pdf"]}
+    nxt = fallback.plan({"fallback": ["claude-code", "opencode"]}, {}, None, item, "codex", "", "", "", refused=True)
+    assert nxt["text"] == "Summarise REPORTXYZ" and nxt["attachments"] == ["/w/a.pdf"]
+    again = fallback.plan({"fallback": ["claude-code", "opencode"]}, {}, None, nxt, "claude-code", "", "", "",
+                          refused=True)
+    assert again["text"] == "Summarise REPORTXYZ" and again["attachments"] == ["/w/a.pdf"]
+    monkeypatch.setattr(fallback, "failure_kind", lambda *a: "limit")    # a turn that ran: it carries on
+    late = fallback.plan({"fallback": ["claude-code"]}, {}, None, item, "codex", "", "", "")
+    assert late["text"].startswith("Codex stopped") and late["attachments"] == []

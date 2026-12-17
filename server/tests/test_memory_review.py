@@ -621,3 +621,19 @@ def test_sessions_with_damaged_dates_do_not_stop_the_daily_reads(client, topic, 
     assert [p for p, _ in mr._learnable()] == [T]
     model.answers = [{"skills": [], "rules": []}]
     assert "skills" in mr.learn(T)
+
+
+def test_learn_write_never_replaces_a_skill_of_the_folder(mx, monkeypatch, capsys):
+    from maxxing import cli
+    own = config.workspace() / T / ".claude" / "skills" / "deploy-prod" / "SKILL.md"
+    own.parent.mkdir(parents=True)
+    own.write_text("---\nname: deploy-prod\n---\nmine\n")
+    skill = {"name": "Deploy Prod", "description": "d", "steps": ["x"]}
+    other = {"name": "Ship It", "description": "d", "steps": ["y"]}
+    monkeypatch.setattr(mr, "learn", lambda path, model="haiku": {"skills": [skill, other, dict(other, steps=["z"])],
+                                                                  "rules": []})
+    assert cli.main(["memory-review", "learn", T, "--write"]) == 0
+    assert own.read_text() == "---\nname: deploy-prod\n---\nmine\n"
+    res = json.loads(capsys.readouterr().out)
+    assert [p.rsplit("/", 2)[-2] for p in res["written"]] == ["ship-it"] and len(res["skipped"]) == 2
+    assert "1. y" in (own.parent.parent / "ship-it" / "SKILL.md").read_text()

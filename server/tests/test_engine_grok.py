@@ -3,6 +3,7 @@ do is in tests/test_engine_conformance.py."""
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from maxxing.engines import acp, contract, grok
@@ -111,3 +112,67 @@ def test_a_turn_past_its_budget_says_it_could_only_be_checked_at_its_end(mx):
     res = evs[-1]
     assert res["stop_reason"] == "budget" and res["cost_usd"] > 0.001, (evs, p.stderr)
     assert any(e["type"] == "note" and "went past its budget" in e["text"] for e in evs), evs
+
+
+def test_grok_version_never_changes_the_home_of_the_whole_server(mx, monkeypatch, tmp_path):
+    """Two visits of the engines page at once ask its version in two threads: HOME stays the server's."""
+    import subprocess
+    import threading
+    from maxxing.engines import helper
+    b = tmp_path / "grok"
+    b.write_text("")
+    monkeypatch.setenv(grok.BIN_ENV, str(b))
+    monkeypatch.setattr(helper, "_versions", {})
+    home, gate, seen = os.environ.get("HOME"), threading.Barrier(2, timeout=5), []
+
+    def run(argv, **kw):
+        seen.append((os.environ.get("HOME"), (kw.get("env") or {}).get("HOME")))
+        gate.wait()
+        return subprocess.CompletedProcess(argv, 0, "grok 1.2.3\n", "")
+    monkeypatch.setattr(helper.subprocess, "run", run)
+    got: list = []
+    threads = [threading.Thread(target=lambda: got.append(grok.version())) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert got == ["1.2.3", "1.2.3"] and os.environ.get("HOME") == home
+    assert all(server == home and own and own != home for server, own in seen), seen
+
+
+def test_a_grok_error_without_data_is_said_and_a_lost_session_still_resumes(mx, monkeypatch):
+    """A JSON-RPC error without `data` (a lost session: "Path not found.") goes on as it came, no KeyError."""
+    seen: list = []
+    t = grok.Turn.__new__(grok.Turn)
+    t.model, t.thread, t.errors = "openrouter/x-ai/grok-4", "t", []
+    monkeypatch.setattr(acp.Turn, "_reply", lambda self, what, msg: seen.append((what, msg)))
+    lost = {"id": 2, "error": {"code": -32603, "message": "Path not found."}}
+    fail = {"id": 3, "error": {"code": -32603, "message": "Internal error"}}
+    t._reply("session", lost)
+    t._reply("prompt", fail)
+    assert seen == [("session", lost), ("prompt", fail)]
+
+
+def test_a_grok_decompression_past_its_time_is_a_failed_install(mx, monkeypatch):
+    """A slow machine: the decompression times out -> (False, why), and no half-written program is left."""
+    import subprocess
+    system, arch = "linux", "x64"
+    br = grok.home() / "npm" / "node_modules" / "@xai-official" / f"grok-{system}-{arch}" / "bin" / "grok.br"
+
+    def npm_install(mod, spec, version_):
+        br.parent.mkdir(parents=True)
+        br.write_bytes(b"x")
+        return True, ""
+
+    def run(argv, **kw):
+        Path(argv[-1]).write_bytes(b"half")
+        raise subprocess.TimeoutExpired(argv, kw.get("timeout"))
+    monkeypatch.setattr(grok.helper, "node", lambda: "node")
+    monkeypatch.setattr(grok.helper, "node_version", lambda node: (22, 0, 0))
+    monkeypatch.setattr(grok.helper, "machine", lambda: (system, arch))
+    monkeypatch.setattr(grok.helper, "npm_install", npm_install)
+    monkeypatch.setattr(grok.subprocess, "run", run)
+    ok, msg = grok.install()
+    out = grok.home() / grok.BIN_PATH
+    assert not ok and "decompress" in msg, msg
+    assert not out.exists() and not out.with_name(out.name + ".tmp").exists()

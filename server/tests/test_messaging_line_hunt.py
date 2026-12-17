@@ -74,8 +74,19 @@ def test_text_and_labels_fit_in_utf16_units(ln):
     run(ch.send("U111", "😀" * 4900, buttons=[[Button("🚀" * 15, "a:1")]]))
     msg = body_of(ch.calls[0])["messages"][0]
     assert _u16(msg["text"]) <= line.TEXT_MAX and msg["text"].startswith("😀") and "�" not in msg["text"]
-    label = msg["quickReply"]["items"][0]["action"]["label"]
+    label = body_of(ch.calls[0])["messages"][-1]["quickReply"]["items"][0]["action"]["label"]
     assert _u16(label) <= line.LABEL_MAX and label == "🚀" * 10
+
+
+def test_a_text_rich_in_emojis_is_sent_whole_in_several_messages(ln):
+    _, ch = ln
+    ch._quota_at = 10 ** 12
+    mock(ch, lambda req: httpx.Response(200, json={"sentMessages": [{"id": "s"}]}))
+    run(ch.send("U111", "😀" * 2600 + "END", buttons=[[Button("ok", "a:1")]]))
+    msgs = body_of(ch.calls[0])["messages"]
+    assert "".join(m["text"] for m in msgs) == "😀" * 2600 + "END"
+    assert all(_u16(m["text"]) <= line.TEXT_MAX for m in msgs) and len(msgs) == 2
+    assert "quickReply" in msgs[-1] and "quickReply" not in msgs[0]
 
 
 def test_a_malformed_event_never_drops_the_others(ln):
