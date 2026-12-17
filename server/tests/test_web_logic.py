@@ -57,6 +57,12 @@ def test_a_zone_the_browser_refuses_falls_back_instead_of_throwing(tmp_path):
     assert out == [True, "11/16/26, 8:00 AM"]
 
 
+def test_a_legacy_zone_of_the_browser_is_listed_under_the_name_the_server_accepts(tmp_path):
+    out = _run_ts(tmp_path, WEB / "lib" / "timezones.ts", """const zones = m.timezoneOptions().map((o) => o.value)
+        return [m.canonicalTimezone('Asia/Calcutta'), m.canonicalTimezone('Europe/Paris'), zones.includes('Asia/Calcutta'),
+                zones.includes('Asia/Kolkata'), zones.length === new Set(zones).size]""")
+    assert out == ["Asia/Kolkata", "Europe/Paris", False, True, True]
+
 def test_a_task_whose_project_is_gone_is_listed_where_it_is_counted(tmp_path):
     out = _run_ts(tmp_path, WEB / "features" / "tasks" / "model.ts", """
         const task = (id, project_id) => ({ id, title: id, notes: '', status: 'todo', priority: 0, project_id, labels: [], due: null })

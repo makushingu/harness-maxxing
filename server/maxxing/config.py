@@ -43,6 +43,18 @@ TEMPLATES_DIR = CODE / "templates"
 # localtime` makes /etc/localtime point at itself (the server falls back to UTC, cron fires an hour or more off).
 # `Factory` is a placeholder zone that browsers refuse (Intl.DateTimeFormat throws: the Crons page broke).
 PSEUDO_ZONES = ("localtime", "posixrules", "Factory")
+# Old names that browsers still report (Chrome/V8 use the CLDR names: Asia/Calcutta for India) but that a
+# system without tzdata-legacy no longer ships: the zone is stored, and handed to timedatectl, under its IANA name.
+LEGACY_ZONES = {
+    "Africa/Asmera": "Africa/Asmara", "America/Buenos_Aires": "America/Argentina/Buenos_Aires",
+    "America/Catamarca": "America/Argentina/Catamarca", "America/Cordoba": "America/Argentina/Cordoba",
+    "America/Godthab": "America/Nuuk", "America/Indianapolis": "America/Indiana/Indianapolis",
+    "America/Jujuy": "America/Argentina/Jujuy", "America/Louisville": "America/Kentucky/Louisville",
+    "America/Mendoza": "America/Argentina/Mendoza", "Asia/Calcutta": "Asia/Kolkata", "Asia/Katmandu": "Asia/Kathmandu",
+    "Asia/Rangoon": "Asia/Yangon", "Asia/Saigon": "Asia/Ho_Chi_Minh", "Atlantic/Faeroe": "Atlantic/Faroe",
+    "Europe/Kiev": "Europe/Kyiv", "Europe/Uzhgorod": "Europe/Kyiv", "Europe/Zaporozhye": "Europe/Kyiv",
+    "Pacific/Enderbury": "Pacific/Kanton", "Pacific/Ponape": "Pacific/Pohnpei", "Pacific/Truk": "Pacific/Chuuk",
+}
 PUBLIC_URL_RE = re.compile(r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[^\s]*)?$")   # shared by PUT /api/settings and init
 
 DEFAULT_CONFIG: dict[str, Any] = {
