@@ -34,12 +34,15 @@ export function SecretInput({ className, autoComplete = 'off', onValueChange, ..
   ) as React.ComponentProps<'textarea'>
   const onPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const text = e.clipboardData.getData('text').replace(/\r\n?/g, '\n')
-    // A line break only at the start or the end (copied from a terminal, a mail): one line, the input drops it.
-    if (!onValueChange || !text.replace(/^\n+|\n+$/g, '').includes('\n')) return
-    e.preventDefault()
+    if (!onValueChange || !text.includes('\n')) return
     const el = e.currentTarget
+    const next = el.value.slice(0, el.selectionStart ?? el.value.length) + text + el.value.slice(el.selectionEnd ?? el.value.length)
+    // A line break only at the start or the end of the whole value (copied from a terminal, a mail): one line, the
+    // input drops it. Inside the value (pasted after the first line of a key): a text area keeps it.
+    if (!next.replace(/^\n+|\n+$/g, '').includes('\n')) return
+    e.preventDefault()
     switched.current = true
-    onValueChange(el.value.slice(0, el.selectionStart ?? el.value.length) + text + el.value.slice(el.selectionEnd ?? el.value.length))
+    onValueChange(next)
   }
   return (
     <div className={cn('relative', className)}>
