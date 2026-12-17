@@ -606,3 +606,19 @@ def test_a_mention_keeps_the_line_breaks_and_indentation_of_the_message(linked):
                          {"uuid": ACI, "number": ME, "start": 37, "length": 1}]}
     inc, _ = ch._map(env(data))
     assert inc.text == "look:\ndef f():\n    return 1\n\nend, ok"
+
+
+def test_a_list_accounts_that_fails_is_not_connected(linked):
+    _, ch = linked
+
+    async def timeout(method, params, **kw):
+        raise ChannelError("Signal did not answer in time", "timeout")
+    ch._call = timeout
+    assert run(asyncio.wait_for(ch._work(), 2)) == "exited"
+    assert ch.health()["ok"] is False and ch.health()["state"] == "error"
+
+    async def other(method, params, **kw):
+        return [{"number": "+33699999999"}]
+    ch._call = other
+    assert run(asyncio.wait_for(ch._work(), 2)) == "exited"
+    assert ch.health()["state"] == "error" and "does not know the account" in ch.health()["error"]

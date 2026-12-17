@@ -515,10 +515,16 @@ class SignalChannel(Channel):
                         store.set_secret(CID, key, None)
             await asyncio.to_thread(drop)
             try:
-                await self._call("listAccounts", {}, account=False)
+                got = await self._call("listAccounts", {}, account=False)
             except ChannelError as e:
-                if e.code == "not_connected":
-                    return "exited"
+                if e.code != "not_connected":              # not_connected: the process ended, the next run says why
+                    self._set_state("error", f"signal-cli does not answer: {_mask(e)}")
+                return "exited"
+            number = str(self._account().get("number") or "")
+            if isinstance(got, list) and number and number not in {str((a or {}).get("number") or "")
+                                                                   for a in got if isinstance(a, dict)}:
+                self._set_state("error", f"signal-cli does not know the account {_mask(number)}: set Signal up again.")
+                return "exited"
             self._seen = time.time()
             self._set_state("connected", "")
             await asyncio.to_thread(self._prune)
