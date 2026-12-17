@@ -24,3 +24,13 @@ def test_hub_alone_shows_the_status(mx, capsys):
     a = p.parse_args([])
     assert cmd_hub._run(a, a.cmd or "status", None, hub) == 0
     assert "This server: 4 CPU" in capsys.readouterr().out
+
+
+def test_an_incus_that_does_not_answer_is_not_a_missing_device(monkeypatch):
+    import pytest
+    from maxxing.hub import incus
+    monkeypatch.setattr(incus, "run", lambda args, **kw: (124, "", "incus config: no answer after 30 s"))
+    with pytest.raises(incus.IncusError):
+        incus.remove_device("hm-alice", "share")
+    monkeypatch.setattr(incus, "run", lambda args, **kw: (1, "", "Error: Device doesn't exist"))
+    assert incus.remove_device("hm-alice", "share") is False

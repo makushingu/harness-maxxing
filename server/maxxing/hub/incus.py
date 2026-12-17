@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from typing import IO, Any
@@ -146,9 +147,15 @@ def set_proxy(name: str, device: str, host_port: int, inner_port: int) -> None:
 
 
 def device_get(name: str, device: str, key: str) -> str | None:
-    """A setting of an instance's own device; None when the instance has no such device."""
-    code, out, _ = run(["config", "device", "get", name, device, key], timeout=30)
-    return out.strip() if code == 0 else None
+    """A setting of an instance's own device; None when the instance has no such device. IncusError when Incus
+    could not say (no answer, not installed, another error): never taken for "no device"."""
+    code, out, err = run(["config", "device", "get", name, device, key], timeout=30)
+    if code == 0:
+        return out.strip()
+    said = (err or out).strip()
+    if code not in (124, 127) and re.search(r"doesn't exist|does not exist|not found|cannot be retrieved", said, re.I):
+        return None
+    raise IncusError((said.splitlines() or [f"incus config device get failed ({code})"])[-1][:300])
 
 
 def set_disk(name: str, device: str, source: str, path: str) -> bool:
