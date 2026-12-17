@@ -2,7 +2,7 @@
 import * as React from 'react'
 import { useT } from '@/i18n'
 import { toast } from '@/components/ui'
-import { useClaudeStatus, useTopicSkills, type Skill } from '@/lib/queries'
+import { useChatModels, useSessionEngine, useTopicSkills, type Skill } from '@/lib/queries'
 import { EFFORTS, type Effort } from '@/lib/types'
 import type { SlashCommand } from './SlashMenu'
 import { modelLabel } from './util'
@@ -23,6 +23,8 @@ type SlashActions = {
   newChat?: boolean
   /** What "Default" runs when it is not the server's default model (an agent's conversation: the agent's model). */
   defaultModel?: string
+  /** The session's own engine ("" = Harness's): /model and /effort offer what it runs. */
+  engine?: string
   onRename?: (title: string) => void
   /** A new session only: a separate copy of the topic's repository (git worktree) on or off. */
   copy?: boolean
@@ -33,12 +35,14 @@ type SlashActions = {
 
 export function useSlashCommands(path: string, a: SlashActions): SlashCommand[] {
   const t = useT()
-  const { data: claude } = useClaudeStatus()
+  const eng = useSessionEngine(a.engine)
+  const { data: chat } = useChatModels(eng.id)
   const { data: skills } = useTopicSkills(path)
   const live = React.useRef(a)
   live.current = a
-  const models = claude?.models
-  const def = a.defaultModel || claude?.default_model || ''
+  const models = React.useMemo(() => (chat?.models || []).filter((m) => !m.missing), [chat]) // the model picker's list
+  const def = a.defaultModel || chat?.default || ''
+  const levels = React.useMemo(() => EFFORTS.filter((e) => (eng.caps?.effort || []).includes(e)), [eng.caps])
   return React.useMemo(() => {
     const out: SlashCommand[] = [
       {
@@ -47,20 +51,22 @@ export function useSlashCommands(path: string, a: SlashActions): SlashCommand[] 
         description: t('slash.model'),
         args: [
           { value: '', label: t('sessions.model.default'), hint: def ? modelLabel(def, models) : '', current: !a.model },
-          ...(models || []).map((m) => ({ value: m.id, label: m.label || modelLabel(m.id), hint: m.id, current: a.model === m.id })),
+          ...models.map((m) => ({ value: m.id, label: m.label || modelLabel(m.id), hint: m.id, current: a.model === m.id })),
         ],
         // "/model opus" works too: an alias, an id or the beginning of a label
         run: (arg) => {
           const q = arg.trim().toLowerCase()
-          const hit = !q ? '' : (models || []).find((m) => m.id === q || (m.label || '').toLowerCase().startsWith(q))?.id ?? q
+          const hit = !q ? '' : models.find((m) => m.id === q || (m.label || '').toLowerCase().startsWith(q))?.id ?? q
           live.current.onModel(hit === t('sessions.model.default').toLowerCase() ? '' : hit)
         },
       },
-      {
+    ]
+    if (levels.length)
+      out.push({
         name: 'effort',
         kind: 'action',
         description: t('slash.effort'),
-        args: (['', ...EFFORTS] as const).map((e) => ({
+        args: (['', ...levels] as const).map((e) => ({
           value: e || 'auto',
           label: t(`effort.long.${e || 'auto'}`),
           hint: t(`effort.hint.${e || 'auto'}`),
@@ -68,11 +74,10 @@ export function useSlashCommands(path: string, a: SlashActions): SlashCommand[] 
         })),
         run: (arg) => {
           const v = arg.trim().toLowerCase()
-          const level = (EFFORTS as readonly string[]).includes(v) ? (v as Effort) : ''
+          const level = (levels as readonly string[]).includes(v) ? (v as Effort) : ''
           live.current.onEffort(level)
         },
-      },
-    ]
+      })
     if (a.onPlan)
       out.push({ name: 'plan', kind: 'action', description: t(a.plan ? 'slash.planOff' : 'slash.planOn'), run: () => live.current.onPlan?.() })
     else if (a.planOff) out.push({ name: 'plan', kind: 'action', description: `${t('slash.planOn')} · ${a.planOff}`, run: () => toast.info(live.current.planOff || '') })
@@ -93,5 +98,5 @@ export function useSlashCommands(path: string, a: SlashActions): SlashCommand[] 
       out.push({ name: s.name, kind: 'skill', group: rank(s) < 2 ? 'here' : 'other', description: s.description })
     }
     return out
-  }, [t, models, def, skills, a.model, a.effort, a.plan, !!a.onPlan, a.planOff, a.copy, !!a.onCopy, !!a.onCompact, !!a.onHandoff, !!a.onNew, !!a.newChat, !!a.onRename, !!a.onTerminal, a.defaultModel]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [t, models, def, levels, skills, a.model, a.effort, a.plan, !!a.onPlan, a.planOff, a.copy, !!a.onCopy, !!a.onCompact, !!a.onHandoff, !!a.onNew, !!a.newChat, !!a.onRename, !!a.onTerminal, a.defaultModel]) // eslint-disable-line react-hooks/exhaustive-deps
 }

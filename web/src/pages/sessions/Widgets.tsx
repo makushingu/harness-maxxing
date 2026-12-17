@@ -23,8 +23,9 @@ function matchesModel(real: string, chosen: string): boolean {
 const SWITCH_WARN_TOKENS = 50_000
 
 /** Intelligence of the next turns inside the model menu: Auto (Claude Code's default) then the 5 levels. */
-function EffortRow({ effort, onEffort }: { effort: Effort | ''; onEffort: (effort: Effort | '') => void }) {
+function EffortRow({ effort, onEffort, levels }: { effort: Effort | ''; onEffort: (effort: Effort | '') => void; levels: readonly string[] }) {
   const t = useT()
+  const shown = EFFORTS.filter((e) => levels.includes(e)) // the levels of the session's engine only
   return (
     <>
       <DropdownMenuSeparator />
@@ -32,8 +33,13 @@ function EffortRow({ effort, onEffort }: { effort: Effort | ''; onEffort: (effor
         <span>{t('effort.label')}</span>
         <span>{t(`effort.long.${effort || 'auto'}`)}</span>
       </DropdownMenuLabel>
-      <div role="radiogroup" aria-label={t('effort.label')} className="mx-1 mb-1 grid grid-cols-6 gap-0.5 rounded-md bg-muted p-0.5">
-        {(['', ...EFFORTS] as const).map((e) => (
+      <div
+        role="radiogroup"
+        aria-label={t('effort.label')}
+        className="mx-1 mb-1 grid gap-0.5 rounded-md bg-muted p-0.5"
+        style={{ gridTemplateColumns: `repeat(${shown.length + 1}, minmax(0, 1fr))` }}
+      >
+        {(['', ...shown] as const).map((e) => (
           <Tooltip key={e || 'auto'} content={t(`effort.hint.${e || 'auto'}`)}>
             <button
               type="button"
@@ -100,19 +106,27 @@ export function ModelPicker({
   const { data: all_engines } = useEngines()
   // the engines that can answer now; a choice is only offered when there is one to make
   const ready = (all_engines?.engines || []).filter((e) => e.ready || e.id === eng.id)
-  const engines = onEngine && ready.length > 1 ? ready : []
-  const pickEngine = async (id: string) => {
-    if (id === eng.id) return
+  // (a session with its own engine can always come back to following Harness's, even when it is the only one ready)
+  const engines = onEngine && (ready.length > 1 || !!engine) ? ready : []
+  const confirmSwitch = async () => {
     const ctx = contextTokens ?? 0
-    if (real && ctx >= SWITCH_WARN_TOKENS) {
-      const ok = await confirm({
-        title: t('engpick.switch'),
-        // the same cost as a change of model: the new engine reads the conversation once without cache
-        description: t('sessions.switchModel.desc', { tokens: `${Math.round(ctx / 1000)}k` }),
-        confirmText: t('sessions.switchModel.confirm'),
-      })
-      if (!ok) return
+    if (!real || ctx < SWITCH_WARN_TOKENS) return true
+    return confirm({
+      title: t('engpick.switch'),
+      // the same cost as a change of model: the new engine reads the conversation once without cache
+      description: t('sessions.switchModel.desc', { tokens: `${Math.round(ctx / 1000)}k` }),
+      confirmText: t('sessions.switchModel.confirm'),
+    })
+  }
+  const pickEngine = async (id: string) => {
+    // the row marked default = follow Settings -> Engine: clears the session's own choice even when it is that same
+    // engine now (a later change of Harness's engine then moves the session too)
+    if (id === eng.active && engine) {
+      if (eng.id !== id && !(await confirmSwitch())) return
+      onEngine?.('')
+      return
     }
+    if (id === eng.id || !(await confirmSwitch())) return
     onEngine?.(id === eng.active ? '' : id)
   }
   const all = data?.models || []
@@ -174,7 +188,7 @@ export function ModelPicker({
             {eng.own ? <EngineLogo id={eng.id} label={caps?.label} className="size-3.5" /> : <Cpu className="size-3.5 shrink-0" />}
             {/* narrow composer (the gauge's ring look): the icon only, the tooltip and the menu name the model */}
             <span className="truncate @max-md:hidden">{label}</span>
-            {canEffort && effort && <span className="shrink-0 text-[10px] text-muted-foreground/80 @max-md:hidden">· {t(`effort.${effort}`)}</span>}
+            {canEffort && effort && caps?.effort.includes(effort) && <span className="shrink-0 text-[10px] text-muted-foreground/80 @max-md:hidden">· {t(`effort.${effort}`)}</span>}
             {differs && (
               <span className="shrink-0 rounded bg-warning/15 px-1 text-[10px] whitespace-nowrap text-warning">
                 → {modelLabel(next, models)}
@@ -214,7 +228,7 @@ export function ModelPicker({
         {own.map(item)}
         {favs.length > 0 && <DropdownMenuSeparator />}
         {favs.map(item)}
-        {canEffort && <EffortRow effort={effort || ''} onEffort={onEffort!} />}
+        {canEffort && <EffortRow effort={effort || ''} onEffort={onEffort!} levels={caps?.effort || []} />}
       </DropdownMenuContent>
     </DropdownMenu>
   )

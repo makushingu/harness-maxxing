@@ -128,6 +128,14 @@ export const StripContext = React.createContext<{
 } | null>(null)
 
 /** Phone, Zones: where the session is among the open ones (dots), under the app bar of the session's header. */
+/** A change of a session's engine on its way to the server: a message sent meanwhile waits for it (it must run on the
+ *  engine shown, never the previous one), and stays in the box when the change is refused. */
+const engineSwitching = new Map<string, Promise<boolean>>()
+async function engineSettled(sid: string): Promise<boolean> {
+  const p = engineSwitching.get(sid)
+  return !p || (await p)
+}
+
 function MobileTabs() {
   const tabs = React.useContext(MobileTabsSlot)
   // steps aside while typing, like the place row (but stays on a phone held sideways: globals.css)
@@ -581,6 +589,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
   }, [session?.queue, sid, trimQueued]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const onSend = async (text: string, attachments: string[], clientId?: string, named?: SentMention[], call?: string) => {
+    if (!(await engineSettled(sid))) return false // the engine picked just before was refused: the message stays
     const add = usePending.getState().add
     const remove = usePending.getState().remove
     const mentions = named?.map((m) => ({ kind: m.kind, ref: m.ref }))
@@ -630,6 +639,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
 
   // Voice message sent directly: an optimistic voice bubble while the recording uploads, then sent with `voice`.
   const onSendVoice = async (file: File) => {
+    if (!(await engineSettled(sid))) return false
     const { add, remove } = usePending.getState()
     const lid = add(sid, { text: '', attachments: [], queued: running, voice: true })
     thread.current?.scrollToBottom()
@@ -683,7 +693,15 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
     rename: (title: string) => patch.mutate({ id: sid, title }),
     model: (model: string) => patch.mutate({ id: sid, model }),
     // its own engine for the next turns ("" = Harness's); the server drops a model that engine does not run
-    engine: (engine: string) => patch.mutate({ id: sid, engine }),
+    engine: (engine: string) => {
+      const before = engineSwitching.get(sid) || Promise.resolve(true) // one after the other, in the order picked
+      const p = before.then(() => patch.mutateAsync({ id: sid, engine })).then(
+        () => true,
+        () => false,
+      )
+      engineSwitching.set(sid, p)
+      void p.then(() => engineSwitching.get(sid) === p && engineSwitching.delete(sid))
+    },
     effort: (effort: Effort | '') => patch.mutate({ id: sid, effort }),
     notify: () => session && patch.mutate({ id: sid, notify: !session.notify }),
     archive: () =>
@@ -754,6 +772,7 @@ export function SessionColumn({ col, sid, variant, index, count, place, agentRun
     onModel: actions.model,
     effort: session?.effort || '',
     onEffort: actions.effort,
+    engine: session?.engine_choice || '',
     plan: !!session?.plan_mode,
     onPlan: session && (planOk || session.plan_mode) ? () => patch.mutate({ id: sid, plan_mode: !session.plan_mode }) : undefined,
     planOff: planOk ? undefined : notWith,
@@ -1351,7 +1370,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
   const [engine, setEngine] = React.useState('')   // the new session's own engine ("" = Harness's)
   const eng = useSessionEngine(engine)
   const planOk = !eng.caps || eng.caps.plan_mode
-  const newCommands = useSlashCommands(col.path, { model, onModel: setModel, effort, onEffort: setEffort, plan: planMode, onPlan: planOk ? () => setPlanMode((p) => !p) : undefined, planOff: planOk ? undefined : t('engoff.notWith', { engine: eng.caps?.label || eng.id }), copy: copy.want, onCopy: copy.available ? () => copy.toggle(!copy.want) : undefined })
+  const newCommands = useSlashCommands(col.path, { model, onModel: setModel, effort, onEffort: setEffort, engine, plan: planMode, onPlan: planOk ? () => setPlanMode((p) => !p) : undefined, planOff: planOk ? undefined : t('engoff.notWith', { engine: eng.caps?.label || eng.id }), copy: copy.want, onCopy: copy.available ? () => copy.toggle(!copy.want) : undefined })
   const composer = React.useRef<ComposerHandle>(null)
   const drop = useFileDrop(col.key, null, composer)
   const mask = useMask()
@@ -1384,7 +1403,7 @@ export function NewSessionColumn({ col, variant, index, count, place }: { col: E
     }
     if (copy.failed) toast.info(t('copy.detectFailed'))
     try {
-      const s = await create.mutateAsync({ path: col.path, title: title.trim() || undefined, model: model || undefined, engine: (eng.own && engine) || undefined, effort: (eng.caps?.effort.length !== 0 && effort) || undefined, plan_mode: (planOk && planMode) || undefined, worktree: copy.value, ...body })
+      const s = await create.mutateAsync({ path: col.path, title: title.trim() || undefined, model: model || undefined, engine: (eng.own && engine) || undefined, effort: (effort && eng.caps?.effort.includes(effort) && effort) || undefined, plan_mode: (planOk && planMode) || undefined, worktree: copy.value, ...body })
       made.current = s.id
       const task = takeTask(`new:${col.path}`, body.message || '')
       if (task) void api.post(`/api/tasks/${seg(task)}/session`, { session: s.id }).catch(() => undefined)   // the task follows this session
