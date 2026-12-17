@@ -31,12 +31,13 @@ export function WakeSettings({ st }: { st: CallStatus }) {
         return
       }
     }
-    save.mutate({ wake: on, ...(changed ? { wake_phrase: phrase.trim() } : {}) })
+    // off: the switch alone (a phrase being typed, maybe invalid, must not make the server refuse it)
+    save.mutate(on ? { wake: true, ...(changed ? { wake_phrase: phrase.trim() } : {}) } : { wake: false })
   }
   return (
     <div className="grid gap-3 border-t pt-4" data-testid="vmode-wake">
       <SettingRow label={t('vmode.wake.title')} description={t('vmode.wake.desc')} htmlFor="vmode-wake">
-        <Switch id="vmode-wake" checked={s.wake} disabled={!ready || !phrase.trim() || save.isPending} onCheckedChange={(v) => void turn(v === true)} />
+        <Switch id="vmode-wake" checked={s.wake} disabled={!ready || (!s.wake && !phrase.trim()) || save.isPending} onCheckedChange={(v) => void turn(v === true)} />
       </SettingRow>
       <SettingRow label={t('vmode.wake.phrase')} description={t('vmode.wake.phraseDesc')} htmlFor="vmode-wake-phrase">
         <div className="flex items-center gap-2">
