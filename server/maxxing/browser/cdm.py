@@ -82,13 +82,17 @@ class Child:
         return self.proc.returncode is None and not self._reader.done()
 
     @classmethod
-    async def start(cls, ws_url: str, secret: str) -> "Child":
+    async def start(cls, ws_url: str, secret: str, max_width: int | None = None) -> "Child":
         node = unit.node_bin()
         entry = unit.cdm_entry()
         if not node or not entry.is_file():
             raise RuntimeError("the browser tools are not installed (maxxing browser setup)")
         proc = await asyncio.create_subprocess_exec(
-            node, "-e", BOOT, str(entry), "--wsEndpoint", ws_url, *ARGS,
+            # max_width (noVNC): the width of the virtual screen, so a screenshot never downscales the page with a
+            # scaled clip (the real window would show it, and two at once leave the page small until it is reloaded)
+            node, "-e", BOOT, str(entry), "--wsEndpoint", ws_url,
+            *((a if not a.startswith("--screenshotMaxWidth=") or not max_width else f"--screenshotMaxWidth={max_width}")
+              for a in ARGS),
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             limit=MAX_FRAME, env={**env(), HEADERS_ENV: json.dumps({"X-Browser-Secret": secret})})
         c = cls(proc)

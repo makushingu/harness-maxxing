@@ -288,6 +288,9 @@ def policy(downloads: bool = False) -> dict:
     """The managed policy of one browser (any public site: the proxy refuses local hosts)."""
     p: dict = {
         "URLBlocklist": list(BLOCKED_PAGES),
+        # the suggestions under the address bar of a real window (the noVNC display) are a page of Chromium itself:
+        # blocked with chrome://*, it showed "This page is blocked" under the bar at every key
+        "URLAllowlist": ["chrome://omnibox-popup.top-chrome"],
         "DownloadRestrictions": 0 if downloads else 3,
         "PasswordManagerEnabled": False, "AutofillAddressEnabled": False, "AutofillCreditCardEnabled": False,
         "BackgroundModeEnabled": False, "MetricsReportingEnabled": False, "TranslateEnabled": False,

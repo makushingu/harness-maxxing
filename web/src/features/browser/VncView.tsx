@@ -1,0 +1,526 @@
+// The noVNC display of a profile (its display is "vnc": Chromium with a real window on a virtual screen of the
+// server, browser/vnc.py), as a part of Harness and not a page of its own: the screen is drawn here by noVNC's client
+// (its `core/rfb.js`, served by this server and loaded when the window opens), with around it what the Harness live
+// view offers -
+//   - Claude's request while it waits for the person, a word for it, "Hand back to Harness" / Skip; the same bar
+//     while the person has the hand on a tab (a key or a click in the screen takes it);
+//   - copy / paste with the person's own clipboard, both ways: Ctrl+V (Cmd+V on a Mac) in the screen or the Paste
+//     button (the text is typed in the browser), Ctrl+C / Ctrl+X (Cmd on a Mac) put the page's selection in the person's clipboard. On a Mac the Cmd
+//     shortcuts (A, C, X, V, Z, Y, F, R, L) are sent as Ctrl ones, what the server's Chromium understands;
+//   - the files a page asks for (its file input), picked on the person's device;
+//   - a field to type on a phone (no physical keyboard), memory, Stop;
+//   - the link of this screen (the one Claude writes in chats), the Harness live view of the same browser, minimize.
+// Opening it starts the profile. The screen is lost when the profile sleeps or restarts: it connects again.
+import * as React from 'react'
+import { Check, ClipboardPaste, Copy, ExternalLink, Hand, Keyboard, Loader2, Maximize, Minimize, Minus, Scaling, MonitorPlay, Paperclip, SkipForward, Square } from 'lucide-react'
+import { useT } from '@/i18n'
+import { giveBrowserFiles, useProfileAction, useVncState, vncDo, vncState } from '@/lib/queries'
+import { fmtBytes } from '@/lib/format'
+import { cn, copyText } from '@/lib/utils'
+import { Button, Input } from '@/components/ui'
+import { pasteChunks } from './paste'
+
+/** The link of a navigator's screen (the server sends it to this window, after the sign-in when needed). */
+export const vncLink = (profile: string, nav: string) => `/api/browser/vnc/${encodeURIComponent(profile)}?nav=${encodeURIComponent(nav)}`
+
+/** What we use of noVNC's client (core/rfb.js). */
+type Rfb = EventTarget & {
+  scaleViewport: boolean
+  resizeSession: boolean
+  focusOnClick: boolean
+  background: string
+  qualityLevel: number
+  compressionLevel: number
+  sendKey: (keysym: number, code: string | null, down?: boolean) => void
+  clipboardPasteFrom: (text: string) => void
+  focus: (o?: { preventScroll?: boolean }) => void
+  disconnect: () => void
+}
+type RfbClass = new (target: HTMLElement, url: string, options?: Record<string, unknown>) => Rfb
+
+// X keysyms (a Latin-1 character's keysym is its code)
+const XK_CONTROL = 0xffe3
+const XK_RETURN = 0xff0d
+/** Cmd shortcuts of a Mac sent as Ctrl ones to the server's Chromium (V is a paste: handled apart). */
+const MAC_KEYS = new Set(['a', 'c', 'x', 'z', 'y', 'f', 'r', 'l'])
+/** A text typed key by key in the screen: one short line of plain ASCII (every key exists on the server's keyboard). */
+const typed = (text: string) => text.length <= 400 && !/[^\u0020-\u007e]/.test(text)
+
+let rfbModule: Promise<RfbClass> | null = null
+/** noVNC's client, from this server (not bundled: the installed noVNC is the one of the server's display). */
+function loadRfb(): Promise<RfbClass> {
+  rfbModule ||= import(/* @vite-ignore */ `${window.location.origin}/api/browser/novnc/core/rfb.js`).then((m) => m.default as RfbClass)
+  rfbModule.catch(() => (rfbModule = null))
+  return rfbModule
+}
+
+export function VncView({ profile, nav, who, onMinimize, onHarness, maximized, onMaximize, className }: {
+  profile: string
+  nav: string
+  who?: string
+  onMinimize?: () => void
+  /** show the Harness live view of this browser instead */
+  onHarness?: () => void
+  /** the window takes the whole page of Harness (its owner's state); without it the button asks the browser's full screen */
+  maximized?: boolean
+  onMaximize?: () => void
+  className?: string
+}) {
+  const t = useT()
+  const { data: st } = useVncState(profile, nav)
+  const action = useProfileAction()
+  const [copied, setCopied] = React.useState(false)
+  const [phase, setPhase] = React.useState<'loading' | 'connecting' | 'connected' | 'lost' | 'failed' | 'taken'>('loading')
+  const [note, setNote] = React.useState('')
+  const [busy, setBusy] = React.useState(false)
+  const [typing, setTyping] = React.useState('')
+  const [sending, setSending] = React.useState(false)
+  const [info, setInfo] = React.useState<string | null>(null)
+  /** a text copied in the browser that could not be written to the person's clipboard by itself (no gesture) */
+  const [pending, setPending] = React.useState<string | null>(null)
+  const screen = React.useRef<HTMLDivElement>(null)
+  const rfb = React.useRef<Rfb | null>(null)
+  /** the whole window (bars + screen), shown full screen by its button */
+  const root = React.useRef<HTMLDivElement>(null)
+  const [full, setFull] = React.useState(false)
+  /** connects the screen again (the button shown when another session took its place) */
+  const again = React.useRef<() => void>(() => {})
+  const filePick = React.useRef<HTMLInputElement>(null)
+  // full screen: the state follows the browser (Esc leaves it too)
+  React.useEffect(() => {
+    const on = () => setFull(document.fullscreenElement === root.current)
+    document.addEventListener('fullscreenchange', on)
+    return () => document.removeEventListener('fullscreenchange', on)
+  }, [])
+  // "Fit": the window of the remote Chromium takes the shape of the place this view has for it, so the page fills
+  // that place up to its borders (no bands beside the picture); off = the fixed screen, scaled. Kept on this device.
+  const area = React.useRef<HTMLDivElement>(null)
+  const [box, setBox] = React.useState<[number, number]>([0, 0])
+  const [fit, setFit] = React.useState(() => {
+    try {
+      return window.localStorage.getItem('mx-vnc-fit') !== '0'
+    } catch {
+      return true
+    }
+  })
+  React.useEffect(() => {
+    const el = area.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setBox([el.clientWidth, el.clientHeight]))
+    ro.observe(el)
+    setBox([el.clientWidth, el.clientHeight])
+    return () => ro.disconnect()
+  }, [])
+  const tile = st?.tile ?? [1440, 900]
+  const win = st?.win ?? tile
+  // the size asked for: this place as it is while it fits in the screen (one pixel of the page = one pixel here),
+  // scaled down when larger, and never narrower than a phone's page
+  const want = React.useMemo<[number, number]>(() => {
+    const [cw, ch] = box
+    if (!fit || cw < 50 || ch < 50) return [0, 0]
+    const z = Math.min(Math.max(1, cw / tile[0], ch / tile[1]), Math.max(cw / 480, 0.1))
+    return [Math.round(cw / z), Math.round(ch / z)]
+  }, [box, fit, tile[0], tile[1]]) // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => {
+    if (phase !== 'connected') return
+    // after the resizing stops (a window being dragged larger sends one request, not fifty)
+    const timer = window.setTimeout(() => void vncDo(profile, nav, 'size', { w: want[0], h: want[1] }).catch(() => {}), 250)
+    return () => window.clearTimeout(timer)
+  }, [phase, profile, nav, want[0], want[1]]) // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleFit = () =>
+    setFit((v) => {
+      try {
+        window.localStorage.setItem('mx-vnc-fit', v ? '0' : '1')
+      } catch {
+        /* private mode */
+      }
+      return !v
+    })
+  // the picture noVNC receives is the whole tile: it is scaled so that the window's part fills this place, and the
+  // rest of the tile (empty) is cut off
+  const pad = fit ? 0 : 12
+  const scale = box[0] > 50 ? Math.min((box[0] - 2 * pad) / win[0], (box[1] - 2 * pad) / win[1]) : 1
+  const toggleFull = () => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
+    else void root.current?.requestFullscreen?.().catch(() => {})
+  }
+  /** when the page's selection was last read by Harness (the VNC clipboard, which loses accents, is then ignored) */
+  const copiedAt = React.useRef(0)
+  const mac = React.useMemo(() => /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent), [])
+
+  const b = st?.browser
+  const ask = st?.asks[0]
+  const me = !!st?.me
+  const link = vncLink(profile, nav)
+
+  const say = React.useCallback((text: string | null) => {
+    setInfo(text)
+    if (text) window.setTimeout(() => setInfo((v) => (v === text ? null : v)), 4000)
+  }, [])
+
+  /** A text of the browser into the person's clipboard (by a button when the browser refuses it without a gesture). */
+  const toClipboard = React.useCallback(async (text: string) => {
+    if (!text) return
+    try {
+      await navigator.clipboard.writeText(text)
+      setPending(null)
+    } catch {
+      setPending(text)
+    }
+  }, [])
+
+  /** Ctrl+<letter> in the server's Chromium. */
+  const ctrl = React.useCallback((letter: string, code: string) => {
+    const r = rfb.current
+    if (!r) return
+    r.sendKey(XK_CONTROL, 'ControlLeft', true)
+    r.sendKey(letter.charCodeAt(0), code, true)
+    r.sendKey(letter.charCodeAt(0), code, false)
+    r.sendKey(XK_CONTROL, 'ControlLeft', false)
+  }, [])
+
+  /** The person's text into the browser. A short line of plain ASCII is typed key by key in the screen: it works
+   * everywhere, Chromium's own fields too (the address bar), and does not need the server's clipboard (x11vnc does
+   * not take it right after a start, and loses accents). Anything else is typed in the page by Harness (any
+   * character, any length). */
+  const paste = React.useCallback(async (text: string) => {
+    if (!text) return
+    const r = rfb.current
+    if (r && typed(text)) {
+      r.sendKey(XK_CONTROL, 'ControlLeft', false)        // the Ctrl of a Ctrl+V still held: these are plain keys
+      for (const ch of text) r.sendKey(ch.charCodeAt(0), null)
+      return
+    }
+    try {
+      for (const part of pasteChunks(text)) await vncDo(profile, nav, 'text', { text: part })
+    } catch (e) {
+      say((e as Error).message || null)
+    }
+  }, [nav, profile, say])
+
+  /** After a copy / cut in the screen: the page's selection, read by Harness (every character). */
+  const copySoon = React.useCallback(() => {
+    window.setTimeout(async () => {
+      try {
+        const r = await vncDo(profile, nav, 'copy')
+        if (r.text) {
+          copiedAt.current = Date.now()
+          await toClipboard(r.text)
+        }
+      } catch {
+        /* no page: the VNC clipboard may still bring it */
+      }
+    }, 200)
+  }, [nav, profile, toClipboard])
+
+  // the screen: noVNC's client on this navigator's stream, connected again when it is lost
+  React.useEffect(() => {
+    const el = screen.current
+    if (!el) return
+    let alive = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let cur: Rfb | null = null
+    const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
+    const url = `${proto}://${window.location.host}/api/browser/vnc/${encodeURIComponent(profile)}/ws?nav=${encodeURIComponent(nav)}`
+    const connect = async () => {
+      let Cls: RfbClass
+      try {
+        Cls = await loadRfb()
+      } catch {
+        if (alive) setPhase('failed')
+        return
+      }
+      if (!alive) return
+      setPhase((p) => (p === 'lost' ? 'lost' : 'connecting'))
+      el.replaceChildren()
+      const r = new Cls(el, url, { wsProtocols: ['binary'] })
+      cur = rfb.current = r
+      r.scaleViewport = true
+      r.resizeSession = false
+      r.focusOnClick = true
+      r.background = 'transparent'
+      r.qualityLevel = 6
+      r.compressionLevel = 2
+      r.addEventListener('connect', () => alive && setPhase('connected'))
+      r.addEventListener('disconnect', () => {
+        if (rfb.current === r) rfb.current = null
+        if (!alive) return
+        setPhase('lost')
+        // its place on the screen was taken by another session (more sessions watched than places): no new
+        // connection by itself, it would take the place back from the person watching the other one
+        vncState(profile, nav)
+          .then((s) => s.evicted)
+          .catch(() => false)
+          .then((evicted) => {
+            if (!alive) return
+            if (evicted) setPhase('taken')
+            else timer = setTimeout(connect, 2000)
+          })
+      })
+      r.addEventListener('clipboard', (e) => {
+        const text = String((e as CustomEvent<{ text?: string }>).detail?.text || '')
+        if (text && Date.now() - copiedAt.current > 1500) void toClipboard(text)
+      })
+    }
+    again.current = () => void connect()
+    void connect()
+    return () => {
+      alive = false
+      clearTimeout(timer)
+      rfb.current = null
+      try {
+        cur?.disconnect()
+      } catch {
+        /* already closed */
+      }
+    }
+  }, [profile, nav, toClipboard])
+
+  // keys, before noVNC sees them (capture): paste and copy with the person's clipboard, a Mac's Cmd as Ctrl
+  React.useEffect(() => {
+    const el = screen.current
+    if (!el) return
+    const down = (e: KeyboardEvent) => {
+      if (mac && e.key === 'Meta') return e.stopPropagation()       // never the "Super" key in the server's Chromium
+      const cmd = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
+      if (!cmd || e.altKey) return
+      const k = e.key.toLowerCase()
+      if (k === 'v' && !e.shiftKey) return e.stopPropagation()       // not prevented: the browser's "paste" follows
+      if (mac && MAC_KEYS.has(k)) {
+        e.stopPropagation()
+        e.preventDefault()
+        ctrl(k, e.code)
+      }
+      if (k === 'c' || k === 'x') copySoon()
+    }
+    const up = (e: KeyboardEvent) => {
+      if (mac && (e.key === 'Meta' || e.metaKey)) e.stopPropagation()
+    }
+    const onPaste = (e: ClipboardEvent) => {
+      if (!el.contains(document.activeElement)) return
+      const text = e.clipboardData?.getData('text/plain') || ''
+      e.preventDefault()
+      void paste(text)
+    }
+    el.addEventListener('keydown', down, true)
+    el.addEventListener('keyup', up, true)
+    window.addEventListener('paste', onPaste)
+    return () => {
+      el.removeEventListener('keydown', down, true)
+      el.removeEventListener('keyup', up, true)
+      window.removeEventListener('paste', onPaste)
+    }
+  }, [mac, ctrl, copySoon, paste])
+
+  const copyLink = async () => {
+    if (await copyText(new URL(link, window.location.href).toString())) {
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1500)
+    }
+  }
+  /** The Paste button (a phone, a browser that keeps Ctrl+V for itself): asks for the clipboard. */
+  const pasteButton = async () => {
+    try {
+      await paste(await navigator.clipboard.readText())
+      rfb.current?.focus({ preventScroll: true })
+    } catch {
+      say(t('browser.vnc.pasteDenied'))
+    }
+  }
+  // Handing back while Claude waits answers its request ("done"), with the person's word for it.
+  const handBack = async (how: 'done' | 'skip' | 'release') => {
+    setBusy(true)
+    try {
+      await vncDo(profile, nav, how, how === 'done' && note.trim() ? { note: note.trim() } : undefined)
+      setNote('')
+    } catch (e) {
+      say((e as Error).message || null)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const running = b?.state === 'running'
+  return (
+    <div ref={root} className={cn('flex min-h-0 flex-col bg-background', className)} data-testid="browser-vnc">
+      <div className="flex shrink-0 items-center gap-1.5 border-b px-2.5 py-1.5">
+        <MonitorPlay className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 truncate text-[13px] font-medium">{who || t('browser.name')}</span>
+        <span className="shrink-0 rounded-full border px-1.5 py-px text-[10px] font-medium tracking-wide text-muted-foreground uppercase">{t('browser.vnc.badge')}</span>
+        {running && !me && b?.busy && !ask && (
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-fill-1 px-2 py-0.5 text-[11px] text-muted-foreground max-sm:hidden" data-testid="browser-vnc-driving">
+            <span className="size-1.5 animate-pulse rounded-full bg-primary" /> {t('browser.claudeDriving')}
+          </span>
+        )}
+        <span className="flex-1" />
+        <Button variant="ghost" size="sm" className="h-7 shrink-0" onClick={pasteButton} title={t('browser.vnc.pasteTitle')} data-testid="browser-vnc-paste">
+          <ClipboardPaste /> <span className="max-sm:hidden">{t('browser.vnc.paste')}</span>
+        </Button>
+        {onHarness && (
+          <Button variant="ghost" size="sm" className="h-7 shrink-0 max-md:hidden" onClick={onHarness} data-testid="browser-vnc-harness">
+            {t('browser.vnc.harness')}
+          </Button>
+        )}
+        <Button variant="ghost" size="icon-sm" className="shrink-0" onClick={copyLink} title={t(copied ? 'browser.vnc.copied' : 'browser.vnc.copy')} aria-label={t('browser.vnc.copy')} data-testid="browser-vnc-copy">
+          {copied ? <Check /> : <Copy />}
+        </Button>
+        <Button asChild variant="ghost" size="icon-sm" className="shrink-0 max-sm:hidden" title={t('browser.vnc.newTab')} aria-label={t('browser.vnc.newTab')}>
+          <a href={link} target="_blank" rel="noreferrer" data-testid="browser-vnc-tab">
+            <ExternalLink />
+          </a>
+        </Button>
+        <Button variant={fit ? 'secondary' : 'ghost'} size="icon-sm" className="shrink-0" onClick={toggleFit} title={t(fit ? 'browser.vnc.fitOff' : 'browser.vnc.fit')} aria-label={t('browser.vnc.fit')} aria-pressed={fit} data-testid="browser-vnc-fit">
+          <Scaling />
+        </Button>
+        <Button variant="ghost" size="icon-sm" className="shrink-0 max-sm:hidden" onClick={onMaximize || toggleFull} title={t((onMaximize ? maximized : full) ? 'browser.vnc.fullscreenOff' : 'browser.vnc.fullscreen')} aria-label={t('browser.vnc.fullscreen')} aria-pressed={onMaximize ? !!maximized : full} data-testid="browser-vnc-full">
+          {(onMaximize ? maximized : full) ? <Minimize /> : <Maximize />}
+        </Button>
+        {onMinimize && !full && (
+          <Button variant="ghost" size="icon-sm" className="shrink-0" onClick={onMinimize} title={t('browser.minimize')} aria-label={t('browser.minimize')} data-testid="browser-minimize">
+            <Minus />
+          </Button>
+        )}
+      </div>
+
+      {/* what Claude asked, or "you have the hand" */}
+      {(ask || me) && (
+        <div className={cn('flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2 text-[13px]', ask ? 'bg-warning/10' : 'bg-primary/8')} data-testid="browser-vnc-ask">
+          <Hand className={cn('size-4 shrink-0', ask ? 'text-warning' : 'text-primary')} />
+          <span className="min-w-0 flex-1">
+            {ask ? (
+              <>
+                <span className="font-medium">{who ? t('browser.ask.whoNeeds', { name: who }) : t('browser.ask.title')}</span> {ask.reason}
+              </>
+            ) : (
+              <span className="font-medium">{t('browser.youHaveTab')}</span>
+            )}
+          </span>
+          {ask && (
+            <Button size="sm" variant="ghost" className="h-7" disabled={busy} onClick={() => handBack('skip')} data-testid="browser-ask-skip">
+              <SkipForward /> {t('browser.ask.skip')}
+            </Button>
+          )}
+          <div className="flex w-full items-center gap-2 sm:w-auto">
+            {ask && (
+              <Input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && handBack('done')}
+                placeholder={t('browser.ask.note')}
+                aria-label={t('browser.ask.note')}
+                maxLength={500}
+                className="h-8 min-w-0 flex-1 text-[13px] sm:w-64"
+                data-testid="browser-ask-note"
+              />
+            )}
+            <Button size="sm" className="h-8 shrink-0" loading={busy} onClick={() => handBack(ask ? 'done' : 'release')} data-testid="browser-handback">
+              {t('browser.handBackToHarness')}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* a page asks for a file: picked on the person's device */}
+      {running && b?.chooser && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-primary/8 px-3 py-2 text-[13px]" data-testid="browser-vnc-chooser">
+          <Paperclip className="size-4 shrink-0 text-primary" />
+          <span className="min-w-0 flex-1">{t(b.chooser.multiple ? 'browser.chooser.many' : 'browser.chooser.one')}</span>
+          <input
+            ref={filePick}
+            type="file"
+            multiple={b.chooser.multiple}
+            className="hidden"
+            onChange={async (e) => {
+              const files = Array.from(e.target.files || [])
+              e.target.value = ''
+              if (!files.length) return
+              setSending(true)
+              try {
+                await giveBrowserFiles(profile, nav, files)
+              } catch (err) {
+                say((err as Error).message || t('browser.chooser.failed'))
+              } finally {
+                setSending(false)
+              }
+            }}
+          />
+          <Button size="sm" className="h-7" disabled={sending} onClick={() => filePick.current?.click()} data-testid="browser-chooser-pick">
+            {sending ? <Loader2 className="animate-spin" /> : <Paperclip />} {t('browser.chooser.pick')}
+          </Button>
+          <Button size="sm" variant="ghost" className="h-7" onClick={() => vncDo(profile, nav, 'chooser').catch(() => {})}>
+            {t('common.cancel')}
+          </Button>
+        </div>
+      )}
+
+      {/* the screen */}
+      <div ref={area} className="relative grid min-h-0 flex-1 place-items-center overflow-hidden bg-fill-1">
+        <div className={cn('relative overflow-hidden', !fit && 'rounded-lg shadow-lg ring-1 ring-border')} style={{ width: Math.floor(win[0] * scale), height: Math.floor(win[1] * scale) }} data-testid="browser-vnc-crop">
+          <div ref={screen} className="absolute top-0 left-0 [&_canvas]:outline-none" style={{ width: tile[0] * scale, height: tile[1] * scale }} data-testid="browser-vnc-screen" />
+        </div>
+        {phase === 'taken' && (
+          <div className="absolute inset-0 z-10 grid place-items-center bg-background/80 p-6 text-center text-[13px]" data-testid="browser-vnc-taken">
+            <div className="flex max-w-sm flex-col items-center gap-3">
+              <span className="text-muted-foreground">{t('browser.vnc.taken')}</span>
+              <Button size="sm" onClick={() => again.current()} data-testid="browser-vnc-retake">
+                <MonitorPlay /> {t('browser.vnc.retake')}
+              </Button>
+            </div>
+          </div>
+        )}
+        {phase !== 'connected' && phase !== 'taken' && (
+          <div className="pointer-events-none absolute inset-0 grid place-items-center bg-background/70 text-[13px] text-muted-foreground" data-testid="browser-vnc-wait">
+            <span className="inline-flex items-center gap-2">
+              {phase !== 'failed' && <Loader2 className="size-4 animate-spin" />}
+              {phase === 'failed' ? t('browser.vnc.loadFailed') : phase === 'lost' ? t('browser.vnc.lost') : b?.state === 'starting' ? t('browser.starting') : t('browser.connecting')}
+            </span>
+          </div>
+        )}
+        {pending && (
+          <button
+            type="button"
+            className="absolute bottom-3 left-1/2 z-10 max-w-[90%] -translate-x-1/2 rounded-full border bg-background/95 px-4 py-2 text-[12px] font-medium shadow-md hover:bg-accent"
+            onClick={() => toClipboard(pending).then(() => say(t('browser.vnc.copiedText')))}
+            data-testid="browser-vnc-copy-pending"
+          >
+            {t('browser.vnc.copyPending')}
+          </button>
+        )}
+      </div>
+
+      {/* typing on a phone (no physical keyboard on the screen) */}
+      {running && (
+        <form
+          className="flex shrink-0 gap-1 border-t p-1.5 md:hidden"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (typing) void paste(typing)
+            setTyping('')
+          }}
+        >
+          <Input value={typing} onChange={(e) => setTyping(e.target.value)} placeholder={t('browser.typeHere')} aria-label={t('browser.typeHere')} className="h-8 flex-1 text-[13px]" />
+          <Button size="sm" variant="outline" className="h-8" type="submit" aria-label={t('browser.typeSend')}>
+            <Keyboard />
+          </Button>
+          <Button size="sm" variant="outline" className="h-8" type="button" onClick={() => rfb.current?.sendKey(XK_RETURN, 'Enter')}>
+            ↵
+          </Button>
+        </form>
+      )}
+
+      {/* status bar: a word about what just happened, memory, Stop */}
+      <div className="flex h-7 shrink-0 items-center gap-3 border-t bg-fill-1 px-3 text-[11px] text-muted-foreground">
+        <span className="min-w-0 flex-1 truncate">{info ? <span className="text-warning">{info}</span> : running && b?.blocked?.length ? <span title={b.blocked.join(', ')}>{t('browser.blocked', { count: b.blocked.length })}</span> : null}</span>
+        {running && !!b?.mem && (
+          <span className="shrink-0" title={t('browser.memTitle')} data-testid="browser-mem">
+            {fmtBytes(b.mem)}
+          </span>
+        )}
+        {running && (
+          <button type="button" className="inline-flex shrink-0 items-center gap-1 hover:text-foreground" disabled={action.isPending} onClick={() => action.mutate({ profile, action: 'stop' })} data-testid="browser-stop">
+            <Square className="size-3" /> {t('browser.stop')}
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}

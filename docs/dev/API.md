@@ -894,9 +894,12 @@ Errors: `{error, message}`.
 BrowserSettings { ask: bool (true), wait_min: int (30, 1..1440), downloads: bool (false), idle_min: int (30, 5..1440),
                   tab_sleep_min: int (20, 2..720), max_tabs: int (12, 2..30, awake per profile),
                   max_active_profiles: int (3, 1..8), exit_wait_s: int (180, 0..900),
-                  search: "google"|"duckduckgo"|"bing" ("google": the address bar's search) }
+                  search: "google"|"duckduckgo"|"bing" ("google": the address bar's search),
+                  display: "stream"|"vnc" ("stream": Chromium without a window + the live view; "vnc": a real
+                  window on a virtual screen of the profile's unit, watched with noVNC) }
 BrowserProfile  { id (^[a-z0-9][a-z0-9-]{0,23}$, not "direct"), name (<= 40), exit: "direct"|exit id,
-                  on_exit_down: "wait"|"vps", project: ""|"projects/<name>" (set by the server) }
+                  on_exit_down: "wait"|"vps", project: ""|"projects/<name>" (set by the server),
+                  display: ""|"stream"|"vnc" ("" = the global choice) }
                                                                                      (<= 40 profiles, main first)
 BrowserExit     { id, name, type: "proxy"|"tailscale"|"wireguard"|"device",
                   proxy: url ("socks5://host:port"|"http://host:port"; no scheme = socks5), user
@@ -910,7 +913,7 @@ ExitView        = BrowserExit + { state: "up"|"down"|"unknown", since, error, la
 ExitTest        { ok, at, error?, ip, country, country_code, city, operator, asn, kind: "isp"|"mobile"|"hosting",
                   latency_ms, mbps? }        (ip-api.com through the exit; kind "hosting" also when ip-api says proxy;
                   mbps = 2 MB over TLS from a CDN, absent when that part failed)
-ProfileRow      = BrowserProfile + { state: "starting"|"running"|"stopped", tabs, awake, mem, turns, control: bool,
+ProfileRow      = BrowserProfile + { shown: "stream"|"vnc" (its display now), state: "starting"|"running"|"stopped", tabs, awake, mem, turns, control: bool,
                   asks, has_data: bool (its folder exists), gone: bool (a project's whose project was deleted),
                   agents: int (agents whose browser is on and runs on it) }
 SessionLine     { session, title, path, first, last, actions, sites: [host] (<= 12), open: bool (its tabs are still
@@ -922,7 +925,7 @@ Navigator       { id: "me"|"agent:<path>"|"session:<sid>", kind: "person"|"agent
                   is not made yet), running, tabs, awake, page: {url, title}|null, control: bool,
                   watched: bool (a live view shows it), turns, used }
                   (the person's, the agents' with a browser on, sessions with a tab)
-BrowserState    { profile, nav: navigator|null (null: the whole profile), state, started, last_use, stops_at, tabs: [BrowserTab], front: key|null,
+BrowserState    { profile, nav: navigator|null (null: the whole profile), display: "stream"|"vnc", state, started, last_use, stops_at, tabs: [BrowserTab], front: key|null,
                   page: {url, title}|null, control: bool (the person has the tab shown), control_by,
                   busy: bool (a turn acted on the tab shown in the last 15 s), turns: [{session, path, kind, nav}],
                   mem, level: ""|"live"|"background" (CPU level of its unit), bytes, blocked: [host] (5 newest),
@@ -944,9 +947,9 @@ BrowserAction   { at, session, nav, tool, args (values typed -> "<n chars>", url
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| GET | `/api/browser` | – | the feature on: every project with an agent gets its profile first; `{feature, navigators: [Navigator], settings: BrowserSettings, available: {ok, missing}, tools: {tailscale, wireguard} (installed), setup: {running, log, error}, profiles: [ProfileRow], exits: [ExitView], direct: {test: ExitTest\|null, checking}, summary: Summary, asks: [BrowserAsk], waiting: [Waiting]}`; also checks in the background the exits not checked for 60 s and tests again (no speed) an up exit whose last good test is over 1 h old (`ExitView.checking` meanwhile) |
+| GET | `/api/browser` | – | the feature on: every project with an agent gets its profile first; `{feature, navigators: [Navigator], settings: BrowserSettings, available: {ok, missing}, vnc: {ok, missing} (what the noVNC display needs: Xvfb, x11vnc, noVNC), tools: {tailscale, wireguard} (installed), setup: {running, log, error}, profiles: [ProfileRow], exits: [ExitView], direct: {test: ExitTest\|null, checking}, summary: Summary, asks: [BrowserAsk], waiting: [Waiting]}`; also checks in the background the exits not checked for 60 s and tests again (no speed) an up exit whose last good test is over 1 h old (`ExitView.checking` meanwhile) |
 | PUT | `/api/browser/settings` | `Partial<BrowserSettings>` (other keys ignored) | same as GET (`400 bad_browser`) |
-| POST | `/api/browser/setup` | `{exits?: bool}` | `{running: true}`; installs in the background (root): Chromium & co, `exits` = also Tailscale + wireproxy (pinned versions, checked hashes) into `<state>/tools/`; see `setup` in GET |
+| POST | `/api/browser/setup` | `{exits?: bool, vnc?: bool}` (`vnc` = also Xvfb, x11vnc and noVNC) | `{running: true}`; installs in the background (root): Chromium & co, `exits` = also Tailscale + wireproxy (pinned versions, checked hashes) into `<state>/tools/`; see `setup` in GET |
 | POST | `/api/browser/profiles` | `{name, exit?, on_exit_down?}` | `BrowserProfile` (`400 bad_browser` no name / bad value / unknown exit, `409 too_many`) |
 | GET | `/api/browser/profiles/{pid}` | – | `{profile: BrowserProfile, browser: BrowserState, gone, agents: [Navigator] (lasting, on it), person: [Navigator] (the person's when on it), temporary: [SessionLine] (newest first, open ones without journal first), actions: [BrowserAction] (30 newest), asks: [BrowserAsk]}` (`404 no_profile`) |
 | PUT | `/api/browser/profiles/{pid}` | same as POST, every key optional | `BrowserProfile` (`400`, `404 no_profile`) |
@@ -973,6 +976,11 @@ BrowserAction   { at, session, nav, tool, args (values typed -> "<n chars>", url
 | POST | `/api/browser/waiting/{sid}` | `{action: "resume"\|"retry"\|"dismiss"}` | `resume` / `retry`: `{ok (the exit works now), waiting: Waiting\|null}` (`resume` = the turn goes on when the exit is back); `dismiss`: `{ok}` (`404 not_waiting`) |
 | GET | `/api/browser/asks?session=&path=` | – | `{asks: [BrowserAsk]}` pending |
 | POST | `/api/browser/asks/{id}` | `{action: "done"\|"skip", note?}` | `BrowserAsk` (`409 decided`); the person's hand is released. `done` stores the hand-back in the request file (never in the response): `trail` (pages the person went to in that session's tab, without query), `page`, `picture` (base64 JPEG): `ask_human` returns them to Claude (text + an image block) |
+| GET | `/api/browser/vnc/{pid}?nav=me` | – | the link of a noVNC screen (given to Claude in a `vnc` profile, env `MAXXING_BROWSER_VNC`): `302` to that browser's window in the app (`/settings/browser?live=1` \| `?session=` \| `?nav=`), through `/login?next=` when not signed in (`404 no_profile`) |
+| GET | `/api/browser/profiles/{pid}/vnc-state?nav=me` | – | `{browser: BrowserState, me: bool (the person has the hand), evicted: bool (its window left the screen: more navigators watched than tiles), win: [w, h]\|null (its window on the screen), tile: [w, h], asks: [BrowserAsk]}` (`404 no_profile`, `400 bad_navigator`) |
+| POST | `/api/browser/profiles/{pid}/vnc-do` | `{nav?, action: "release"\|"done"\|"skip"\|"chooser"\|"text"\|"copy"\|"size", note?, text?, w?, h?}` | `{browser: BrowserState, text? (copy), win? (size)}`; the bars around the noVNC screen: let the tab go, answer Claude's requests of that navigator, close a file request, type a text (`Input.insertText`), read the selection, give the window the shape of its viewer's place (`400 bad_action`, `409 not_running`, `409 no_page`) |
+| GET | `/api/browser/novnc/{file}` | – | the files of noVNC (`<state>/tools/novnc-<version>`), `defaults.json` / `mandatory.json` made by Harness (`404 not_found`) |
+| WS | `/api/browser/vnc/{pid}/ws?nav=me` | signed-in cookie, same origin | the VNC stream of that navigator, binary frames both ways with the x11vnc of its tile; opening it starts the profile and puts the navigator's window on the screen (`4403`, `4404`, `4409` the profile does not use the noVNC display or restarts with it once free, `4500` the screen did not start) |
 | POST | `/api/browser/live-token` | – | `{token}` one use, 30 s |
 | WS | `/api/browser/live?t=<token>&profile=<pid>&nav=<navigator>&q=auto\|high\|low` | signed-in cookie + token | one navigator (default `me`) of a profile (default `main`; `4403` bad token / cookie, `4404` no profile). Server -> binary JPEG frames of the tab shown, text `{"t":"state", browser: BrowserState, me, asks}` (when it changes) / `{"t":"error", text}`. Client -> `{"t":"got"}` as each frame arrives (up to 3 are on their way per viewer, `live.INFLIGHT`; one the connection could not send yet is replaced by the newer one; quality adapts to the queueing measured), `{"t":"mouse", type: down\|up\|move, x, y (0..1), button?, clicks?, alt?, ctrl?, meta?, shift?}`, `{"t":"wheel", x, y, dx, dy}`, `{"t":"key", type: down\|up, key, code, keyCode, text?}`, `{"t":"text", text}`, `{"t":"nav", url}` (`rules.address`: not an address = a search with `settings.search`), `{"t":"back"\|"forward"\|"reload"}` (each one gives the person the tab shown), `{"t":"copy"}` -> `{"t":"copied", text}` (the page's selection), `{"t":"dialog", accept, text?}` (answers `dialog`), `{"t":"chooser"}` (no file for the page), `{"t":"take"}`, `{"t":"release", done?: true\|"skip", note?}`, `{"t":"quality", q}`, `{"t":"size", w, h, dpr?}` (CSS px of the view: the page in front is laid out for it, clamped 360x320..2560x1600; back to 1280x800 when nobody watches). `auto`: JPEG quality 30..70 follows the time a frame takes to reach the slowest viewer |
 | POST | `/api/browser/mcp/{sid}` | JSON-RPC `tools/list` \| `tools/call` | loopback + `Authorization: Bearer <turn token>` only (`browser_mcp.py`); owner and profile come from the turn file; refusals, a down exit (after `exit_wait_s`) and `409 too_many_profiles` come back as `isError` tool results |

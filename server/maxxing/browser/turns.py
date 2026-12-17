@@ -107,6 +107,9 @@ def mcp_config(sid: str, owner: str, profile: str, settings: dict, sites: list[s
            "MAXXING_BROWSER_PROFILE": profile,
            "MAXXING_BROWSER_ASKS": str(browser.asks_dir()) if settings.get("ask", True) else "",
            "MAXXING_BROWSER_WAIT": str(wait)}
+    if browser.display_of(browser.profile(profile)) == "vnc":      # noVNC display: the link Claude gives to the person
+        from . import navs, vnc
+        env["MAXXING_BROWSER_VNC"] = vnc.link(profile, navs.of_turn(sid, owner))
     spec = {"type": "stdio", "command": sys.executable,
             "args": ["-I", str(Path(browser_mcp.__file__).resolve())], "env": env}
     f = turn_file(sid).with_suffix(".mcp.json")

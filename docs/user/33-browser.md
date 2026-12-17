@@ -219,6 +219,45 @@ for Claude if you like. Claude is told which pages you went to in that tab and g
 it, then goes on. If you drive one of its tabs without being asked, it is told what you did at its next browser
 action. **Skip** tells it to do without that step. With no answer in time, it gives up that step for this run.
 
+## The noVNC display (a real window)
+
+By default Chromium runs without a window and you watch it in the Harness live view. **Settings -> Browser ->
+Display** offers another way to run it, for every profile or for one (bottom of its page): **noVNC**. Chromium then
+runs with a real window (tabs, address bar, its own menus) on a virtual screen of this server, and you watch and take
+over with [noVNC](https://novnc.com), in the same window of Harness (**Watch**, **Open my browser**) or in a tab of
+its own.
+
+- Nothing else changes: the same profiles, sign-ins, connections, tools for Claude, and the same limits - the screen
+  runs inside the profile's own service, so within its memory cap; a profile still sleeps when unused, tabs too, and
+  no more profiles run at once.
+- **One window per session.** Each session and each agent keeps its own window on that screen. The screen shows the
+  window of the browser you opened; the others keep working beside it, and what Claude does in another session never
+  comes in front. Up to three browsers of a profile are watched at once (three places on its screen); a fourth
+  takes the place nobody looks at, else the oldest one, whose window then says so and offers to show it again.
+- **Fit** (button of the window's bar, on by default, kept per device): the remote Chromium takes the shape of the
+  place the window has for it, so the page fills it up to its borders, one pixel for one pixel when it fits. Off: the
+  fixed 1440 x 900 screen, scaled. **Full screen** (next button) shows the window alone on your screen.
+- **The link in chats.** In a noVNC profile Claude knows the address of its screen and writes it in its messages
+  when it needs you (a sign-in, a code, a captcha it could not solve): `https://<your Harness>/api/browser/vnc/<profile>?nav=<browser>`.
+  It opens that session's browser in its Harness window, behind your Harness sign-in (not signed in: you sign in
+  first, then land on it). The copy button of the window gives the same link.
+- **The same bars as the live view.** When Claude asks for you (`ask_human`), the window shows its request above the
+  screen with **Skip**, a word for Claude and **Hand back to Harness**; as soon as you click or type in the screen
+  the tab is yours ("You have this tab") until you hand it back. A page that asks for a file shows a bar to pick
+  one from your computer. The bottom bar gives the memory used and **Stop**.
+- **Copy and paste.** Ctrl+V (Cmd+V on a Mac) or the **Paste** button types your clipboard in the page, accents and
+  emojis included; Ctrl+C / Ctrl+X bring the page's selection to your clipboard (a button appears when the browser
+  wants a click first). On a Mac, Cmd+A/C/X/Z/Y/F/R/L act as Ctrl in the remote Chromium. On a phone a field under
+  the screen types text in the page.
+- **Harness view** in the window's bar shows the usual live view of the same browser (to give a file from your
+  computer to a page, for instance); **noVNC view** goes back.
+- The screen is 1440 x 900 at most. On a phone, Fit gives the page a phone's width.
+- A choice made while a profile is in use applies once it sleeps.
+
+It needs Xvfb, x11vnc and noVNC on the server: **Install** under the Display setting, or
+`maxxing browser setup --vnc`. From a terminal: `maxxing browser settings --display vnc|stream`,
+`maxxing browser profile set <id> --display vnc|stream|inherit`.
+
 ## Sleep and memory
 
 - When a session's turn ends, the tabs it opened **sleep 15 minutes later** if no new turn uses them (unless you are watching that browser): a page

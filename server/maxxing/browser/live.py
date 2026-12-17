@@ -109,6 +109,7 @@ class Watcher:
         self._opened: dict[str, asyncio.Future] = {}  # targetId of a page asked to open a tab -> that tab's targetId
         self._attaching: dict[str, asyncio.Future] = {}   # targetId -> its attach under way
         self._gone_attaching: set[str] = set()     # pages closed while their attach was under way
+        self.vnc = None                             # vnc.Layout when this profile shows on a virtual screen (noVNC)
 
     on_state: Callable[[], Any] | None = None
     on_move: Callable[[str, str, str], None] | None = None     # (targetId, url, title) of a page that changed
@@ -132,12 +133,15 @@ class Watcher:
     def watched(self, nav: str | None = None) -> bool:
         if nav is not None:
             sc = self.screens.get(nav)
-            return bool(sc and sc.viewers)
-        return any(sc.viewers for sc in self.screens.values())
+            return bool(sc and sc.viewers) or bool(self.vnc and self.vnc.watched(nav))
+        return any(sc.viewers for sc in self.screens.values()) or bool(self.vnc and self.vnc.watched())
 
     def shown(self) -> set[str]:
         """The tabs in front of a navigator someone watches."""
-        return {sc.front for sc in self.screens.values() if sc.viewers and sc.front}
+        out = {sc.front for sc in self.screens.values() if sc.viewers and sc.front}
+        if self.vnc:                                # the tabs on the noVNC screen while someone watches them
+            out.update(self.vnc.fronts())
+        return out
 
     def _latest(self, nav: str) -> str | None:
         mine = [k for k in self.pages if self.nav_of(k) == nav]
@@ -201,6 +205,8 @@ class Watcher:
             moved = old.get("url") != t.get("url")
             self.pages[tid] = {"url": t.get("url") or "", "title": t.get("title") or "",
                                "at": time.time() if (moved or not old) else old.get("at", time.time())}
+            if self.vnc and not old:                # noVNC: a new window goes to its place on / beside the screen
+                self.vnc.soon()
             if self.on_move and str(t.get("url") or "").startswith(("http://", "https://")):
                 try:
                     self.on_move(tid, t.get("url") or "", t.get("title") or "")
@@ -222,6 +228,8 @@ class Watcher:
             self.sleeping.discard(tid)
             if tid in self._attaching and tid not in self.sessions:   # its attachToTarget is under way
                 self._gone_attaching.add(tid)
+            if self.vnc:
+                self.vnc.gone(tid)
             self.pages.pop(tid, None)
             self.sessions.pop(tid, None)
             for sc in self.screens.values():
@@ -341,6 +349,8 @@ class Watcher:
                     await self.cdp.call("Target.activateTarget", {"targetId": tid}, timeout=5)
             if sc.viewers:
                 await self._cast(sc)
+        if self.vnc:                                # noVNC: activating a tab never brings another session's window in
+            self.vnc.soon()
         await self._state()
 
     # ---- screencast ------------------------------------------------------------------------------------------
@@ -489,7 +499,7 @@ class Watcher:
 
     async def _fit(self, tid: str, size: tuple[int, int]) -> None:
         """Give the window of this page a size (headless: the window is the page)."""
-        if not self.cdp:
+        if not self.cdp or self.vnc:                # noVNC: every window keeps the size of the virtual screen
             return
         win = (await self.cdp.call("Browser.getWindowForTarget", {"targetId": tid}, timeout=5)).get("windowId")
         if win is None or self.sized.get(win) == size:
@@ -555,6 +565,10 @@ class Watcher:
                 if tid:
                     return tid
         size = self.screen(nav).size if nav else SIZE
+        if self.vnc:                                # noVNC: a real window, as large as the virtual screen
+            r = await self.cdp.call("Target.createTarget", {"url": url, "newWindow": True})
+            self.vnc.soon()
+            return str(r.get("targetId") or "")
         r = await self.cdp.call("Target.createTarget", {"url": url, "newWindow": True,
                                                         "width": size[0], "height": size[1] + self.extra[1]})
         return str(r.get("targetId") or "")
@@ -757,6 +771,13 @@ class Watcher:
                 return sc.frame
         try:
             s = await self._session(tid)
+            if self.vnc:
+                # noVNC: never a scaled clip. It resizes the page for the time of the capture, the real window shows
+                # it, and two captures of one page at the same moment leave it at the small size for good (the page
+                # drawn in a corner of its window until it is reloaded). The page as it is: nothing is resized.
+                r = await self.cdp.call("Page.captureScreenshot", {"format": "jpeg", "quality": quality,
+                                                                   "optimizeForSpeed": True}, session=s, timeout=15)
+                return base64.b64decode(r.get("data") or "")
             vp = (await self.cdp.call("Page.getLayoutMetrics", session=s, timeout=10)).get("cssVisualViewport") or {}
             cw = float(vp.get("clientWidth") or 1280)
             clip = {"x": float(vp.get("pageX") or 0), "y": float(vp.get("pageY") or 0), "width": cw,

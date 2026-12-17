@@ -1769,7 +1769,11 @@ export type BrowserSettings = {
   exit_wait_s: number
   /** the address bar's search engine */
   search: 'google' | 'duckduckgo' | 'bing'
+  /** how profiles are shown unless they say otherwise (a profile's own `display`) */
+  display: BrowserDisplay
 }
+/** stream = Chromium without a window + the Harness live view; vnc = a real window on a virtual screen + noVNC */
+export type BrowserDisplay = 'stream' | 'vnc'
 /** A profile: its own Chromium (sign-ins) and its exit. `main` always exists (name "" = "Personal");
  *  one per project (made at its first use, or when the project has agents). */
 export type BrowserProfile = {
@@ -1781,9 +1785,13 @@ export type BrowserProfile = {
   on_exit_down: 'wait' | 'vps'
   /** the project this profile is for (`projects/<name>`), "" for the others */
   project: string
+  /** its own display; "" = the global one (BrowserSettings.display) */
+  display: BrowserDisplay | ''
 }
 type BrowserProfileRow = BrowserProfile & {
   state: 'starting' | 'running' | 'stopped'
+  /** its display now: the one it runs with, else the one its next start takes */
+  shown: BrowserDisplay
   tabs: number
   awake: number
   mem: number
@@ -1940,6 +1948,8 @@ export type BrowserStatus = {
   navigators: BrowserNavigator[]
   settings: BrowserSettings
   available: { ok: boolean; missing: string[] }
+  /** what the noVNC display needs on this server (Xvfb, x11vnc, noVNC) */
+  vnc: { ok: boolean; missing: string[] }
   /** the exits' tools are on this server */
   tools: { tailscale: boolean; wireguard: boolean }
   setup: { running: boolean; log: string[]; error: string | null }

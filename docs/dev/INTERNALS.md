@@ -988,6 +988,26 @@ Modules:
   frames never larger than the viewer. It also intercepts the page's file chooser (`chooser`, files from
   `POST /files` -> `give_files`) and its dialogs (`dialog`, answered with `{"t":"dialog"}`), copies the selection
   (`{"t":"copy"}`), and turns what is typed in the address bar into an address or a search (`rules.address`).
+- `vnc` the noVNC display: `browser.display_of(profile, s)` = the profile's `display`, else
+  the global one (`stream` | `vnc`). vnc: `unit.start(display="vnc")` -> `MX_VNC=1`, host.sh starts Xvfb
+  (`unit.VNC_SCREEN`) and x11vnc on `run/<pid>/vnc.sock` in the same unit, Chromium without `--headless`.
+  `vnc.Layout` (`Watcher.vnc`): the windows of the navigator watched at (0, 0), the others at left = screen width
+  (`Browser.setWindowBounds`; a window there still paints); `Watcher.watched()` / `shown()` count its viewers.
+  Routes (api/browser.py): `GET /vnc/{pid}?nav=` (the link, `vnc.link`, given to the turn as `MAXXING_BROWSER_VNC` ->
+  `browser_mcp.instructions()`), `GET /novnc/{file}` (`unit.novnc_dir()`, pinned tarball), `WS /vnc/{pid}/ws`
+  (cookie + same origin; `open_for_person`, `Layout.join`, `vnc.relay`; a key / click = `pool.input`).
+  Signed in, `GET /vnc/{pid}` redirects to the app (`/settings/browser?live=1|session=|nav=`): `VncView.tsx` draws the
+  screen itself (noVNC `core/rfb.js` imported from `/api/browser/novnc/`, no iframe) with the bars of the live view,
+  fed by `GET /profiles/{pid}/vnc-state` (public state, `me` = the person has the hand, pending asks of the navigator;
+  it attaches the front page so its file chooser is intercepted) and `POST /profiles/{pid}/vnc-do` (release | done |
+  skip | chooser | text = `Input.insertText` | copy = `COPY_JS`). Paste: short ASCII is typed as keysyms, the rest goes
+  through `text` (x11vnc's clipboard loses non-ASCII and is deaf after a cold start). Policy: `URLAllowlist` lets
+  `chrome://omnibox-popup.top-chrome` through (the suggestions under the address bar).
+  Tiles: the Xvfb screen is `unit.VNC_TILES` x `VNC_SCREEN` wide, one x11vnc `-clip` per tile (host.sh: vnc.sock,
+  vnc1.sock...; `MX_TILES` unset = one). `Layout.join` gives a tile (its own, a free one, an unwatched one, else the
+  oldest: its viewers' relays end through `Layout.kicks`, `vnc-state.evicted`). Fit: `vnc-do` `size` ->
+  `Layout.resize` (window bounds inside the tile, never wider than 1440: a scaled capture would bring the corner bug
+  back); the view crops the tile's picture to `vnc-state.win`.
 - `tabs` the tabs of a profile, `rules` (pages never opened, a list of sites, Chromium policy, `rules.json` DevTools command rules), `relay`
   (DevTools between a client and `cdp.sock`, filtered), `view` (what a turn's tools see: only the tabs and pages of their navigator - other navigators' events dropped,
   auto-attached foreign tabs detached at once, `Target.getTargets` filtered, commands naming a foreign target refused,

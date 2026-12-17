@@ -10,6 +10,7 @@ import type { BrowserProfile } from '@/lib/types'
 import { fmtBytes } from '@/lib/format'
 import { Button, confirm, Label, Select, Skeleton } from '@/components/ui'
 import { profileName } from './profiles'
+import { ProfileDisplay } from './Display'
 
 export function ProfileSettings({ pid }: { pid: string }) {
   const t = useT()
@@ -50,6 +51,7 @@ export function ProfileSettings({ pid }: { pid: string }) {
           <p className="text-[12px] text-muted-foreground">{t(p.on_exit_down === 'vps' ? 'browser.profile.downVpsHint' : 'browser.profile.downWaitHint')}</p>
           {err && <p className="text-[12px] text-destructive">{err}</p>}
         </div>
+        <ProfileDisplay profile={p} />
         <p className="text-[12px] text-muted-foreground" data-testid="browser-profile-web">{t('browser.profile.web')}</p>
       </div>
 
