@@ -99,7 +99,8 @@ def _ours() -> Path:
 
 
 def _was_on() -> Path:
-    """The mail services that were enabled before an install took over the mail packages (--replace)."""
+    """The mail services that were enabled / running before an install took over the mail packages (--replace):
+    {"enabled": [..], "active": [..]} (a plain list, from older versions: enabled and running)."""
     return store.root() / "backup" / "services-before.json"
 
 
@@ -108,8 +109,22 @@ def remember_services() -> None:
     if dry() or _was_on().exists():
         return
     on = [s for s in SERVICES if _sh("systemctl", "is-enabled", s, timeout=30)[1].strip() == "enabled"]
+    up = [s for s in SERVICES if _sh("systemctl", "is-active", s, timeout=30)[1].strip() == "active"]
     _was_on().parent.mkdir(parents=True, exist_ok=True)
-    _was_on().write_text(json.dumps(on))
+    _was_on().write_text(json.dumps({"enabled": on, "active": up}))
+
+
+def _services_before() -> tuple[list[str], list[str]]:
+    """(enabled, running) before the install took over, [] each when nothing was taken over."""
+    try:
+        d = json.loads(_was_on().read_text())
+    except (OSError, ValueError):
+        return [], []
+    if isinstance(d, list):
+        return [x for x in d if x in SERVICES], [x for x in d if x in SERVICES]
+    if not isinstance(d, dict):
+        return [], []
+    return ([x for x in d.get("enabled") or [] if x in SERVICES], [x for x in d.get("active") or [] if x in SERVICES])
 
 
 def claim() -> None:
@@ -514,12 +529,13 @@ def uninstall(purge: bool = False) -> None:
             dst.unlink(missing_ok=True)
             (backup / (dst.name + ".absent")).unlink()
     close_firewall()
-    try:                                                   # the mail server that was there before runs again
-        before = json.loads(_was_on().read_text())
-    except (OSError, ValueError):
-        before = []
-    if before:                                             # (the list stays: true again for a next install)
-        _sh("systemctl", "enable", "--now", *before, timeout=120)
+    # the mail server that was there before runs again, as it was (the list stays: true again for a next install)
+    enabled, active = _services_before()
+    both = [x for x in enabled if x in active]
+    for cmd, names in ((("enable", "--now"), both), (("enable",), [x for x in enabled if x not in both]),
+                       (("start",), [x for x in active if x not in both])):
+        if names:
+            _sh("systemctl", *cmd, *names, timeout=120)
     if purge:
         ours = _ours().exists()
         was_on = _was_on().read_text() if _was_on().exists() else None

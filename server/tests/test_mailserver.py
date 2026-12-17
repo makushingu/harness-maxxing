@@ -868,6 +868,8 @@ def test_uninstall_closes_the_ports_it_opened_and_starts_the_old_server_again(ms
             return 0, "Status: active\n\nTo   Action  From\n25/tcp   ALLOW   Anywhere\n"   # 25 was the owner's
         if cmd[:2] == ("systemctl", "is-enabled"):
             return 0, "enabled" if cmd[2] == "postfix" else "disabled"
+        if cmd[:2] == ("systemctl", "is-active"):
+            return 0, "active" if cmd[2] in ("postfix", "dovecot") else "inactive"
         return 0, ""
     monkeypatch.setattr(system, "_sh", sh)
     monkeypatch.setattr(system, "dry", lambda: False)
@@ -881,6 +883,7 @@ def test_uninstall_closes_the_ports_it_opened_and_starts_the_old_server_again(ms
     system.uninstall()
     assert "ufw delete allow 587/tcp" in calls and "ufw delete allow 993/tcp" in calls
     assert not any("delete allow 25/" in c for c in calls) and "systemctl enable --now postfix" in calls
+    assert "systemctl start dovecot" in calls and not any("opendkim" in c and "disable" not in c for c in calls)
 
 
 def test_a_mailbox_name_has_no_plus(ms):
@@ -1152,3 +1155,20 @@ def test_exim_installed_after_an_uninstall_is_still_seen(mx, monkeypatch):
     monkeypatch.setattr(system, "_sh", lambda *cmd, **kw: (0, "install ok installed") if cmd[-1] in (
         "exim4-daemon-light", "postfix") else (1, ""))
     assert system.foreign_packages() == ["exim4-daemon-light"]
+
+
+def test_uninstall_leaves_stopped_a_service_that_was_neither_enabled_nor_running(ms, monkeypatch):
+    mailserver.install("example.com")
+    calls = []
+
+    def sh(*cmd, **kw):
+        calls.append(" ".join(cmd))
+        return 0, "disabled" if cmd[1:2] == ("is-enabled",) else "inactive"
+    monkeypatch.setattr(system, "_sh", sh)
+    monkeypatch.setattr(system, "dry", lambda: False)
+    system.remember_services()
+    calls.clear()
+    monkeypatch.setattr(system, "config_files", dict)
+    monkeypatch.setattr(system, "dry", lambda: True)
+    system.uninstall()
+    assert not any(c.startswith(("systemctl enable", "systemctl start")) for c in calls)
