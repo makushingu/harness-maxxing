@@ -173,18 +173,18 @@ function StepHeader({ step, title, description }: { step: StepId; title: string;
   )
 }
 
-function StepFooter({ onBack, onNext, nextLabel, nextDisabled, loading, onSkip, skipLabel }: { onBack?: () => void; onNext?: () => void; nextLabel?: string; nextDisabled?: boolean; loading?: boolean; onSkip?: () => void; skipLabel?: string }) {
+function StepFooter({ onBack, onNext, nextLabel, nextDisabled, loading, onSkip, skipLabel, busy }: { onBack?: () => void; onNext?: () => void; nextLabel?: string; nextDisabled?: boolean; loading?: boolean; onSkip?: () => void; skipLabel?: string; busy?: boolean }) {
   const t = useT()
   return (
     <div className="mt-10 flex flex-col-reverse gap-3 border-t pt-6 sm:flex-row sm:items-center">
       {onBack && (
-        <Button variant="ghost" onClick={onBack}>
+        <Button variant="ghost" onClick={onBack} disabled={busy}>
           <ArrowLeft /> {t('common.back')}
         </Button>
       )}
       <div className="flex-1" />
       {onSkip && (
-        <Button variant="outline" onClick={onSkip}>
+        <Button variant="outline" onClick={onSkip} disabled={busy}>
           {skipLabel || t('onb.skip')}
         </Button>
       )}
@@ -426,11 +426,12 @@ function WorkspaceStep({ onNext, onBack }: { onNext: () => void; onBack: () => v
 function ImportStep({ onNext, onBack }: { onNext: () => void; onBack: () => void }) {
   const t = useT()
   const [done, setDone] = React.useState(false)
+  const [busy, setBusy] = React.useState(false)
   return (
     <>
       <StepHeader step="import" title={t('onb.import.title')} description={t('onb.import.desc')} />
-      <ImportWizard compact autoFinish onDone={() => setDone(true)} />
-      <StepFooter onBack={onBack} onNext={done ? onNext : undefined} onSkip={done ? undefined : onNext} skipLabel={done ? undefined : t('onb.import.skip')} />
+      <ImportWizard compact autoFinish onApplied={() => setDone(true)} onBusy={setBusy} onDone={onNext} />
+      <StepFooter busy={busy} onBack={onBack} onNext={done ? onNext : undefined} onSkip={done ? undefined : onNext} skipLabel={done ? undefined : t('onb.import.skip')} />
     </>
   )
 }
