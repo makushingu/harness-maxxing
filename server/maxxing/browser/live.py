@@ -252,6 +252,12 @@ class Watcher:
             elif parent in self.tab_sessions and info.get("type") == "page":
                 tab = self.tab_sessions[parent]
                 self.tab_page[tab] = str(info.get("targetId") or "")
+                if self.cdp:        # links to applications are cancelled in the page (rules.APP_LINK_GUARD)
+                    # (Page.enable first: Chromium only runs such a script for a session whose Page domain is on;
+                    # the events of this session name no page of self.sessions, so they are ignored below)
+                    await self.cdp.send_nowait("Page.enable", None, child)
+                    await self.cdp.send_nowait("Page.addScriptToEvaluateOnNewDocument", {
+                        "source": rules.APP_LINK_GUARD, "worldName": rules.APP_LINK_WORLD, "runImmediately": True}, child)
                 if self.registry is not None:
                     self.registry.resolve(info)
                 w = self._tab_ev.pop(tab, None)
