@@ -755,9 +755,11 @@ def _attach(paths: list[str]) -> list[dict]:
             os.close(fd)
             out.append({"path": str(dest)})
             shutil.copyfile(src, dest)
-    except BaseException:                          # a copy failed: the ones already made go away
+    except BaseException as e:                     # a copy failed: the ones already made go away
         for f in out:
             Path(f["path"]).unlink(missing_ok=True)
+        if isinstance(e, OSError):                 # gone meanwhile, disk full...: said, not a trace
+            raise TeamError(400, "bad_file", f"Cannot copy a file: {e}") from None
         raise
     return out
 

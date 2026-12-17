@@ -840,3 +840,15 @@ def test_the_default_summary_follows_arrival_not_the_senders_clock(client, sent,
                                       "message": {"id": f"m_0123abc{i}", "at": first["at"] - 300 + i, "text": t}})
     m = team.summarize(cid)
     assert m["summary"]["count"] == 2 and "three" in seen[-1] and "four" in seen[-1] and "one" not in seen[-1]
+
+
+def test_cli_send_says_a_file_that_could_not_be_copied(client, sent, capsys, tmp_path, monkeypatch):
+    from maxxing import cli
+    f = tmp_path / "report.pdf"
+    f.write_bytes(b"%PDF")
+
+    def broken(src, dest, **kw):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(team.shutil, "copyfile", broken)
+    assert cli.main(["team", "send", "lea", "see", "--file", str(f)]) == 2
+    assert "No space left" in capsys.readouterr().err and not list(team.files_dir().iterdir())
