@@ -42,6 +42,50 @@ def env() -> dict:
     return out
 
 
+# typing as key presses (keys.py, done by pool.call): type_text by default, fill / fill_form with mode "keys"
+KEY_TOOLS = ("type_text", "fill", "fill_form")
+KEY_ARGS = ("mode", "delayMs", "uid")            # ours: the tools child never sees them (uid: type_text only)
+TYPE_DESCRIPTION = (
+    "Type text with real key presses, as a person does: one keydown / keypress / input / keyup per character "
+    "(trusted events, Shift for capitals, accents and emojis included), with a short human delay. Use it for fields "
+    "that react to the keys (search boxes with suggestions, codes, chats, rich editors, forms that ignore a value "
+    "set at once). Give `uid` to click that field first (the caret goes to the end of its text); without it, the "
+    "text goes to the field that has the focus. A line break is Enter only in a multi-line field. mode \"fast\": "
+    "the old quick typing (accents inserted without key events).")
+FILL_MODE = {"type": "string", "enum": ["fast", "keys"], "default": "fast",
+             "description": "\"fast\" (default): quick, fine for most fields. \"keys\": click the field, clear it, "
+                            "then type every character as a real key press, for fields that check the keys."}
+DELAY = {"type": "integer", "minimum": 0, "maximum": 1000, "default": 40,
+         "description": "Mean milliseconds between two keys (each pause varies from half to one and a half of it)."}
+
+
+def keyed(name: str, args: dict) -> bool:
+    """Whether this call types as key presses (pool.call does it) rather than through the tools child."""
+    mode = (args or {}).get("mode")
+    return mode != "fast" if name == "type_text" else name in KEY_TOOLS and mode == "keys"
+
+
+def child_args(name: str, args: dict) -> dict:
+    """The arguments for the tools child: without ours (mode, delayMs, type_text's uid)."""
+    if name not in KEY_TOOLS:
+        return args
+    drop = KEY_ARGS if name == "type_text" else KEY_ARGS[:2]
+    return {k: v for k, v in args.items() if k not in drop}
+
+
+def _keyed_schema(name: str, schema: dict) -> dict:
+    """type_text / fill / fill_form with our arguments for the typing as key presses."""
+    props = dict(schema.get("properties") or {})
+    if name == "type_text":
+        props["uid"] = {"type": "string", "description": "Optional: the uid of the field to click before typing."}
+        props["mode"] = {"type": "string", "enum": ["keys", "fast"], "default": "keys",
+                         "description": "\"keys\" (default): real key presses. \"fast\": the quick typing."}
+    else:
+        props["mode"] = FILL_MODE
+    props["delayMs"] = DELAY
+    return {**schema, "properties": props}
+
+
 def offered(tools: list[dict]) -> list[dict]:
     """The tools Claude sees: none blocked, no argument naming a file of this server, the advice on the first ones."""
     out = []
@@ -55,6 +99,10 @@ def offered(tools: list[dict]) -> list[dict]:
         if "required" in schema:
             schema["required"] = [k for k in schema["required"] if k not in SERVER_FILE_ARGS]
         d = str(t.get("description") or "")
+        if t.get("name") in KEY_TOOLS:
+            schema = _keyed_schema(t["name"], schema)
+            if t["name"] == "type_text":
+                d = TYPE_DESCRIPTION
         if t.get("name") in LEAD_TOOLS:
             d = WHEN + d
         out.append({**t, "description": d, "inputSchema": schema})

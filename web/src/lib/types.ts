@@ -1771,6 +1771,8 @@ export type BrowserSettings = {
   search: 'google' | 'duckduckgo' | 'bing'
   /** how profiles are shown unless they say otherwise (a profile's own `display`) */
   display: BrowserDisplay
+  /** the human-like driving of Claude's tools unless a profile says otherwise (a profile's own `human`) */
+  human?: 'on' | 'off'
 }
 /** stream = Chromium without a window + the Harness live view; vnc = a real window on a virtual screen + noVNC */
 export type BrowserDisplay = 'stream' | 'vnc'
@@ -1787,6 +1789,8 @@ export type BrowserProfile = {
   project: string
   /** its own display; "" = the global one (BrowserSettings.display) */
   display: BrowserDisplay | ''
+  /** its own human-like driving; "" = the global one (BrowserSettings.human) */
+  human?: 'on' | 'off' | ''
 }
 type BrowserProfileRow = BrowserProfile & {
   state: 'starting' | 'running' | 'stopped'

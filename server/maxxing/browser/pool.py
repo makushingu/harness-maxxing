@@ -22,8 +22,10 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import json
 import logging
 import os
+import random
 import re
 import secrets
 import shutil
@@ -33,7 +35,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from .. import browser, bus, config
-from . import cdm, domains, exits, navs, replays, rules, unit
+from . import cdm, domains, exits, human as human_mod, keys, navs, replays, rules, unit
 from .live import Watcher
 from .proxy import Proxy
 from .tabs import Tabs, public as tab_public
@@ -81,6 +83,7 @@ class Turn:
         self.told_at = time.time()
         self.started = time.time()                       # this use of the browser (a hidden line comes back on a new one)
         self.last_target: str | None = None
+        self.mouse: dict[str, tuple[float, float]] = {}  # tab -> where the human-like hand left the pointer (human.py)
         self.nav = navs.of_turn(sid, owner)
         kind = "agent" if owner.startswith("agent:") else "session"
         self.by = {"kind": kind, "sid": sid, "path": self.path}
@@ -512,13 +515,26 @@ class Pool:
                 args = {**args, "filePath": await asyncio.to_thread(claude_file, b, t.path, args["filePath"])}
             except browser.BrowserError as e:
                 return _error(e.message)
+        # the human-like driving of this profile (human.py): the same tools, done as a person's hand does them -
+        # fields typed key by key unless the call says "fast", click / hover / drag by the pointer's travel
+        human = browser.human_of(p)
+        keyed = cdm.keyed(name, args) or (human and name in ("fill", "fill_form") and args.get("mode") != "fast")
+        handed = human and name in human_mod.TOOLS
+        if not keyed:
+            args = cdm.child_args(name, args)
         told = trail_text(self._untold(b, t))
         ok = False
         try:
             async with t.lock:
                 await self._level(b)
                 try:
-                    res = await t.child.call("tools/call", {"name": name, "arguments": args})  # type: ignore[union-attr]
+                    if keyed:                           # real key presses, sent by us (keys.py)
+                        res = await self._keyed(b, t, name, args, human=human)
+                    else:
+                        # None: the hand leaves it to the tools child (an element in a frame, covered, out of reach)
+                        res = await self._human(b, t, name, args) if handed else None
+                        if res is None:
+                            res = await t.child.call("tools/call", {"name": name, "arguments": args})  # type: ignore[union-attr]
                 except RuntimeError as e:
                     if t.child and t.child.alive:
                         raise
@@ -555,6 +571,211 @@ class Pool:
                                      "args": replays.summary(name, args),
                                      "ok": ok, "ms": int((time.time() - t0) * 1000), "page": replays.page(page)})
             self._changed()
+
+    async def _human(self, b: Browser, t: Turn, name: str, args: dict) -> dict | None:
+        """click, hover and drag of a human-like profile (human.py): the pointer travels to the element (the wheel
+        first when it is out of sight), then presses, as a person's hand does. The answers are the tools child's own
+        words. None = the child does it its usual way: an element in a frame, covered by another, of no size, or
+        the page not ready. Called with t.lock held."""
+        if not b.watcher or not b.watcher.cdp or t.child is None:
+            return None
+        child, cdp = t.child, b.watcher.cdp
+
+        async def script(fn: str, uid: str) -> object:
+            """evaluate_script on the element of a uid; its JSON answer (None when it failed)."""
+            r = await child.call("tools/call", {"name": "evaluate_script", "arguments": {"function": fn, "args": [uid]}})
+            text = "".join(c.get("text", "") for c in r.get("content") or [] if c.get("type") == "text")
+            if r.get("isError") or "```json" not in text:
+                return None
+            with contextlib.suppress(ValueError):
+                return json.loads(text.split("```json", 1)[1].split("```", 1)[0])
+            return None
+
+        def seen(box: object) -> bool:
+            return (isinstance(box, dict) and 4 <= box["y"] + box["h"] / 2 <= box["vh"] - 4
+                    and 4 <= box["x"] + box["w"] / 2 <= box["vw"] - 4)
+
+        async def reach(hand: human_mod.Hand, uid: object) -> tuple[float, float] | None:
+            """Brings the element of `uid` in sight (the wheel, notch after notch) and gives the point to aim at."""
+            if not isinstance(uid, str) or not uid:
+                return None
+            box = await script(human_mod.BOX_FN, uid)
+            if not isinstance(box, dict) or not box.get("top") or box["w"] < 1 or box["h"] < 1:
+                return None
+            for _ in range(8):
+                if seen(box):
+                    break
+                before = box["y"]
+                await hand.wheel(box["y"] + box["h"] / 2 - box["vh"] * random.uniform(0.38, 0.58))
+                box = await script(human_mod.BOX_FN, uid)
+                if not isinstance(box, dict):
+                    return None
+                if abs(box["y"] - before) < 2:          # the wheel does not move it (a list of its own, a fixed bar)
+                    await script(human_mod.SCROLL_FN, uid)
+                    box = await script(human_mod.BOX_FN, uid)
+                    break
+            if not seen(box):
+                return None
+            x, y = human_mod.point_in(box)              # type: ignore[arg-type]
+            return (x, y) if await script(human_mod.hit_fn(x, y), uid) is True else None
+
+        tid = t.last_target or b.watcher.front(t.nav)
+        if not tid:
+            return None
+        try:
+            s = await b.watcher._session(tid)
+            hand = human_mod.Hand(cdp, s, t.mouse.get(tid))
+            if name == "drag":
+                a = await reach(hand, args.get("from_uid"))
+                if a is None:
+                    return None
+                # the target must be in sight with the source: a drag does not turn the wheel on its way
+                box = await script(human_mod.BOX_FN, str(args.get("to_uid") or ""))
+                if not isinstance(box, dict) or not box.get("top") or not seen(box) or box["w"] < 1 or box["h"] < 1:
+                    return None
+                await hand.drag(a, human_mod.point_in(box))
+                said = "Successfully dragged an element"
+            else:
+                at = await reach(hand, args.get("uid"))
+                if at is None:
+                    return None
+                if name == "hover":
+                    await hand.move(*at)
+                    said = "Successfully hovered over the element"
+                else:
+                    await hand.click(*at, count=2 if args.get("dblClick") else 1)
+                    said = "Successfully double clicked on the element" if args.get("dblClick") else \
+                        "Successfully clicked on the element"
+            if hand.pos:
+                t.mouse[tid] = hand.pos
+                for k in [k for k in t.mouse if k not in b.watcher.pages]:
+                    t.mouse.pop(k, None)
+        except (RuntimeError, asyncio.TimeoutError) as e:
+            return _error(f"The pointer stopped on its way: {e or 'timed out'}. Take a snapshot to see the page.")
+        if name != "hover":                             # what the action started (a page that loads) settles
+            await asyncio.sleep(0.25)
+            for _ in range(32):
+                with contextlib.suppress(Exception):
+                    r = await cdp.call("Runtime.evaluate", {"expression": "document.readyState", "returnByValue": True},
+                                       session=s, timeout=3)
+                    if (r.get("result") or {}).get("value") in ("complete", "interactive"):
+                        break
+                await asyncio.sleep(0.25)
+        content = [{"type": "text", "text": said}]
+        if args.get("includeSnapshot"):
+            snap = await child.call("tools/call", {"name": "take_snapshot", "arguments": {}})
+            content += list(snap.get("content") or [])
+        return {"content": content}
+
+    async def _keyed(self, b: Browser, t: Turn, name: str, args: dict, human: bool = False) -> dict:
+        """type_text (by default), fill and fill_form with mode "keys": every character is a real key press sent
+        through the live view's session of the tab (keys.Typist), so pages that listen to the keys see them. The
+        field is clicked first (the tools child, by its uid); selects, checkboxes and files stay with fill.
+        Called with t.lock held."""
+        if not b.watcher or not b.watcher.cdp:
+            return _error("The browser is not ready: try again in a moment.")
+        child = t.child
+
+        async def tool(tool_name: str, arguments: dict) -> dict:
+            if human and tool_name == "click":          # the field is clicked by the human-like hand
+                r = await self._human(b, t, "click", arguments)
+                if r is not None:
+                    return r
+            return await child.call("tools/call", {"name": tool_name, "arguments": arguments})  # type: ignore[union-attr]
+
+        async def script(fn: str, uid: str) -> object:
+            """evaluate_script on the element of a uid; its JSON answer (None when it failed)."""
+            r = await tool("evaluate_script", {"function": fn, "args": [uid]})
+            text = "".join(c.get("text", "") for c in r.get("content") or [] if c.get("type") == "text")
+            if r.get("isError") or "```json" not in text:
+                return None
+            with contextlib.suppress(ValueError):
+                return json.loads(text.split("```json", 1)[1].split("```", 1)[0])
+            return None
+
+        try:
+            delay = int(args.get("delayMs", human_mod.TYPE_DELAY_MS if human else 40))
+        except (TypeError, ValueError):
+            return _error("delayMs: a number of milliseconds (0 to 1000).")
+
+        async def typist() -> tuple[keys.Typist, str]:
+            # the tab the tools child acts on (its last target), else the one in front
+            tid = t.last_target or b.watcher.front(t.nav)        # type: ignore[union-attr]
+            if not tid:
+                raise RuntimeError("no page to type in")
+            s = await b.watcher._session(tid)                   # type: ignore[union-attr]
+            return keys.Typist(b.watcher.cdp, s, delay, human=human), s      # type: ignore[union-attr]
+
+        async def focused_kind(s: str) -> str:
+            r = await b.watcher.cdp.call("Runtime.evaluate", {"expression": keys.FOCUSED_JS,  # type: ignore[union-attr]
+                                                               "returnByValue": True}, session=s, timeout=5)
+            return str((r.get("result") or {}).get("value") or "none")
+
+        async def into(uid: str, value: str, clear: bool) -> str | None:
+            """Clicks the field of `uid`, clears it (or puts the caret at its end), types `value`. An error text."""
+            kind = await script(keys.KIND_FN, uid)
+            if kind not in ("line", "multiline"):
+                return "other"
+            r = await tool("click", {"uid": uid})
+            if r.get("isError"):
+                return "Could not click the field " + uid + ": " + "".join(
+                    c.get("text", "") for c in r.get("content") or [] if c.get("type") == "text")[:300]
+            had = await script(keys.caret_fn(clear), uid)
+            ty, _ = await typist()
+            if clear and isinstance(had, int) and had > 0:
+                await ty.press("Backspace")                    # the selected text goes, as a person removes it
+            await ty.type(value, multiline=kind == "multiline")
+            return None
+
+        try:
+            if name == "type_text":
+                text = args.get("text")
+                if not isinstance(text, str) or len(text) > 10_000:
+                    return _error("text: the text to type (10,000 characters at most).")
+                uid = args.get("uid")
+                if isinstance(uid, str) and uid:
+                    r = await tool("click", {"uid": uid})
+                    if r.get("isError"):
+                        return r
+                    await script(keys.caret_fn(False), uid)
+                ty, s = await typist()
+                kind = await focused_kind(s)
+                n = await ty.type(text, multiline=kind == "multiline")
+                msg = f"Typed {n} characters as key presses"
+                if kind == "none":                              # pages that listen to the keys of the whole page
+                    msg += " (no field had the focus: the keys went to the page; give a uid to type in a field)"
+                if ty.fallbacks:
+                    msg += f" ({ty.fallbacks} without a key, inserted as text)"
+                if isinstance(args.get("submitKey"), str) and args["submitKey"]:
+                    r = await tool("press_key", {"key": args["submitKey"]})
+                    if r.get("isError"):
+                        return r
+                    msg += f", then pressed {args['submitKey']}"
+                return {"content": [{"type": "text", "text": msg + "."}]}
+            elements = ([{"uid": args.get("uid"), "value": args.get("value")}] if name == "fill"
+                        else args.get("elements"))
+            if not isinstance(elements, list) or not elements:
+                return _error("Nothing to fill.")
+            done: list[str] = []
+            for e in elements:
+                uid, value = (e or {}).get("uid"), (e or {}).get("value")
+                if not isinstance(uid, str) or not isinstance(value, str):
+                    return _error("Each element needs a uid and a value.")
+                err = await into(uid, value, clear=True)
+                if err == "other":                              # a select, a checkbox...: the usual fill
+                    r = await tool("fill", {"uid": uid, "value": value})
+                    if r.get("isError"):
+                        return _error(f"{uid}: " + "".join(c.get("text", "") for c in r.get("content") or []
+                                                           if c.get("type") == "text")[:300]
+                                      + (f" (already filled: {', '.join(done)})" if done else ""))
+                elif err:
+                    return _error(err + (f" (already filled: {', '.join(done)})" if done else ""))
+                done.append(uid)
+            return {"content": [{"type": "text", "text": f"Filled {', '.join(done)} with real key presses "
+                                                         "(text fields; the others the usual way). "
+                                                         "Take a snapshot to check."}]}
+        except (RuntimeError, asyncio.TimeoutError) as e:
+            return _error(f"Typing stopped: {e or 'timed out'}. Take a snapshot to see what was typed.")
 
     async def _keep_to(self, b: Browser, t: Turn, sites: list[str]) -> list[str]:
         """A sandboxed agent's tabs stay on its domains: a page it reached another way (a link, a redirect, a script)

@@ -60,6 +60,8 @@ def _configure(p) -> None:
     s.add_argument("--max-profiles", type=int, help="profiles running at once (default 3)")
     s.add_argument("--display", choices=("stream", "vnc"), help="how profiles are shown unless they say otherwise: "
                    "stream (headless, the live view) or vnc (a real window, watched with noVNC)")
+    s.add_argument("--human", choices=("on", "off"), help="the human-like driving unless a profile says otherwise: "
+                   "Claude's clicks, drags, scrolls and typing done as a person's hand does them (slower)")
     pr = sub.add_parser("profile", help="add, change or remove a profile").add_subparsers(dest="profile_cmd",
                                                                                          required=True)
     for name in ("add", "set"):
@@ -70,6 +72,8 @@ def _configure(p) -> None:
         s.add_argument("--exit", help="an exit id (Browser page -> Exits), or direct")
         s.add_argument("--display", choices=("stream", "vnc", "inherit"), help="its display: stream (headless, the "
                        "live view), vnc (a real window, watched with noVNC) or inherit (the global choice)")
+        s.add_argument("--human", choices=("on", "off", "inherit"), help="its human-like driving: on, off or inherit "
+                       "(the global choice)")
         g = s.add_mutually_exclusive_group()
         g.add_argument("--fallback-vps", action="store_true", help="exit down: go out by this server's address")
         g.add_argument("--wait-exit", action="store_true", help="exit down: wait for it (default)")
@@ -136,6 +140,8 @@ def _profile_values(a) -> dict:
         v["on_exit_down"] = "vps" if a.fallback_vps else "wait"
     if getattr(a, "display", None):
         v["display"] = "" if a.display == "inherit" else a.display
+    if getattr(a, "human", None):
+        v["human"] = "" if a.human == "inherit" else a.human
     return v
 
 
@@ -189,6 +195,8 @@ def _handler(a) -> int:
             vst = unit.vnc_available(fresh=True)
             print(f"display: {s['display']} (stream = headless + live view, vnc = a real window + noVNC); noVNC "
                   + ("ready" if vst["ok"] else "missing " + ", ".join(vst["missing"]) + " -> maxxing browser setup --vnc"))
+            print(f"human-like driving: {s.get('human', 'off')} (Claude's clicks, drags, scrolls and typing done as a "
+                  "person's hand does them; a profile may say otherwise)")
             names = {e["id"]: e["name"] for e in s["exits"]}
             for p in s["profiles"]:
                 print(f"profile {p['id']} ({p['name'] or 'General'}"
@@ -196,7 +204,8 @@ def _handler(a) -> int:
                          else ", the user's own and the projects general and system" if p["id"] == "main"
                          else ", added by hand") + f"): exit {names.get(p['exit'], p['exit'])}"
                       + ("; exit down: this server's address" if p["on_exit_down"] == "vps" else "")
-                      + (f"; display {p['display']}" if p.get("display") else ""))
+                      + (f"; display {p['display']}" if p.get("display") else "")
+                      + (f"; human-like driving {p['human']}" if p.get("human") else ""))
             for e in s["exits"]:
                 print(f"exit {e['id']} ({e['name']}): {e['type']}")
             for d in st["asks"]:
@@ -210,7 +219,7 @@ def _handler(a) -> int:
                 ch["downloads"] = bool(a.downloads)
             for key, val in (("wait_min", a.wait), ("idle_min", a.idle), ("tab_sleep_min", a.tab_sleep),
                              ("max_tabs", a.max_tabs), ("max_active_profiles", a.max_profiles),
-                             ("display", a.display)):
+                             ("display", a.display), ("human", a.human)):
                 if val is not None:
                     ch[key] = val
             out = browser.set_settings(ch) if ch else browser.settings()

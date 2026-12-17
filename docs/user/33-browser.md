@@ -182,6 +182,9 @@ browser driven by Claude to prove it is not a robot, the other two do not). A ne
 - **A file for the page** (a photo, a PDF to send): click its file button on the page, then **Choose a file** in the
   bar that shows; the file goes from your device to that page only. Claude can give a page a file of its own project
   or topic folder (never one elsewhere on the server).
+- **Typing like a person**: Claude types with real key presses (one per character, a short human pause, accents
+  and emojis included), so forms that watch the keys (suggestions, codes, chats, editors) see the text; a quick fill
+  stays available for simple forms.
 - **A message from the page** (alert, confirm, "leave this page?"): it shows over the page with **OK** / **Cancel**.
 - The browser speaks the language of Harness and keeps its time zone (Settings -> General): sites answer in your
   language and see your time.
@@ -257,6 +260,18 @@ its own.
 It needs Xvfb, x11vnc and noVNC on the server: **Install** under the Display setting, or
 `maxxing browser setup --vnc`. From a terminal: `maxxing browser settings --display vnc|stream`,
 `maxxing browser profile set <id> --display vnc|stream|inherit`.
+
+## Human-like driving
+
+**Settings -> Browser -> Driving** (every profile) or the bottom of a profile's page: **Human-like**. Claude keeps the
+same tools (`click`, `hover`, `drag`, `fill`, `fill_form`, `type_text`) with the same arguments - nothing more to
+write or read, so no extra tokens - but the server carries them out as a person's hand does: the pointer travels to
+the element along a curve and lands somewhere in it, a click is a press held a moment, a drag is carried to its
+target, an element out of sight is reached by turning the wheel, and fields are typed key by key with the pauses of
+someone typing. The page receives every event of a real visit (mouse moves, hover, press, release, click, drag and
+drop, wheel, keys), all trusted. It is slower (about one to three seconds per action). An element inside a frame or
+covered by another is still done the usual way. From a terminal: `maxxing browser settings --human on|off`,
+`maxxing browser profile set <id> --human on|off|inherit`.
 
 ## Sleep and memory
 

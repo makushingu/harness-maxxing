@@ -25,6 +25,22 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   per profile choice), `BrowserWindow.tsx` shows `VncView` for a `vnc` profile (state `max`: the window over the
   whole page), `useVncState`, `vncDo`; texts `browser.display.*`, `browser.vnc.*`. Tests in `test_browser.py`
   (display choice, unit command, layout and tiles, resize, routes, the turn's link).
+- Harness Browser, real key presses. New module `browser/keys.py` (`Typist`: one `Input.dispatchKeyEvent` keyDown /
+  char / keyUp per character on the watcher's session of the tab, Shift, dead keys and emojis by `Input.insertText`
+  fallback, delay with jitter). `cdm.KEY_TOOLS`: `type_text` is typed by keys by default (`mode: "fast"` = the tools
+  child's own typing; new arguments `uid`, `delayMs`), `fill` / `fill_form` take `mode: "keys"` (default `fast`);
+  `cdm.keyed()` / `child_args()` keep these arguments away from the tools child, `pool._keyed` clicks the field,
+  clears it and types. Selects, checkboxes and files stay with `fill`.
+- Harness Browser, human-like driving. Settings `human` (`off` default \| `on`), profile `human` (`""` = the global
+  one), `browser.HUMAN`, `browser.human_of(profile, s)`; CLI `maxxing browser settings --human on|off`, `profile set
+  <id> --human on|off|inherit`. New module `browser/human.py`: `Hand` (`Input.dispatchMouseEvent` on the watcher's
+  session: `move` along a Bézier curve with a varying speed, `click` = press held, `drag` carried, `wheel` notch after
+  notch), `point_in`, `BOX_FN` / `SCROLL_FN` / `hit_fn`. `pool.call`: on a human-like profile `click`, `hover` and
+  `drag` go through `Pool._human` (the element's box by `evaluate_script`, the wheel until it is in sight; `None` =
+  the tools child does it its usual way: an element in a frame, covered, of no size), `fill` / `fill_form` are typed
+  by keys unless `mode: "fast"`, `Typist(human=True)`. `Turn.mouse` keeps where the pointer was left per tab. No
+  tool schema changes. Web: `features/browser/Human.tsx` (`HumanChoice`, `ProfileHuman`), texts `browser.human.*`.
+  Tests in `test_browser.py` (the choice, the hand's events, the keys).
 - Engine per session. Session meta `engine_choice` (absent = Harness's engine), `engines.of_session(meta, cfg)`
   read by `Runner.turn`, `runner_caps` and `sessions/aside.py`; everything else keeps `engines.active`. API: `engine`
   on `POST /api/sessions` and `PATCH /api/sessions/{id}` (`""` clears it; 400 `bad_engine`, 409 `not_ready` through

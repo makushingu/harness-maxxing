@@ -11,6 +11,7 @@ import { fmtBytes } from '@/lib/format'
 import { Button, confirm, Label, Select, Skeleton } from '@/components/ui'
 import { profileName } from './profiles'
 import { ProfileDisplay } from './Display'
+import { ProfileHuman } from './Human'
 
 export function ProfileSettings({ pid }: { pid: string }) {
   const t = useT()
@@ -52,6 +53,7 @@ export function ProfileSettings({ pid }: { pid: string }) {
           {err && <p className="text-[12px] text-destructive">{err}</p>}
         </div>
         <ProfileDisplay profile={p} />
+        <ProfileHuman profile={p} />
         <p className="text-[12px] text-muted-foreground" data-testid="browser-profile-web">{t('browser.profile.web')}</p>
       </div>
 

@@ -62,6 +62,20 @@ maxxing browser show <p>/<t>      # what this folder gets, and where it comes fr
 - No picture in noVNC: `journalctl -u maxxing-br-<install>-<profile>` (Xvfb / x11vnc run in that unit), then stop the
   profile (its page -> Sleep) and open it again.
 
+## Typing (type_text, fill, fill_form)
+- `type_text` types with real key presses by default (keydown / keypress / input / keyup, trusted, Shift for
+  capitals, accents and emojis included, ~40 ms between keys with some randomness): give `uid` to click the field
+  first (caret at the end of its text), otherwise the keys go to the focused field (or the page). `delayMs` sets the
+  pace; `mode: "fast"` is the old quick typing.
+- `fill` / `fill_form` stay quick by default; `mode: "keys"` clicks each text field, clears it and types it key by
+  key (selects and checkboxes are filled the usual way). Use it when a field ignores a value set at once: search
+  boxes with suggestions, codes, chats, rich editors, "type to continue" checks.
+- A line break is Enter only in a multi-line field (textarea, editor): in a one-line field it would send the form.
+  `submitKey` (type_text) presses a key after the text: only when sending is wanted.
+- Human-like driving (Settings -> Browser -> Driving, or `maxxing browser settings --human on|off`, `profile set <id>
+  --human on|off|inherit`): your same tools, carried out as a person's hand does (curved pointer travel, held clicks,
+  carried drags, wheel, typed keys; every trusted event). Slower, nothing changes in how you call them.
+
 ## When it goes wrong
 | Symptom | What to do |
 |---|---|
