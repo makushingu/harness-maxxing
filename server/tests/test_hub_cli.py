@@ -13,3 +13,14 @@ def test_keys_and_claude_say_when_an_account_did_not_get_them(mx, capsys):
     assert cmd_hub._run(argparse.Namespace(names=["ACME_KEY"]), "keys", None, hub) == 1
     assert cmd_hub._run(argparse.Namespace(kind="none"), "claude", None, hub) == 1
     assert capsys.readouterr().err.count("acc1: boom") == 2
+
+
+def test_hub_alone_shows_the_status(mx, capsys):
+    st = {"host": {"cpus": 4, "memory": 8 << 30, "disk_free": 50 << 30}, "accounts": [],
+          "org": {"features": {}}}
+    hub = types.SimpleNamespace(enabled=lambda: True, status=lambda: st)
+    p = argparse.ArgumentParser()
+    cmd_hub._configure(p)
+    a = p.parse_args([])
+    assert cmd_hub._run(a, a.cmd or "status", None, hub) == 0
+    assert "This server: 4 CPU" in capsys.readouterr().out

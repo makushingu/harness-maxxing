@@ -187,7 +187,7 @@ def _run(a, cmd, config, hub) -> int:   # noqa: C901 - one branch per sub-comman
         return 1 if failed else 0
     if cmd == "status":
         st = hub.status()
-        if a.json:
+        if getattr(a, "json", False):                  # `maxxing hub` alone has no --json
             print(json.dumps(st, indent=2))
             return 0
         h = st["host"]
