@@ -335,6 +335,8 @@ function GitActions({ sid, scope, repo, st }: { sid: string; scope: ChangesScope
   const t = useT()
   const refresh = useRefresh()
   const [msg, setMsg] = React.useState('')
+  const typed = React.useRef(msg) // the message now, for answers that arrive later (✨, the end of a commit)
+  typed.current = msg
   const [busy, setBusy] = React.useState<null | 'message' | Act | 'branch' | 'verify'>(null)
   const verify = useVerifyFlow(repo.root)
   /** The verification failed before this push / pull request: the user may send it anyway. */
@@ -352,8 +354,11 @@ function GitActions({ sid, scope, repo, st }: { sid: string; scope: ChangesScope
 
   const propose = async () => {
     setBusy('message')
+    const before = typed.current
     try {
-      setMsg((await codeApi.message(repo.root)).message)
+      const proposed = (await codeApi.message(repo.root)).message
+      if (typed.current !== before) return // typed meanwhile: what was typed stays
+      setMsg(proposed)
       box.current?.focus()
     } catch (e) {
       toast.error(t('code.noMessage'), errorMessage(e))
@@ -400,13 +405,15 @@ function GitActions({ sid, scope, repo, st }: { sid: string; scope: ChangesScope
     else toast.action(t('code.verify.failedBefore'), undefined, { label: t(what === 'pr' ? 'code.verify.prAnyway' : 'code.verify.pushAnyway'), onClick: () => void deliver(what, push) }, 15_000)
   }
   const commit = async (then: Act) => {
+    if (busy) return // Ctrl+Enter during a commit: never a second one
     if (!msg.trim()) return void propose()
+    const sent = msg
     // Push and pull request always go through the check: ensure() reads the verification itself (the one in cache
     // may be old: a command added in another tab would be skipped)
     const guarded = then !== 'commit'
     const ok = await run('commit', () => codeApi.commit(repo.root, msg.trim(), then !== 'commit' && !guarded), then === 'commit' || guarded ? t('code.committed') : t('code.committedPushed'))
     if (!ok) return
-    setMsg('')
+    setMsg((cur) => (cur === sent ? '' : cur))
     // a pull request is not pushed from here: the server checks its base first (a default branch other than main /
     // master, e.g. develop, is refused before anything is pushed to it), then pushes
     if (guarded) await checked(then as 'push' | 'pr', then === 'push')
