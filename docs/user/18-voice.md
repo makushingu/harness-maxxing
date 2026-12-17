@@ -122,6 +122,24 @@ Everything handed over appears in the session as your messages, so nothing happe
     A long call goes on by itself when the provider renews its connection (Gemini every 10 minutes or so), and
     tapping the call cuts the voice for good.
 
+### Let the voice see and use a device (live mode)
+
+With **Devices** on (Settings -> Features) and a computer or a phone of the session online in **Control** mode, a
+screen button appears in the call. Pick the device: the call starts again with it.
+
+- **Cloud voice**: the voice sees the screen (a picture about once a second, only when it changed; every 2 seconds
+  at most with OpenAI, which bills each picture) and does simple things itself while you talk: "click Send", "scroll
+  down", "type hello and press Enter", "open Notes". Anything longer still goes to the session. It never types a
+  password, pays, sends, deletes or changes an account without your clear OK in the call.
+- **Local voice**: short phrases are done at once, without any model: "scroll down", "a bit more", "next tab", "go
+  back", "reload", "page down", "press ctrl shift t", "open Calculator", "type see you tomorrow" (also in French:
+  "descends", "encore un peu", "onglet suivant", "retour", "tape à demain"). A phrase with more in it ("open the
+  settings and turn on dark mode") goes to the session as before.
+
+Every action goes through the same checks as Claude's own (the device in Control mode, not paused, not in your hands,
+not used by another session) and is listed in **Recent actions** (Settings -> Devices). The pictures go to the voice's
+provider, like your voice. The screen button again -> **Stop sharing the screen**.
+
 ### Wake word
 
 **Settings -> Voice -> Voice mode -> Wake word** (off by default): choose a phrase (1 to 5 words, in any language),

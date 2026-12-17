@@ -30,7 +30,7 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Callable, Iterable, Iterator
 
 from . import config, tts, voice, wake
 from . import engines
@@ -152,6 +152,34 @@ TOOLS = [
     {"name": "read_last_answer", "description": "The last written answer.",
      "parameters": {"type": "object", "properties": {}}},
 ]
+
+
+PROMPT_DEVICE = """
+You also see the screen of the user's device "{name}" ({os}): a new picture comes each time it changes. When the user \
+asks for something simple on that screen (click a button, scroll, type a few words, press a key, open an app), do it \
+yourself at once with act(), then say in a few words what you did; look at the next picture before going on. \
+Anything longer (several steps you cannot see through, research, files, anything off this screen) goes to \
+ask_session as before. Never type a password, pay, send a message, delete or change an account without the user's \
+clear OK in this call. {coords}
+act() takes command lines, one action a line: click X Y [right|middle] [double] · move X Y · drag X1 Y1 X2 Y2 · \
+scroll X Y DX DY (wheel notches, DY > 0 = down) · type "text" · key CHORD (ctrl+s, enter, cmd+space, alt+tab) · \
+open "App name" · wait MS."""
+COORDS_PIXELS = "X Y are pixels of the latest picture (its size comes with it)."
+COORDS_GRID = "X Y are on a 0-1000 grid over the latest picture (0 0 = top left, 1000 1000 = bottom right)."
+ACT_TOOL = {"name": "act", "description": "Act on the screen you see: command lines, run in order, stopped at the "
+            "first refusal. Returns what was done.", "parameters": {"type": "object", "properties": {
+                "commands": {"type": "string", "description": "One command a line, e.g. 'click 120 340' then "
+                             "'type \"hello\"' then 'key enter'."}}, "required": ["commands"]}}
+OS_LABELS = {"linux": "Linux", "darwin": "macOS", "windows": "Windows", "android": "Android"}
+
+
+def _with_device(device: dict | None, grid: bool) -> tuple[str, list[dict]]:
+    if not device:
+        return PROMPT + PROMPT_TOOLS, TOOLS
+    extra = PROMPT_DEVICE.format(name=str(device.get("name") or "device")[:60],
+                                 os=OS_LABELS.get(str(device.get("os")), "computer"),
+                                 coords=COORDS_GRID if grid else COORDS_PIXELS)
+    return PROMPT + PROMPT_TOOLS + extra, [*TOOLS, ACT_TOOL]
 
 
 # ---- settings ---------------------------------------------------------------------------------------------------
@@ -348,10 +376,11 @@ def _post(provider: str, url: str, **kw) -> dict:
     return data
 
 
-def _openai_token(s: dict, key: str) -> dict:
+def _openai_token(s: dict, key: str, device: dict | None = None) -> dict:
+    instructions, tools = _with_device(device, grid=False)
     session = {
-        "type": "realtime", "model": s["openai_model"], "instructions": PROMPT + PROMPT_TOOLS,
-        "tools": [{"type": "function", **t} for t in TOOLS], "tool_choice": "auto",
+        "type": "realtime", "model": s["openai_model"], "instructions": instructions,
+        "tools": [{"type": "function", **t} for t in tools], "tool_choice": "auto",
         "audio": {"output": {"voice": s["openai_voice"]},
                   "input": {"transcription": {"model": "gpt-4o-mini-transcribe"},
                             "turn_detection": {"type": "semantic_vad"}}},
@@ -362,17 +391,19 @@ def _openai_token(s: dict, key: str) -> dict:
     token = data.get("value") or (secret.get("value") if isinstance(secret, dict) else None)
     if not token or not isinstance(token, str):
         raise VoiceError(502, "provider_error", "OpenAI returned no token")
-    return {"provider": "openai", "token": token, "model": s["openai_model"], "url": f"{OPENAI_API}/realtime/calls"}
+    return {"provider": "openai", "token": token, "model": s["openai_model"], "url": f"{OPENAI_API}/realtime/calls",
+            "grid": 0}
 
 
-def _gemini_token(s: dict, key: str, resume: str | None = None) -> dict:
+def _gemini_token(s: dict, key: str, resume: str | None = None, device: dict | None = None) -> dict:
+    instructions, tools = _with_device(device, grid=True)       # Gemini points on a 0-1000 grid
     setup = {
         "model": f"models/{s['gemini_model']}",
         "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {
             "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": s["gemini_voice"]}}}},
-        "systemInstruction": {"parts": [{"text": PROMPT + PROMPT_TOOLS}]},
+        "systemInstruction": {"parts": [{"text": instructions}]},
         "tools": [{"functionDeclarations": [
-            {**t, "parameters": t["parameters"] if t["parameters"]["properties"] else None} for t in TOOLS]}],
+            {**t, "parameters": t["parameters"] if t["parameters"]["properties"] else None} for t in tools]}],
         "inputAudioTranscription": {}, "outputAudioTranscription": {},
         "contextWindowCompression": {"slidingWindow": {}},          # calls longer than 15 minutes
         # Google ends a connection after about 10 minutes (goAway): the browser opens a new one with the handle of
@@ -389,13 +420,14 @@ def _gemini_token(s: dict, key: str, resume: str | None = None) -> dict:
     token = _post("Gemini", f"{GEMINI_API}/auth_tokens", json=body, headers={"x-goog-api-key": key}).get("name")
     if not token or not isinstance(token, str):
         raise VoiceError(502, "provider_error", "Gemini returned no token")
-    return {"provider": "gemini", "token": token, "model": s["gemini_model"],
+    return {"provider": "gemini", "token": token, "model": s["gemini_model"], "grid": 1000,
             "url": "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta."
                    "GenerativeService.BidiGenerateContentConstrained"}
 
 
-def cloud_token(resume: str | None = None) -> dict:
-    """A short-lived token for the browser. `resume`: Gemini's handle of a connection that ended (same call)."""
+def cloud_token(resume: str | None = None, device: dict | None = None) -> dict:
+    """A short-lived token for the browser. `resume`: Gemini's handle of a connection that ended (same call).
+    `device` ({name, os}): the call sees that device's screen and gets the tool act() (devices/live.py)."""
     st = status()
     if not st["cloud"]["ready"]:
         raise VoiceError(409, "cloud_not_ready", {"choose": "Choose OpenAI or Gemini in Settings -> Voice",
@@ -407,7 +439,7 @@ def cloud_token(resume: str | None = None) -> dict:
     if not key:
         raise VoiceError(409, "cloud_not_ready", "The key is empty")
     s = st["settings"]
-    return _openai_token(s, key) if provider == "openai" else _gemini_token(s, key, resume)
+    return _openai_token(s, key, device) if provider == "openai" else _gemini_token(s, key, resume, device)
 
 
 def call_languages(ui: str | None = None) -> tuple[str, ...]:
@@ -535,6 +567,7 @@ class LocalCall:
     def __init__(self, sid: str, model: str, voice_id: str | None, speed: float = 1.0, ui_language: str | None = None):
         self.id = uuid.uuid4().hex[:12]
         self.sid, self.voice_id, self.speed = sid, voice_id, speed
+        self.device = ""                                   # a device the call acts on (instant phrases), or none
         self.lock = threading.Lock()                       # one exchange with the voice at a time
         self.used = time.time()
         self.among = call_languages(ui_language)
@@ -642,7 +675,7 @@ def _reap_tick() -> None:
     _arm_reaper()
 
 
-def start_local(sid: str, ui_language: str | None = None) -> dict:
+def start_local(sid: str, ui_language: str | None = None, device: str | None = None) -> dict:
     st = status()
     if not st["local"]["ready"]:
         reason = st["local"]["reason"]
@@ -661,6 +694,7 @@ def start_local(sid: str, ui_language: str | None = None) -> dict:
             threading.Thread(target=oldest.close, daemon=True).start()
         call = LocalCall(sid, s["talker_model"], None if s["local_voice"] == "auto" else s["local_voice"],
                          s["local_speed"], ui_language)
+        call.device = device or ""
         _calls[call.id] = call
     _arm_reaper()
     threading.Thread(target=_warm_up, args=(call,), daemon=True, name="voicecall-warmup").start()
@@ -797,13 +831,16 @@ def _handover(c: LocalCall) -> str:
 
 def local_turn(cid: str, *, audio: Path | None = None, text: str | None = None, event: str | None = None,
                outcome: str = "answer", note: str | None = None, tool: str | None = None, context: str = "",
-               busy: bool = False, saying: str = "") -> Iterator[dict]:
+               busy: bool = False, saying: str = "",
+               instant: Callable[[str, str, str], dict] | None = None) -> Iterator[dict]:
     """One exchange of a local call -> NDJSON items. The user's audio (or text): {heard, kind, language} first
     (kind as `classify`; "empty" = noise or the voice's own echo, nothing else follows), then the voice's reply:
     {action: {type: "ask", request} | {type: "stop"}}, {say, url, seconds} sentence by sentence, {done}. `request`
     is the user's own words. Or an event: `event` = the session's answer of an ended turn (`outcome` "answer" /
     "failed" / "done"), or `outcome` "progress" (`note`, `tool`: what the running turn does) -> what the voice says.
-    `context`: the session's state line. `saying`: the sentence the voice was saying when the user started."""
+    `context`: the session's state line. `saying`: the sentence the voice was saying when the user started.
+    `instant(session, device, text)`: a call with a device first tries the user's words as an instant command
+    (devices/instant.py): {instant: {...}} then {done}, no voice, no session."""
     c = _call(cid)
     with c.lock:
         lang = c.language
@@ -830,6 +867,17 @@ def local_turn(cid: str, *, audio: Path | None = None, text: str | None = None, 
             if kind == "empty":
                 yield {"done": True, "empty": True}
                 return
+            if kind == "ask" and getattr(c, "device", "") and instant is not None:
+                try:
+                    done = instant(c.sid, c.device, text)
+                except Exception:  # noqa: BLE001 - the device failing never loses what the user said
+                    log.exception("instant command")
+                    done = None
+                if done and done.get("matched"):
+                    yield {"instant": {"ok": bool(done.get("ok")), "label": done.get("label") or "",
+                                       "said": done.get("said") or ""}}
+                    yield {"done": True}
+                    return
             if kind == "stop":
                 c.pending = []
                 yield {"action": {"type": "stop"}}

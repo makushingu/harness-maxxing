@@ -10,7 +10,13 @@ import { runTool, type Brain, type Outcome, type Voice, type VoiceEvents } from 
 
 type Cloud = Extract<CallStart, { mode: 'cloud' }>
 
+const FRAME_EVERY_MS = 2000
+const KEEP_FRAMES = 2
+
 export class OpenAIVoice implements Voice {
+  private frames: string[] = [] // the screen pictures still in the conversation
+  private frameAt = 0
+  private frameSeq = 0
   private pc: RTCPeerConnection | null = null
   private dc: RTCDataChannel | null = null
   private mic: MediaStream | null = null
@@ -159,6 +165,28 @@ export class OpenAIVoice implements Voice {
     } catch {
       /* no meter */
     }
+  }
+
+  /** Live mode: Realtime has no video, each picture is a message that stays in the context and is billed on each
+   * reply: at most one every FRAME_EVERY_MS, and only the last KEEP_FRAMES are kept (older ones deleted). */
+  screen(jpeg: string, w: number, h: number) {
+    if (this.dc?.readyState !== 'open' || Date.now() - this.frameAt < FRAME_EVERY_MS) return
+    this.frameAt = Date.now()
+    const id = `screen_${++this.frameSeq}`
+    this.send({
+      type: 'conversation.item.create',
+      item: {
+        id,
+        type: 'message',
+        role: 'user',
+        content: [
+          { type: 'input_text', text: `[Screen now: ${w}x${h} pixels]` },
+          { type: 'input_image', image_url: `data:image/jpeg;base64,${jpeg}` },
+        ],
+      },
+    })
+    this.frames.push(id)
+    while (this.frames.length > KEEP_FRAMES) this.send({ type: 'conversation.item.delete', item_id: this.frames.shift() })
   }
 
   /** `keep`: not lost while the channel is not open (connecting, reconnecting): sent once it is. */

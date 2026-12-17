@@ -208,6 +208,7 @@ class CallStartIn(BaseModel):
     session: str
     language: str | None = Field(default=None, max_length=12)   # the interface language of the browser
     resume: str | None = Field(default=None, max_length=4000)  # cloud: a new token for the same call (reconnection)
+    device: str | None = Field(default=None, max_length=64)    # live mode: the device the call sees and acts on
 
 
 @router.get("/tts")
@@ -298,13 +299,36 @@ async def call_start(body: CallStartIn):
     """Local voice: starts the talker of this session's call. Cloud voice: a short-lived token for the browser."""
     from .. import voicecall
     try:
+        device = await _call_device(body.session, body.device) if body.device else None
         mode = (await asyncio.to_thread(voicecall.settings))["mode"]
         if mode == "cloud":
-            out = await asyncio.to_thread(voicecall.cloud_token, body.resume)
-            return {"mode": "cloud", **out}
-        return await asyncio.to_thread(voicecall.start_local, body.session, body.language)
+            out = await asyncio.to_thread(voicecall.cloud_token, body.resume, device)
+            return {"mode": "cloud", **out, "device": device}
+        out = await asyncio.to_thread(voicecall.start_local, body.session, body.language,
+                                      device["id"] if device else None)
+        return {**out, "device": device}
     except VoiceError as e:
         raise _http(e) from None
+
+
+async def _call_device(sid: str, ref: str) -> dict:
+    """The device a call sees and acts on (live mode): one of the session's own, online, in control mode."""
+    from .. import devices
+    from ..devices import live
+    if not devices.feature_on():
+        raise VoiceError(409, "devices_off", "Devices are off (Settings -> Features)")
+    try:
+        mine = await asyncio.to_thread(live.devices_for, sid)
+    except live.LiveError as e:
+        raise VoiceError(e.status, e.code, e.message) from None
+    dev = next((d for d in mine if d["id"] == ref), None)
+    if dev is None:
+        raise VoiceError(404, "not_found", "This device is not available to this session")
+    if not dev["online"] or not dev["screen"]:
+        raise VoiceError(409, "device_unavailable", f"{dev['name']} is offline or its Screen function is off")
+    if dev["mode"] != "control":
+        raise VoiceError(409, "device_view_only", f"{dev['name']} is not in Control mode (Settings -> Devices)")
+    return {"id": dev["id"], "name": dev["name"], "os": dev["os"]}
 
 
 class CallSortIn(BaseModel):
@@ -324,6 +348,16 @@ async def call_sort(body: CallSortIn):
 def _cid(cid: str) -> None:
     if not re.fullmatch(r"[0-9a-f]{12}", cid):
         raise HTTPException(404)
+
+
+def _instant(sid: str, device: str, text: str) -> dict:
+    """In the worker thread of a call's turn: the user's words as an instant command on the call's device."""
+    import anyio.from_thread
+    from ..devices import live
+    try:
+        return anyio.from_thread.run(live.do_instant, sid, device, text)
+    except live.LiveError:
+        return {"matched": False}
 
 
 @router.post("/call/{cid}/turn")
@@ -353,7 +387,7 @@ async def call_turn(cid: str, audio: Optional[UploadFile] = File(None), text: Op
             for item in voicecall.local_turn(cid, audio=tmp, text=text, event=event, outcome=outcome,
                                              note=(note or "")[:3000], tool=(tool or "")[:120],
                                              context=(context or "")[:1000], busy=busy,
-                                             saying=(saying or "")[:2000]):
+                                             saying=(saying or "")[:2000], instant=_instant):
                 yield json.dumps(item, ensure_ascii=False) + "\n"
         except VoiceError as e:
             yield json.dumps({"error": e.message, "code": e.code}, ensure_ascii=False) + "\n"

@@ -103,7 +103,33 @@ def test_openai_token(state):
     voicecall.http_transport = httpx.MockTransport(handler)
     out = voicecall.cloud_token()
     assert out == {"provider": "openai", "token": "ek_123", "model": "gpt-realtime-2.1",
-                   "url": "https://api.openai.com/v1/realtime/calls"}
+                   "url": "https://api.openai.com/v1/realtime/calls", "grid": 0}
+
+
+def test_a_call_with_a_device_gets_act_and_its_coordinates(state):
+    """Live mode: the call sees a device; OpenAI points in pixels, Gemini on a 0-1000 grid."""
+    vault.put("OPENAI_API_KEY", "sk-x")
+    vault.put("GEMINI_API_KEY", "g-key")
+    seen = {}
+
+    def handler(req: httpx.Request):
+        seen["body"] = json.loads(req.content)
+        return httpx.Response(200, json={"value": "ek_1", "name": "auth_tokens/1"})
+
+    voicecall.http_transport = httpx.MockTransport(handler)
+    dev = {"id": "d1", "name": "laptop", "os": "darwin"}
+    voicecall.update_settings(mode="cloud", provider="openai")
+    assert voicecall.cloud_token(device=dev)["grid"] == 0
+    sess = seen["body"]["session"]
+    assert [t["name"] for t in sess["tools"]][-1] == "act" and '"laptop" (macOS)' in sess["instructions"]
+    assert "pixels of the latest picture" in sess["instructions"]
+    voicecall.cloud_token()
+    assert "act" not in [t["name"] for t in seen["body"]["session"]["tools"]]
+    voicecall.update_settings(provider="gemini")
+    assert voicecall.cloud_token(device=dev)["grid"] == 1000
+    setup = seen["body"]["bidiGenerateContentSetup"]
+    assert setup["tools"][0]["functionDeclarations"][-1]["name"] == "act"
+    assert "0-1000 grid" in setup["systemInstruction"]["parts"][0]["text"]
 
 
 def test_provider_error_is_explained(state):
@@ -232,6 +258,25 @@ def call(state, monkeypatch):
 
 def _turn(call, **kw):
     return list(voicecall.local_turn(call.id, **kw))
+
+
+def test_a_call_with_a_device_does_instant_phrases_without_the_voice(call):
+    seen = []
+
+    def instant(sid, device, text):
+        seen.append((sid, device, text))
+        return {"matched": True, "ok": True, "label": "scrolled down 5", "said": "Done."} if text == "descends" \
+            else {"matched": False}
+
+    call.device = "d1"
+    out = _turn(call, text="descends", instant=instant)
+    assert out[1:] == [{"instant": {"ok": True, "label": "scrolled down 5", "said": "Done."}}, {"done": True}]
+    assert call.asked == [] and seen == [("s1", "d1", "descends")]
+    out = _turn(call, text="Tu peux regarder mon site ?", instant=instant)
+    assert call.asked and not any("instant" in o for o in out)           # not one: the voice answers as before
+    call.device = ""
+    _turn(call, text="descends", instant=instant)
+    assert len(seen) == 2                                                  # no device: never tried
 
 
 def test_a_real_request_is_handed_over_in_the_users_own_words(call):

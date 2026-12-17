@@ -7,6 +7,19 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Live mode (voice call + device): `devices/live.py` (`look`, `act` command lines, `do_instant`, `devices_for`) and
+  `devices/instant.py` (English + French phrases -> device tool calls, no model; "again" per (device, session) within
+  `REPEAT_S`). Routes `GET /api/devices/live/{sid}`, `POST .../look|act|instant` (API.md "Live mode"). Actions run
+  through `tools.call` with the context var `tools._live`: no picture after an action (`_after`), no blind refusal;
+  `look` is not a Claude request (`hub.request` without `claude=True`, so the live view keeps going) but sets
+  `hub.shots[(device, session)]`. `open_app` matches names without case nor accents (`tools._fold`).
+  `POST /api/voice/call/start` takes `device`; `voicecall.cloud_token(resume, device)` adds `ACT_TOOL` and
+  `PROMPT_DEVICE` (OpenAI pixels, Gemini 0-1000 grid: `grid` in the response, scaled by `live.act(..., grid)`);
+  `local_turn(..., instant=)` tries the sentence on the call's device first (`api/voice._instant`, through
+  `anyio.from_thread.run`). Web: `features/voice/call/screen.ts` (`useLiveDevices`, `feedScreen` ~1 picture/s, `liveAct`),
+  `Voice.screen()` (Gemini `realtimeInput.video`; OpenAI an `input_image` item every 2 s at most, the last 2 kept),
+  `Brain.act`, the screen menu of the call (`VoiceCall.tsx`). No protocol change in Harness Link.
+
 - `GET /api/usage` accepts an engine and model for the focused session. Resolve the provider before showing
   Claude or Codex plan windows or OpenRouter credit. Cache the readings separately for each selection.
 

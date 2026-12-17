@@ -16,6 +16,8 @@ export interface Brain {
   status(): string
   stop(): Promise<string>
   lastAnswer(): string
+  /** Live mode (a device chosen for the call): runs the voice's command lines on that device, says what was done. */
+  act?(commands: string): Promise<string>
 }
 
 export interface VoiceEvents {
@@ -38,11 +40,14 @@ export interface Voice {
   /** Stop talking now and listen. */
   interrupt(): void
   close(): void
+  /** Live mode: a new picture of the device's screen (base64 JPEG, its size in pixels). */
+  screen?(jpeg: string, w: number, h: number): void
 }
 
 export function runTool(brain: Brain, name: string, _args: Record<string, unknown>): Promise<string> | string {
   if (name === 'session_status') return brain.status()
   if (name === 'stop_session') return brain.stop()
   if (name === 'read_last_answer') return brain.lastAnswer() || 'No answer yet.'
+  if (name === 'act') return brain.act ? brain.act(String(_args.commands ?? '')) : 'No device in this call.'
   return `Unknown tool ${name}`
 }

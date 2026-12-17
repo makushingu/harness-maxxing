@@ -207,6 +207,11 @@ export class LocalVoice implements Voice {
       this.events = this.events.filter((e) => e.outcome !== 'progress')
     }
     if (line.error) this.ev.error(line.error)
+    // done on the device at once (live mode): a short caption, the refusal said in writing, nothing spoken
+    if (line.instant) {
+      if (line.instant.ok) this.ev.caption('voice', `✓ ${line.instant.label}`)
+      else this.ev.error(line.instant.said)
+    }
     if (line.action?.type === 'ask' && line.action.request) {
       const r = await this.brain.ask(line.action.request, this.language)
       if (r.startsWith('The message could not')) this.ev.error(r)

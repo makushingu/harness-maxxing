@@ -230,6 +230,14 @@ export class GeminiVoice implements Voice {
 
   /** Sent now on a set-up connection, else kept for the next one (reconnecting): never on a socket that is not open
    * (InvalidStateError) nor lost. */
+  /** Live mode: Gemini takes the screen as video frames (about one a second at most). Never queued: a frame sent
+   * while reconnecting is stale by the time the new connection is up. */
+  screen(jpeg: string) {
+    const ws = this.ws
+    if (this.ready && ws && ws.readyState === WebSocket.OPEN)
+      ws.send(JSON.stringify({ realtimeInput: { video: { data: jpeg, mimeType: 'image/jpeg' } } }))
+  }
+
   private send(obj: unknown) {
     const ws = this.ws
     if (this.ready && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj))

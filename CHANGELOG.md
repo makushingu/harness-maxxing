@@ -5,6 +5,9 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+New:
+- **Talk to your computer or phone.** In a voice mode call, the new screen button lets the voice see one of your devices and use it while you talk: with a cloud voice, ask "click Send", "scroll down" or "open Notes" and it does it itself, and hands anything longer to the session as before; with the local voice, short phrases ("scroll down", "a bit more", "next tab", "go back", "type see you tomorrow", in English or French) are done at once, without a round trip to the session. Same checks as Claude's own actions (Control mode, paused, in your hands), listed in Recent actions.
+
 Fixed:
 - **Usage:** The sidebar and Windows layout follow the focused session's engine and model. ChatGPT subscriptions show Codex usage over five hours and a week, with reset times on hover. OpenRouter keys with a spending limit show the percentage used.
 - **Engine accounts:** `maxxing engines accounts` now tells when a usage limit ends ("limit reached, back at 14:05") in the time zone of your workspace (Settings -> General), the hour the conversation gives, instead of the server's clock.

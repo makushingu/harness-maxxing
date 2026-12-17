@@ -616,6 +616,66 @@ async def render_on_device(body: RenderIn, request: Request):
     return StreamingResponse(lines(), media_type="text/plain")
 
 
+# ---- live mode: the voice of a call sees a device and acts on it (devices/live.py) ---------------------------------------
+class LiveLookIn(BaseModel):
+    device: str = Field(max_length=64)
+    last: str = Field(default="", max_length=64)
+
+
+class LiveActIn(BaseModel):
+    device: str = Field(max_length=64)
+    commands: str = Field(max_length=20_000)
+    grid: int = Field(default=0, ge=0, le=10_000)      # coordinates on a 0-grid scale over the picture (Gemini: 1000)
+
+
+class LiveInstantIn(BaseModel):
+    device: str = Field(max_length=64)
+    text: str = Field(max_length=400)
+
+
+def _live_err(e) -> HTTPException:
+    return HTTPException(e.status, {"error": e.code, "message": e.message})
+
+
+@router.get(P + "/live/{sid}", dependencies=AUTH)
+async def live_devices(sid: str) -> dict:
+    """The devices a session's voice call may see and use."""
+    from ..devices import live as dlive
+    if not devices.feature_on():
+        return {"devices": []}
+    try:
+        return {"devices": await asyncio.to_thread(dlive.devices_for, sid)}
+    except dlive.LiveError as e:
+        raise _live_err(e) from None
+
+
+@router.post(P + "/live/{sid}/look", dependencies=AUTH)
+async def live_look(sid: str, body: LiveLookIn) -> dict:
+    from ..devices import live as dlive
+    try:
+        return await dlive.look(sid, body.device, body.last)
+    except dlive.LiveError as e:
+        raise _live_err(e) from None
+
+
+@router.post(P + "/live/{sid}/act", dependencies=AUTH)
+async def live_act(sid: str, body: LiveActIn) -> dict:
+    from ..devices import live as dlive
+    try:
+        return await dlive.act(sid, body.device, body.commands, body.grid)
+    except dlive.LiveError as e:
+        raise _live_err(e) from None
+
+
+@router.post(P + "/live/{sid}/instant", dependencies=AUTH)
+async def live_instant(sid: str, body: LiveInstantIn) -> dict:
+    from ..devices import live as dlive
+    try:
+        return await dlive.do_instant(sid, body.device, body.text)
+    except dlive.LiveError as e:
+        raise _live_err(e) from None
+
+
 # ---- loopback: a turn's tools --------------------------------------------------------------------------------------------
 @router.post(P + "/mcp/{sid}")
 async def mcp(sid: str, request: Request):

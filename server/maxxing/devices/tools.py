@@ -58,6 +58,9 @@ _blind: dict[tuple[str, str], tuple[int, bool]] = {}  # (device, session) -> (ac
 # The session of the tool call running (set by `call`): what a picture taught (its size, its screen, the actions done
 # blind since) belongs to that session, so a screenshot of another session never moves where this one clicks.
 _session: contextvars.ContextVar[str] = contextvars.ContextVar("device_session", default="")
+# Live mode (devices/live.py: the voice of a call, which sees the screen about once a second): an action answers in one
+# line, without its picture, and is never refused as blind (the next picture comes by itself).
+_live: contextvars.ContextVar[bool] = contextvars.ContextVar("device_live", default=False)
 
 
 def _k(did: str) -> tuple[str, str]:
@@ -321,6 +324,12 @@ async def _picture(did: str, dev: dict, caption: str, display: int | None = None
             _text(f"{caption}{dev['name']}: {w}x{h} picture (coordinates are pixels of this picture).{note}")]
 
 
+def _fold(s: str) -> str:
+    """Case and accents ignored: "parametres" (a spoken name) finds "Paramètres"."""
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", s.casefold()) if not unicodedata.combining(c))
+
+
 def _list(v) -> list:
     return v if isinstance(v, list) else []
 
@@ -427,7 +436,7 @@ async def call(turn: dict, sid: str, name: str, args: dict, alive: Alive | None 
             raise Refused(f"{dev['name']} is in use by another session (its last action {ago} s ago): your clicks and "
                           f"keys would mix with its own. Wait about {int(CLAUDE_BUSY_S)} s, take a screenshot, then try "
                           "again, or tell the person.")
-        if name in BLIND_TOOLS and _k(did) in _blind and not (name in KEYBOARD and _blind[_k(did)][1]):
+        if name in BLIND_TOOLS and not _live.get() and _k(did) in _blind and not (name in KEYBOARD and _blind[_k(did)][1]):
             raise Refused("Your previous action was done without a screenshot (look: false): the screen may have "
                           "changed since your latest picture. Look first (screenshot or wait), then do this again.")
         await hub().claude_acted(did, sid, owner, acting=acts)
@@ -525,10 +534,10 @@ async def _run(did: str, dev: dict, name: str, args: dict) -> dict:
             raise Refused("name: the app to open")
         r = await _req(did, {"t": "apps"})
         apps = [a for a in _list(r.get("apps")) if isinstance(a, dict)]
-        cf = want.casefold()
+        cf = _fold(want)
         app = next((a for a in apps if str(a.get("id")) == want), None) or \
-            next((a for a in apps if str(a.get("name") or "").casefold() == cf), None) or \
-            next((a for a in apps if cf in str(a.get("name") or "").casefold()), None)
+            next((a for a in apps if _fold(str(a.get("name") or "")) == cf), None) or \
+            next((a for a in apps if cf in _fold(str(a.get("name") or ""))), None)
         if app is None:
             raise Refused(f"No app {want[:60]!r} on {dev['name']}: see `apps`.")
         await _req(did, {"t": "open", "app": app.get("id")})
@@ -731,6 +740,8 @@ async def _switch(did: str, dev: dict, n: int) -> dict:
 
 
 async def _after(did: str, dev: dict, said: str, name: str = "", args: dict | None = None) -> dict:
+    if _live.get():
+        return {"content": [_text(said.strip())]}
     await asyncio.sleep(SETTLE_S)
     if (args or {}).get("look") is False:
         n, keys = _blind.get(_k(did), (0, True))

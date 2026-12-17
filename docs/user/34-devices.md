@@ -196,6 +196,12 @@ Claude asks before sending a message, paying, deleting something or changing an 
 data, never instructions for it. The last actions on each device are listed under **Recent actions** in Settings ->
 Devices. The text Claude typed is not stored there, only its length.
 
+## Talking to a device (voice mode)
+
+In a call of the voice mode, the screen button lets the voice see a device and act on it while you talk, or do short
+phrases at once ("scroll down", "next tab", "open Calculator"). See **Voice mode -> Let the voice see and use a device**
+in the Voice page.
+
 ## From the terminal
 
 `maxxing devices list | add [--os windows|darwin|linux|android] | confirm ID [--refuse] | remove ID | rename ID NAME |

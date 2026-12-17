@@ -4,14 +4,15 @@
 // voice, and news of a long one is said now and then.
 import * as React from 'react'
 import { useNavigate } from 'react-router'
-import { AudioLines, PhoneOff } from 'lucide-react'
+import { AudioLines, Monitor, PhoneOff } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { api, errorMessage } from '@/lib/api'
-import { Button, Tooltip, toast } from '@/components/ui'
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, Tooltip, toast } from '@/components/ui'
 import { getLog, useLogSelect, useSessionStream } from '@/pages/sessions/log'
 import { useUI } from '@/stores/ui'
-import { endCall, startCall, useCallStatus } from './call/api'
+import { endCall, startCall, useCallStatus, type CallDevice } from './call/api'
+import { feedScreen, liveAct, useLiveDevices } from './call/screen'
 import { LocalVoice } from './call/local'
 import { GeminiVoice } from './call/gemini'
 import { OpenAIVoice } from './call/openai'
@@ -125,6 +126,12 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
   const progressKey = React.useRef('')
   const progressCount = React.useRef(0)
   const wakeHeld = React.useRef(false) // holdWake() done for the current call
+  // Live mode: the device the call sees and acts on (none by default), and the loop sending its screen to the voice
+  const [device, setDevice] = React.useState<CallDevice | null>(null)
+  const deviceRef = React.useRef<CallDevice | null>(null)
+  const grid = React.useRef(0)
+  const stopFeed = React.useRef<(() => void) | null>(null)
+  const { data: liveDevices } = useLiveDevices(phase !== 'off' && sid ? sid : null)
 
   const hangUp = React.useCallback(() => {
     attempt.current++
@@ -133,6 +140,10 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
       releaseWake()
     }
     if (voice.current) chimeOff()
+    stopFeed.current?.()
+    stopFeed.current = null
+    deviceRef.current = null
+    setDevice(null)
     voice.current?.close()
     voice.current = null
     if (callId.current) void endCall(callId.current)
@@ -189,6 +200,12 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
     voice.current.notify(answer, lastOutcome(sid, answer))
   }, [resultKey, sid])
 
+  // a new call with (or without) a device: the voice gets the screen and its tool from the start
+  const switchDevice = (id: string | null) => {
+    hangUp()
+    void start(id || undefined)
+  }
+
   // Settings -> Voice -> "Voice mode button" off: hidden (a call under way stays until hung up)
   if (!st || (vs?.settings.call === false && phase === 'off')) return null
 
@@ -214,9 +231,15 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
       return 'Stopped.'
     },
     lastAnswer: () => lastAnswer(live.current.sid).slice(0, 6000),
+    act: async (commands) => {
+      const d = deviceRef.current
+      if (!d || !live.current.sid) return 'No device in this call.'
+      const r = await liveAct(live.current.sid, d.id, commands, grid.current).catch((e) => ({ ok: false, said: errorMessage(e) }))
+      return r.said
+    },
   }
 
-  const start = async () => {
+  const start = async (withDevice?: string) => {
     if (!st.ready) {
       toast.info(t('vmode.notReady'))
       navigate('/settings/voice')
@@ -234,7 +257,7 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
     progressCount.current = 0
     try {
       const ui = useUI.getState().language
-      const c = await startCall(key, ui)
+      const c = await startCall(key, ui, '', withDevice)
       if (attempt.current !== mine) {
         // hung up while it was asked for: the local call already started on the server is ended
         if (c.mode === 'local') void endCall(c.call)
@@ -260,15 +283,22 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
         const lang = (ui || navigator.language || 'en').split('-')[0].toLowerCase()
         // the provider ends a connection now and then: a new token for the same call
         const renew = async (resume?: string) => {
-          const n = await startCall(key, ui, resume ?? '')
+          const n = await startCall(key, ui, resume ?? '', withDevice)
           if (n.mode !== 'cloud') throw new Error('The voice settings changed during the call')
           return n
         }
         v = c.provider === 'gemini' ? new GeminiVoice(c, brain, events, lang, renew) : new OpenAIVoice(c, brain, events, lang, renew)
       }
       voice.current = v
+      deviceRef.current = c.device || null
+      setDevice(c.device || null)
+      grid.current = c.mode === 'cloud' ? c.grid || 0 : 0
       await v.start()
-      if (voice.current === v && attempt.current === mine) chimeOn()
+      if (voice.current === v && attempt.current === mine) {
+        chimeOn()
+        // a cloud voice sees the screen: a picture about once a second, only when it changed
+        if (c.device && v.screen && sid) stopFeed.current = feedScreen(sid, c.device.id, (j, w, h) => v.screen?.(j, w, h), (m) => toast.error(t('vmode.screen'), m))
+      }
     } catch (e) {
       if (attempt.current !== mine) return // hung up meanwhile: nothing failed
       hangUp()
@@ -307,6 +337,31 @@ export function VoiceCall({ sid, callKey, stream, running, queueCount, onSend, o
           {(phase === 'listening' || phase === 'hearing') && <LevelMeter level={level} className="h-4 max-sm:hidden" />}
         </button>
       </Tooltip>
+      {!!liveDevices?.length && (
+        <DropdownMenu>
+          <Tooltip content={device ? t('vmode.screenOn', { name: device.name }) : t('vmode.screenPick')}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={device ? t('vmode.screenOn', { name: device.name }) : t('vmode.screenPick')}
+                className={cn('size-6 rounded-full', device ? 'text-primary' : 'text-muted-foreground')}
+                data-voice-screen={device ? 'on' : 'off'}
+              >
+                <Monitor className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+          </Tooltip>
+          <DropdownMenuContent align="end">
+            {liveDevices.map((d) => (
+              <DropdownMenuItem key={d.id} disabled={d.id === device?.id} onSelect={() => switchDevice(d.id)}>
+                <Monitor /> {d.name}
+              </DropdownMenuItem>
+            ))}
+            {device && <DropdownMenuItem onSelect={() => switchDevice(null)}>{t('vmode.screenOff')}</DropdownMenuItem>}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       <Tooltip content={t('vmode.off')}>
         <Button variant="ghost" size="icon-sm" aria-label={t('vmode.off')} onClick={hangUp} className="size-6 rounded-full text-destructive">
           <PhoneOff className="size-3.5" />

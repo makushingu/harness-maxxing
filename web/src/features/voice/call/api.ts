@@ -36,9 +36,20 @@ export type CallStatus = {
   /** The wake word hears with the local Whisper only: ready once it is installed. */
   wake?: { ready: boolean; reason: string | null; max_seconds: number }
 }
+/** Live mode: the device a call sees and acts on. */
+export type CallDevice = { id: string; name: string; os: string }
 export type CallStart =
-  | { mode: 'local'; call: string; language: string; silence_ms: number }
-  | { mode: 'cloud'; provider: CallProvider; token: string; model: string; url: string }
+  | { mode: 'local'; call: string; language: string; silence_ms: number; device?: CallDevice | null }
+  | {
+      mode: 'cloud'
+      provider: CallProvider
+      token: string
+      model: string
+      url: string
+      /** Coordinates the model points with: 0 = pixels of the picture, 1000 = a 0-1000 grid (Gemini). */
+      grid?: number
+      device?: CallDevice | null
+    }
 
 const callKey = ['voice', 'call'] as const
 
@@ -69,8 +80,8 @@ export function useSaveCallKey() {
 }
 
 /** `resume`: a cloud call reconnecting (Gemini's handle of its last state, '' for OpenAI): a new token, same call. */
-export const startCall = (session: string, language?: string, resume?: string) =>
-  api.post<CallStart>('/api/voice/call/start', { session, language, resume: resume || undefined })
+export const startCall = (session: string, language?: string, resume?: string, device?: string) =>
+  api.post<CallStart>('/api/voice/call/start', { session, language, resume: resume || undefined, device: device || undefined })
 export const endCall = (call: string) => api.post(`/api/voice/call/${call}/end`, {}).catch(() => {})
 
 export type TurnLine = {
@@ -87,6 +98,8 @@ export type TurnLine = {
   code?: string
   done?: boolean
   empty?: boolean
+  /** Live mode: the user's words were an instant command, done on the device without the voice. */
+  instant?: { ok: boolean; label: string; said: string }
 }
 
 /** Cloud call: the same sorting for a sentence transcribed by the provider. */
