@@ -1,6 +1,20 @@
+/** Old names that browsers still report (Chrome: Asia/Calcutta) and that a server without tzdata-legacy refuses
+ * (same table as LEGACY_ZONES in server/maxxing/config.py). */
+const LEGACY_ZONES: Record<string, string> = {
+  'Africa/Asmera': 'Africa/Asmara', 'America/Buenos_Aires': 'America/Argentina/Buenos_Aires',
+  'America/Catamarca': 'America/Argentina/Catamarca', 'America/Cordoba': 'America/Argentina/Cordoba',
+  'America/Godthab': 'America/Nuuk', 'America/Indianapolis': 'America/Indiana/Indianapolis',
+  'America/Jujuy': 'America/Argentina/Jujuy', 'America/Louisville': 'America/Kentucky/Louisville',
+  'America/Mendoza': 'America/Argentina/Mendoza', 'Asia/Calcutta': 'Asia/Kolkata', 'Asia/Katmandu': 'Asia/Kathmandu',
+  'Asia/Rangoon': 'Asia/Yangon', 'Asia/Saigon': 'Asia/Ho_Chi_Minh', 'Atlantic/Faeroe': 'Atlantic/Faroe',
+  'Europe/Kiev': 'Europe/Kyiv', 'Europe/Uzhgorod': 'Europe/Kyiv', 'Europe/Zaporozhye': 'Europe/Kyiv',
+  'Pacific/Enderbury': 'Pacific/Kanton', 'Pacific/Ponape': 'Pacific/Pohnpei', 'Pacific/Truk': 'Pacific/Chuuk',
+}
+export const canonicalTimezone = (z: string) => LEGACY_ZONES[z] || z
+
 export function browserTimezone(): string {
   try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+    return canonicalTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
   } catch {
     return 'UTC'
   }
@@ -18,6 +32,7 @@ export function timezoneOptions() {
   } catch {
     zones = ['UTC', 'Europe/London', 'Europe/Paris', 'America/New_York', 'America/Los_Angeles', 'Asia/Tokyo']
   }
+  zones = [...new Set(zones.map(canonicalTimezone))].sort()
   if (!zones.includes('UTC')) zones = ['UTC', ...zones]
   const now = new Date()
   cache = zones.map((z) => {

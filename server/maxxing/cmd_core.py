@@ -646,6 +646,7 @@ def do_init(a: argparse.Namespace) -> dict:
     if a.bind is not None and _is_public_bind(a.bind) and not _is_hostname(a.bind):
         raise SystemExit(f"Refusing to bind {a.bind!r}: use 127.0.0.1 (behind Caddy) or the Tailscale IP.")
     if a.timezone is not None:                    # same zone check as PUT /api/settings, before anything is written
+        a.timezone = flags["timezone"] = config.LEGACY_ZONES.get(a.timezone, a.timezone)
         try:
             if a.timezone in config.PSEUDO_ZONES:
                 raise ValueError

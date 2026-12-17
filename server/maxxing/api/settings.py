@@ -402,6 +402,7 @@ def put_settings(body: SettingsIn):
     if changes.get("accounts_feature") and managed.active():
         raise HTTPException(403, detail={"error": "managed", "message": "An account of an organization cannot host accounts"})
     if "timezone" in changes:
+        changes["timezone"] = config.LEGACY_ZONES.get(changes["timezone"], changes["timezone"])
         try:
             if changes["timezone"] in config.PSEUDO_ZONES:
                 raise ValueError

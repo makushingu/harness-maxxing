@@ -80,6 +80,9 @@ def test_put_and_validate(client, org):
     assert client.put("/api/settings", json={"timezone": "localtime"}).json()["error"] == "invalid_timezone"
     # `Factory` is a zone for Python but not for browsers (Intl.DateTimeFormat throws: the Crons page broke)
     assert client.put("/api/settings", json={"timezone": "Factory"}).json()["error"] == "invalid_timezone"
+    # Chrome reports India as Asia/Calcutta, a name a system without tzdata-legacy does not ship: stored under its IANA name
+    assert client.put("/api/settings", json={"timezone": "Asia/Calcutta"}).json()["timezone"] == "Asia/Kolkata"
+    assert config.load_config()["timezone"] == "Asia/Kolkata"
     assert client.put("/api/settings", json={"language": "xx"}).status_code == 422
     assert client.put("/api/settings", json={"public_url": "ftp://x"}).json()["error"] == "invalid_url"
     assert client.put("/api/settings", json={"files_root": "/does/not/exist"}).json()["error"] == "invalid_files_root"
