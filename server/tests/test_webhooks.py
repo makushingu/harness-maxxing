@@ -48,6 +48,16 @@ def test_a_call_runs_the_script_with_the_request_as_data_never_as_code(client, m
     assert not pwned.exists()
 
 
+def test_a_nul_in_the_callers_event_still_runs_the_script(client, mx):
+    out = mx["tmp"] / "event"
+    h = client.post("/api/webhooks", json=_shell("deploy", f'echo "$MAXXING_WEBHOOK_EVENT" > {out}')).json()
+    r = client.post(f"/api/hooks/{_tok(h)}", json={"event": "pu\u0000sh"})
+    assert r.status_code == 202
+    rec = _done(h["id"], r.json()["call"])
+    assert rec["status"] == "ok", rec
+    assert out.read_text() == "push\n"
+
+
 def test_the_listing_never_shows_tokens_or_secrets(client):
     h = client.post("/api/webhooks", json={**_shell("s", "true", source="stripe"), "secret": "whsec_abc"}).json()
     body = client.get("/api/webhooks").text
