@@ -622,3 +622,20 @@ def test_a_list_accounts_that_fails_is_not_connected(linked):
     ch._call = other
     assert run(asyncio.wait_for(ch._work(), 2)) == "exited"
     assert ch.health()["state"] == "error" and "does not know the account" in ch.health()["error"]
+def test_two_unnamed_attachments_of_one_message_keep_both_files(linked):
+    from maxxing import config
+    from maxxing.messaging import core
+    _, ch = linked
+    src = sig.data_dir() / "attachments"
+    src.mkdir(exist_ok=True)
+    (src / "a1").write_bytes(b"ONE")
+    (src / "a2").write_bytes(b"TWO")
+    (config.workspace() / "p" / "t").mkdir(parents=True, exist_ok=True)
+    inc = Incoming(chat="c", user="u", msg_id="1700")
+
+    async def go():
+        return [await core.Core._download(None, ch, FileIn(ref=r, mime="image/jpeg"), "p/t", inc) for r in ("a1", "a2")]
+    got = run(go())
+    assert got[0] != got[1] and got[0].suffix == got[1].suffix == ".jpg"
+    assert [p.read_bytes() for p in got] == [b"ONE", b"TWO"]
+    assert sorted(p.name for p in got[0].parent.iterdir()) == ["file-1700-2.jpg", "file-1700.jpg"]

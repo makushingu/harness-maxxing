@@ -1092,8 +1092,9 @@ class SignalChannel(Channel):
             raise ChannelError("Signal did not download this file (too big, or expired)", "missing")
         if not f.name:
             ext = Path(ref).suffix or _ext(f.mime)
-            if ext and not dest.name.endswith(ext):
-                dest = dest.with_name(dest.name + ext)
+            if ext and not dest.name.endswith(ext):          # a name of its own: an earlier file of the message is kept
+                from ..core import _unique
+                dest = await asyncio.to_thread(_unique, dest.with_name(dest.name + ext))
         try:
             await asyncio.to_thread(_move, src, dest)      # it lives in the topic now
         except BaseException:
