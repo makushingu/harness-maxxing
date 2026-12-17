@@ -151,3 +151,28 @@ def test_a_grok_error_without_data_is_said_and_a_lost_session_still_resumes(mx, 
     t._reply("session", lost)
     t._reply("prompt", fail)
     assert seen == [("session", lost), ("prompt", fail)]
+
+
+def test_a_grok_decompression_past_its_time_is_a_failed_install(mx, monkeypatch):
+    """A slow machine: the decompression times out -> (False, why), and no half-written program is left."""
+    import subprocess
+    system, arch = "linux", "x64"
+    br = grok.home() / "npm" / "node_modules" / "@xai-official" / f"grok-{system}-{arch}" / "bin" / "grok.br"
+
+    def npm_install(mod, spec, version_):
+        br.parent.mkdir(parents=True)
+        br.write_bytes(b"x")
+        return True, ""
+
+    def run(argv, **kw):
+        Path(argv[-1]).write_bytes(b"half")
+        raise subprocess.TimeoutExpired(argv, kw.get("timeout"))
+    monkeypatch.setattr(grok.helper, "node", lambda: "node")
+    monkeypatch.setattr(grok.helper, "node_version", lambda node: (22, 0, 0))
+    monkeypatch.setattr(grok.helper, "machine", lambda: (system, arch))
+    monkeypatch.setattr(grok.helper, "npm_install", npm_install)
+    monkeypatch.setattr(grok.subprocess, "run", run)
+    ok, msg = grok.install()
+    out = grok.home() / grok.BIN_PATH
+    assert not ok and "decompress" in msg, msg
+    assert not out.exists() and not out.with_name(out.name + ".tmp").exists()

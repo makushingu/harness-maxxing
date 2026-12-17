@@ -139,7 +139,11 @@ def install(version_: str = PIN) -> tuple[bool, str]:
     out = home() / BIN_PATH                  # noqa: F821
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(out.name + ".tmp")
-    p = subprocess.run([node, "-e", UNPACK, str(br), str(tmp)], capture_output=True, text=True, timeout=300)
+    try:
+        p = subprocess.run([node, "-e", UNPACK, str(br), str(tmp)], capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError) as e:      # a slow machine: past 300 s
+        tmp.unlink(missing_ok=True)
+        return False, f"could not decompress the Grok Build program: {e}"[-800:]
     if p.returncode or not tmp.is_file():
         tmp.unlink(missing_ok=True)
         return False, (p.stderr or "could not decompress the Grok Build program").strip()[-800:]
