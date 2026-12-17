@@ -40,6 +40,20 @@ export function Textarea({ className, autosize = true, minRows = 3, maxRows = 16
     el.style.overflowY = el.scrollHeight > h ? 'auto' : 'hidden'
   }, [autosize, minRows, maxRows])
   React.useLayoutEffect(resize, [resize, props.value])
+  // Narrower (a column shrinks, the window resizes): the same text takes more lines - measured again on a width change
+  // only (its own height changes come from resize itself)
+  React.useEffect(() => {
+    const el = inner.current
+    if (!el || !autosize || typeof ResizeObserver === 'undefined') return
+    let width = el.clientWidth
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === width) return
+      width = el.clientWidth
+      if (el.value) resize()
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [autosize, resize])
   return (
     <textarea
       ref={setRef}
