@@ -244,6 +244,9 @@ profile still sleeps when unused, tabs too, and no more profiles run at once.
   sign-in, a code, a captcha it could not solve): `https://<your Harness>/api/browser/vnc/<profile>?nav=<browser>`.
   It opens that session's browser in its Harness window, behind your Harness sign-in (not signed in: you sign in
   first, then land on it). The copy button of the window gives the same link.
+- **Where you are**: the window is framed in the colour of its profile's project, and its bar shows the profile
+  (the project's emoji, its name) and who uses this browser (the session or the agent): you always see whose sign-ins
+  you are using.
 - **The bar under the screen** is always there, at the same height, with **Hand back to Harness** always at the same
   place (the screen never moves for it). When Claude asks for you (`ask_human`), it shows its request (a tap opens a
   long one whole), a word for Claude and **Skip**; as soon as you click or type in the screen the tab is yours ("You
