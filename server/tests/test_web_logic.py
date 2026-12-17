@@ -280,6 +280,23 @@ def test_durations_and_tokens_are_rounded_before_they_are_split(tmp_path):
     assert out == ["2 min 0 s", "1 min 0 s", "1 min 5 s", "1.0M", "999k"]
 
 
+def test_a_claude_artifact_is_embedded_whatever_its_name_and_only_inside_the_files_root(tmp_path):
+    util = (WEB / "pages" / "sessions" / "util.ts").read_text(encoding="utf-8")   # (runtime imports: cut out the helpers)
+    mod = tmp_path / "artifact.ts"
+    mod.write_text(util[util.index("const HTML = "):util.index("function pathsOf")], encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, """const t = '/root/maxxing/projects/p/topics/t'
+        return ['rapport (v2).html', "l'offre.html", './my report.html', '/root/out/a b.html', 'sub/../x.html',
+                '~/x.html', '../../../../../../etc/x.html', '../../../../../../../../x.html', '/etc/x.html', 'x.txt'].map((f) => m.claudeArtifactFile('Artifact', { file_path: f }, t, '/root'))""")
+    assert out == ["/root/maxxing/projects/p/topics/t/rapport (v2).html", "/root/maxxing/projects/p/topics/t/l'offre.html",
+                   "/root/maxxing/projects/p/topics/t/my report.html", "/root/out/a b.html", "/root/maxxing/projects/p/topics/t/x.html",
+                   None, None, None, None, None]
+    items = (WEB / "pages" / "sessions" / "Items.tsx").read_text(encoding="utf-8")
+    body = items[items.index("function ClaudeArtifact("):items.index("export function MessageMedia")]
+    assert "artifactPaths(" not in body   # the path is not parsed again (a space or a parenthesis cut it)
+
+
 def test_a_name_glued_to_a_word_is_not_a_mention():
     src = (WEB / "pages" / "sessions" / "mentions.tsx").read_text(encoding="utf-8")
     assert "(?<!\\\\S)@${label" in src                    # an "@Name" glued to a word (bob@Lea.fr) is no mention
@@ -1709,7 +1726,8 @@ def test_a_tab_back_from_the_browser_cache_never_writes_a_message_another_tab_to
     out = _run_ts(tmp_path, WEB / "features" / "mail" / "localDraft.ts", """
         const store = new Map()
         globalThis.localStorage = {getItem: (k) => store.has(k) ? store.get(k) : null, get length() { return store.size },
-          key: (i) => [...store.keys()][i] ?? null, setItem: (k, v) => { store.set(k, String(v)) },
+          key: (i) => [...store.keys()][i] ?? null,
+          setItem: (k, v) => { if (globalThis.full) throw new Error('QuotaExceededError'); store.set(k, String(v)) },
           removeItem: (k) => store.delete(k)}
         globalThis.document = {addEventListener() {}}
         globalThis.indexedDB = {open() { const r = {}; setTimeout(() => r.onerror && r.onerror()); return r }}
@@ -1750,9 +1768,20 @@ def test_a_tab_back_from_the_browser_cache_never_writes_a_message_another_tab_to
         const other = A.newSlot()
         A.holdCompose(other, false, () => lostC++)
         wa.fire('pagehide'); wa.fire('pageshow'); await tick()
+        // a full storage drops the copy: coming back, the dialog keeps its message (it was closed, text lost)
+        let lostF = 0
+        const full = A.newSlot()
+        A.holdCompose(full, false, () => lostF++)
+        A.saveCompose(full, msg)
+        globalThis.full = true
+        A.saveCompose(full, {...msg, text: 'too long'})
+        globalThis.full = false
+        await tick()
+        wa.fire('pagehide'); await tick(); wa.fire('pageshow'); await tick()
         return [got && got.slot === slot, lostA, JSON.parse(store.get('mx-mail-compose:' + slot)).text, lostC,
-                held.has('mx-mail-compose:' + other)]""")
-    assert out == [True, 1, "hi", 0, True]
+                held.has('mx-mail-compose:' + other), store.has('mx-mail-compose:' + full), lostF,
+                held.has('mx-mail-compose:' + full)]""")
+    assert out == [True, 1, "hi", 0, True, False, 0, True]
 
 
 def test_a_browser_line_hidden_just_after_its_turn_comes_back_in_the_next_turn(tmp_path):

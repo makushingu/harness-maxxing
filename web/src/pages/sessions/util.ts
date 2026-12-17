@@ -270,13 +270,23 @@ export function audioPaths(text: string, root: PathRoots, max = 4): string[] {
   return pathsOf(text, root, isAudio, max)
 }
 /** A Claude artifact (Claude Code's `Artifact` tool, published on claude.ai): the page it publishes from the disk,
- *  made absolute from the topic folder, or null for any other call (read, list, comments...). */
-export function claudeArtifactFile(name: string, input: Record<string, unknown>, topicDir: string | null): string | null {
+ *  made absolute from the topic folder with its `.` / `..` parts resolved, or null for any other call (read, list,
+ *  comments...) and for a page outside the files root `root` (`~/…` is the shell's: refused). */
+export function claudeArtifactFile(name: string, input: Record<string, unknown>, topicDir: string | null, root: string | null): string | null {
   if (name !== 'Artifact' || (input.action !== undefined && input.action !== 'publish')) return null
   const f = typeof input.file_path === 'string' ? input.file_path.trim() : ''
-  if (!f || !isHtml(f)) return null
-  if (f.startsWith('/')) return f
-  return topicDir ? `${topicDir.replace(/\/+$/, '')}/${f.replace(/^\.\//, '')}` : null
+  if (!f || !isHtml(f) || f.startsWith('~') || !root) return null
+  if (!f.startsWith('/') && !topicDir) return null
+  const parts: string[] = []
+  for (const x of (f.startsWith('/') ? f : `${topicDir}/${f}`).split('/')) {
+    if (x === '..') {
+      if (!parts.length) return null
+      parts.pop()
+    } else if (x && x !== '.') parts.push(x)
+  }
+  const p = '/' + parts.join('/')
+  const r = root.replace(/\/+$/, '')
+  return !r || p.startsWith(r + '/') ? p : null
 }
 /** The claude.ai link of a published artifact, in the tool's answer. */
 export function claudeArtifactLink(text: string | undefined | null): string | null {

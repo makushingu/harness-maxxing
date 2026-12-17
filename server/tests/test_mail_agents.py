@@ -379,6 +379,58 @@ def test_allow_during_a_send_from_the_page_never_sends_twice(client, box, monkey
     assert allowed == ["sending"] and len(smtp.messages) == 1 and not outbox.pending()
 
 
+def test_a_restart_after_a_send_from_the_page_never_lets_allow_send_it_again(client, box, monkeypatch, capsys, smtp):
+    import json
+    from maxxing.mail import send as msend
+    _grant(client, rights=["read", "send"])
+    _as_agent(monkeypatch)
+    _cli(capsys, "write", "--to", "bob@x.org", "-s", "S", "--send", stdin="x", monkeypatch=monkeypatch)
+    [w] = outbox.pending()
+    real, after = msend.send, []
+
+    def then_restart(*a, **kw):                         # the SMTP server has it, then the server restarts
+        res = real(*a, **kw)
+        outbox._sending.clear()
+        with store.conn() as c:
+            c.execute("UPDATE outbox SET done_at=? WHERE id=?", (time.time() - outbox.STUCK_S - 100, w["id"]))
+        outbox.unstick()
+        after.append(outbox.approve(w["id"])["status"])
+        return res
+    monkeypatch.setattr(msend, "send", then_restart)
+    r = client.post("/api/mail/me-example/send", data={"data": json.dumps(
+        {"to": ["bob@x.org"], "subject": "S", "text": "x", "draft": w["draft"]})})
+    assert r.status_code == 200, r.text
+    assert after == ["sent"] and len(smtp.messages) == 1 and not outbox.pending()
+
+
+def test_the_same_draft_sent_from_two_tabs_at_once_goes_out_once(client, box, monkeypatch, capsys, smtp):
+    import json
+    import threading
+    from maxxing.mail import send as msend
+    _grant(client, rights=["read", "send"])
+    _as_agent(monkeypatch)
+    _cli(capsys, "write", "--to", "bob@x.org", "-s", "S", "--send", stdin="x", monkeypatch=monkeypatch)
+    [w] = outbox.pending()
+    real, entered, go = msend.send, threading.Event(), threading.Event()
+
+    def slow(*a, **kw):                                 # the first tab's send is still talking to the SMTP server
+        if not entered.is_set():
+            entered.set()
+            go.wait(10)
+        return real(*a, **kw)
+    monkeypatch.setattr(msend, "send", slow)
+    body = {"data": json.dumps({"to": ["bob@x.org"], "subject": "S", "text": "x", "draft": w["draft"]})}
+    out = []
+    first = threading.Thread(target=lambda: out.append(client.post("/api/mail/me-example/send", data=body).status_code))
+    first.start()
+    assert entered.wait(10)
+    second = client.post("/api/mail/me-example/send", data=body)
+    go.set()
+    first.join(30)
+    assert (out, second.status_code) == ([200], 409) and second.json()["error"] == "sending"
+    assert len(smtp.messages) == 1 and not outbox.pending()
+
+
 def test_a_draft_changed_by_the_owner_is_never_sent_twice(client, box, monkeypatch, capsys, smtp):
     import json
     _grant(client, rights=["read", "send"])
@@ -399,6 +451,25 @@ def test_a_draft_changed_by_the_owner_is_never_sent_twice(client, box, monkeypat
     assert client.post(f"/api/mail/outbox/{w['id']}/send").status_code == 409
     r = client.post("/api/mail/me-example/send", data={"data": json.dumps(
         {"to": ["bob@x.org"], "subject": "S (edited)", "text": "owner text", "draft": new})})
+    assert r.status_code == 200 and len(smtp.messages) == 1 and not outbox.pending()
+
+
+def test_a_draft_saved_without_a_new_uid_keeps_the_request_on_the_old_copy(client, box, monkeypatch, capsys, smtp):
+    import json
+    _grant(client, rights=["read", "send"])
+    _as_agent(monkeypatch)
+    _cli(capsys, "write", "--to", "bob@x.org", "-s", "S", "--send", stdin="x", monkeypatch=monkeypatch)
+    [w] = outbox.pending()
+    monkeypatch.setattr(imap, "append_draft", lambda acc, raw: ("Drafts", 0))   # filed, not found again (no UIDPLUS)
+    r = client.post("/api/mail/me-example/draft", data={"data": json.dumps(
+        {"to": ["bob@x.org"], "subject": "S2", "text": "owner", "draft": w["draft"]})})
+    assert r.json() == {"folder": "Drafts", "uid": 0}
+    assert outbox.pending()[0]["draft"] == w["draft"]                   # the old copy is still there: it follows it
+    with pytest.raises(imap.MailError) as e:                            # Allow no longer sends the agent's version
+        outbox.approve(w["id"])
+    assert e.value.code == "changed" and not smtp.messages
+    r = client.post("/api/mail/me-example/send", data={"data": json.dumps(
+        {"to": ["bob@x.org"], "subject": "S2", "text": "owner", "draft": w["draft"]})})
     assert r.status_code == 200 and len(smtp.messages) == 1 and not outbox.pending()
 
 
@@ -467,6 +538,20 @@ def test_the_check_starts_one_turn_per_check_for_matching_mail(client, box, monk
     allm = client.get("/api/mail/all").json()
     assert {m["uid"] for m in allm["messages"]} >= {4, 5, 6} and allm["checks"]["me-example"]["ok"]
     assert next(m for m in allm["messages"] if m["uid"] == 4)["seen_by"][0]["name"] == "Writer"
+
+
+@pytest.mark.parametrize("cur", ['[1, "me-example", "INBOX", 1e400]', '[1, "me-example", "INBOX", 99999999999999999999]',
+                                 '[1, "me-example", "INBOX", -1]', '[1e400, "me-example", "INBOX", 1]',
+                                 '[NaN, "me-example", "INBOX", 1]', '[-Infinity, "me-example", "INBOX", 1]'])
+def test_a_forged_cursor_of_all_mail_is_a_400(client, box, cur):
+    from fastapi.testclient import TestClient
+    store.remember("me-example", "INBOX", [dict(box["rows"][u]) for u in (1, 3)])
+    c = TestClient(client.app, raise_server_exceptions=False)
+    c.cookies.update(client.cookies)
+    c.headers.update(client.headers)
+    assert client.get("/api/mail/all", params={"limit": 1}).json()["next"]       # a real cursor works
+    r = c.get("/api/mail/all", params={"cursor": cur, "limit": 1})
+    assert r.status_code == 400, (r.status_code, r.text[:200])
 
 
 def test_a_busy_agent_gets_the_mail_later(client, box, monkeypatch):
