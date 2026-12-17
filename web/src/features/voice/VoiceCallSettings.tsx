@@ -107,7 +107,8 @@ function LocalSettings({ st }: { st: CallStatus }) {
             }}
             options={[
               { value: 'auto', label: t('vmode.set.auto') },
-              ...tts.catalogue.map((v) => ({ value: v.id, label: `${v.name} (${v.lang.toUpperCase()})${tts.voices.includes(v.id) ? '' : ' ↓'}` })),
+              // a voice to download waits for the installation under way to end (the server runs one at a time)
+              ...tts.catalogue.map((v) => ({ value: v.id, label: `${v.name} (${v.lang.toUpperCase()})${tts.voices.includes(v.id) ? '' : ' ↓'}`, disabled: running && !tts.voices.includes(v.id) })),
             ]}
           />
           {running && <Spinner className="size-4" />}
