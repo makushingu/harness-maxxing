@@ -25,6 +25,11 @@ export function useNavPicture(pid: string, nav: string, running: boolean, every 
             if (url) URL.revokeObjectURL(url)
             url = next
             setSrc(next)
+          } else if (r.status === 204 && !stop) {      // no page any more (its last tab closed): no picture of it
+            etag = null
+            if (url) URL.revokeObjectURL(url)
+            url = null
+            setSrc(null)
           }
         } catch {
           /* the next one */
