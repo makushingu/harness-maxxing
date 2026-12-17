@@ -133,9 +133,13 @@ function WidgetsMenu({ area }: { area: { w: number; h: number } }) {
   const t = useT()
   const [open, setOpen] = React.useState(false)
   const { data } = useDashboard(open)
-  const desk = useDesk().data?.items || []
+  const deskQ = useDesk()
+  const desk = deskQ.data?.items || []
+  // the list is sent whole: until the desktop's widgets are read, a change would replace them all
+  const ready = deskQ.isSuccess
   const save = useSaveDesk()
   const toggle = (id: string, on: boolean) => {
+    if (!ready) return
     if (!on) return save.mutate(desk.filter((x) => x.id !== id))
     const w = data?.widgets.find((x) => x.id === id)
     const width = w && w.span > 1 ? 460 : 340
@@ -162,7 +166,7 @@ function WidgetsMenu({ area }: { area: { w: number; h: number } }) {
                 <label className="flex h-9 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm hover:bg-accent">
                   <NamedIcon name={w.icon} className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate">{w.title}</span>
-                  <Switch checked={on} onCheckedChange={(v) => toggle(w.id, v)} aria-label={w.title} />
+                  <Switch checked={on} disabled={!ready} onCheckedChange={(v) => toggle(w.id, v)} aria-label={w.title} />
                 </label>
               </li>
             )
