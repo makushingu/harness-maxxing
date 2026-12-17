@@ -2293,6 +2293,22 @@ def test_a_file_deleted_elsewhere_while_edited_keeps_its_editor():
     assert "useUnsaved.getState().set(path, dirty)" in view and "{gone && (" in view
 
 
+def test_a_session_of_another_project_asks_before_the_files_window_loses_an_unsaved_file(tmp_path):
+    # A notification / the palette opened a session of "shop" from the space "acme": the new space sent the Files
+    # window (draft.md, not saved) to shop's folder without the question of the top bar, the edit was lost.
+    files = "/files?path=" + "%2Froot%2Fws%2Fprojects%2Facme%2Ftopics%2Fblog%2Fdraft.md"
+    ws = '{root: "/root/ws", projects: [{name: "acme", path: "projects/acme"}, {name: "shop", path: "projects/shop"}]}'
+    got = _run_ts(tmp_path, WEB / "features" / "desktop" / "paths.ts",
+                  f"const ws = {ws}; return [m.spaceMovesFiles({files!r}, 'acme', 'shop', ws), "
+                  f"m.spaceMovesFiles({files!r}, 'acme', 'acme', ws), m.spaceMovesFiles(undefined, 'acme', 'shop', ws), "
+                  f"m.spaceMovesFiles('/files?path=%2Froot%2Fws%2Fnotes', 'acme', 'shop', ws)]")
+    assert got == [True, False, False, False]
+    guard = _src("features", "desktop", "unsaved.ts")
+    assert "dirty && spaceMovesFiles(" in guard and "filesMayLeave(t).then(" in guard
+    desk = _src("features", "desktop", "Desktop.tsx")
+    assert "setFocusProject(" not in desk                     # every space change goes through the question
+    assert desk.count("spaceForAddress(") == 3 and "chooseFocusProject(there, tree, t)" in desk
+
 def test_a_commit_from_a_past_view_says_what_it_takes():
     # "This turn" listed a.ts while Commit took every uncommitted file (git add -A): b.ts went out unseen.
     body = _fn(_src("features", "code", "ChangesPane.tsx"), "function GitActions(", "\nfunction ")

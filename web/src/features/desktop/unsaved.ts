@@ -6,7 +6,7 @@ import { confirm } from '@/components/ui'
 import { basename } from '@/features/files/kinds'
 import { useUnsaved } from '@/pages/files/state'
 import { setFocusProject } from './focus'
-import { addressIn } from './paths'
+import { spaceMovesFiles } from './paths'
 import { useDesktop } from './store'
 
 /** True when nothing is unsaved, or the person chose to discard it (the same question as FileView's). */
@@ -23,15 +23,18 @@ export async function closeWindow(id: string, t: TFn) {
   useDesktop.getState().close(id)
 }
 
-/** setFocusProject, asked from a click: the Files window asks first when the new space sends it to another folder. */
-export async function chooseFocusProject(project: string | null, ws: WorkspaceTree | null | undefined, t: TFn) {
+/** setFocusProject, asked from a click or an address (a notification, the palette, a link to a session of another
+ *  project): the Files window asks first when the new space sends it to another folder with a file not saved. Without
+ *  anything to ask, the space changes at once (before the paint, for an address). Resolves to false when refused. */
+export function chooseFocusProject(project: string | null, ws: WorkspaceTree | null | undefined, t: TFn): boolean | Promise<boolean> {
   const s = useDesktop.getState()
-  const to = project || ''
-  const files = s.wins.find((w) => w.id === '/files')
-  if (files && to !== s.space) {
-    const p = to ? ws?.projects.find((x) => x.name === to) : null
-    const folder = p && ws?.root ? `${ws.root.replace(/\/$/, '')}/${p.path}` : null
-    if (addressIn(files.path, to, folder) !== files.path && !(await filesMayLeave(t))) return
+  const dirty = Object.values(useUnsaved.getState().paths).some(Boolean)
+  if (dirty && spaceMovesFiles(s.wins.find((w) => w.id === '/files')?.path, s.space, project, ws)) {
+    return filesMayLeave(t).then((ok) => {
+      if (ok) setFocusProject(project, ws)
+      return ok
+    })
   }
   setFocusProject(project, ws)
+  return true
 }

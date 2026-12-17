@@ -39,3 +39,14 @@ export function addressIn(path: string, project: string, folder?: string | null)
   }
   return path
 }
+
+/** True when the space of `project` ('' = every project), coming on screen from the space `space`, sends the Files
+ *  window (at `files`, undefined when it is not open) to another folder: a file it edits would be unmounted. */
+export function spaceMovesFiles(files: string | undefined, space: string, project: string | null,
+  ws: { root: string; projects: { name: string; path: string }[] } | null | undefined): boolean {
+  const to = project || ''
+  if (files === undefined || to === space) return false
+  const p = to ? ws?.projects.find((x) => x.name === to) : null
+  const folder = p && ws?.root ? `${ws.root.replace(/\/$/, '')}/${p.path}` : null
+  return addressIn(files, to, folder) !== files
+}
