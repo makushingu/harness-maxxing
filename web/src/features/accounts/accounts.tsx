@@ -253,7 +253,7 @@ function ClaudeChoice({ st, value, onChange }: { st: HubStatus; value: 'own' | '
 
 // the same rule as the server (hub/__init__.py ID_RE, RESERVED): a name it refuses is said before sending
 const ID_RE = /^[a-z][a-z0-9-]{1,30}$/
-const RESERVED = new Set(['www', 'mail', 'hub', 'admin', 'api', 'app', 'root', 'host', 'default', 'template', 'smtp', 'imap', 'ns'])
+const RESERVED = new Set(['www', 'mail', 'hub', 'admin', 'api', 'app', 'root', 'host', 'default', 'template', 'smtp', 'imap', 'ns', 'update'])
 
 const STEPS = ['container', 'network', 'code', 'install', 'rules', 'address'] as const
 
