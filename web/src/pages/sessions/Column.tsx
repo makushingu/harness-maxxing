@@ -1080,11 +1080,13 @@ function ColumnHeader({
 }) {
   const t = useT()
   const billed = useCostIsBilled()
-  const engineId = useSessionEngine(session?.engine_choice).id
+  const nextEngine = useSessionEngine(session?.engine_choice).id
+  const used = session?.engines_used || []
+  const engineId = used.length === 1 ? used[0] : session?.engine || nextEngine // the engine its cost comes from
   const showCost = !useResultLine().hidden.includes('cost')
   const maxxing = useMaxxingEnabled()
   const cost = session && session.cost_usd > 0 && showCost && (
-    <Tooltip content={<span className="block max-w-72 whitespace-normal">{costTip(t, billed, session.turns, undefined, ownCostTexts(engineId))}</span>}>
+    <Tooltip content={<span className="block max-w-72 whitespace-normal">{costTip(t, billed, session.turns, undefined, ownCostTexts(engineId), used.length > 1)}</span>}>
       <span tabIndex={0} className="rounded outline-none focus-visible:ring-2 focus-visible:ring-ring">
         <Sensitive length={4}>{fmtCost(session.cost_usd)}</Sensitive>
       </span>

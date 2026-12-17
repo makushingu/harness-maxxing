@@ -1032,7 +1032,8 @@ function ResultRow({ ev, ms, changes, stopped }: { ev: Extract<Item, { kind: 're
   const { hidden } = useResultLine()
   const billed = useCostIsBilled()
   const active = useActiveEngine().id
-  const ownCost = ownCostTexts(useAnsweredBy(sid) || active)   // the engine that answered this session, else Harness's
+  const answered = useAnsweredBy(sid)
+  const ownCost = ownCostTexts(ev.engine || answered || active) // the engine of this answer (older lines: the session's last, else Harness's)
   const [details, setDetails] = React.useState(false)
   const show = (f: ResultField) => !hidden.includes(f)
   const u = ev.usage

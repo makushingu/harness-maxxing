@@ -223,7 +223,10 @@ def public(meta: dict, exits_waiting: dict[str, dict] | None = None) -> dict:
             "browser_asks": _browser_waiting(m["id"]),
             "browser_exit": _exit_waiting(m["id"]) if exits_waiting is None else exits_waiting.get(m["id"]),
             "device_asks": _devices_waiting(m["id"]), "compact_tokens": _own_compact(m),
-            "engine": _thread_engine(m), "engine_choice": _text(m.get("engine_choice"))}
+            "engine": _thread_engine(m), "engine_choice": _text(m.get("engine_choice")),
+            # the engines its turns ran on (its total mixes their ways of counting when there are several)
+            "engines_used": sorted(k for k in (m.get("engine_usage") or {}) if isinstance(k, str))
+            if isinstance(m.get("engine_usage"), dict) else []}
 
 
 def _own_compact(m: dict) -> int | None:

@@ -115,6 +115,10 @@ def test_a_session_changes_engine_like_it_changes_model_and_comes_back(client, t
     assert back["argv"][back["argv"].index("--resume") + 1] == claude_first[claude_first.index("--session-id") + 1]
     assert "[USER] on opencode" in back["prompt"] and "[USER] the code word is MANGO" not in back["prompt"]
     assert engines.active(config.load_config()) == "claude-code"
+    # each answer keeps the engine that gave it (its cost explained as that engine's), the session lists both
+    assert [e.get("engine") for e in _journal(s["id"]) if e.get("type") == "result"] == ["claude-code", "opencode",
+                                                                                         "claude-code"]
+    assert client.get(f"/api/sessions/{s['id']}").json()["engines_used"] == ["claude-code", "opencode"]
 
 
 def test_a_switch_counts_only_the_plan_sessions_that_follow_it(client, topic, oc, mx):

@@ -439,6 +439,8 @@ export type Session = {
   engine?: string
   /** Its own engine for the next turns (the model picker); "" = the engine of the whole of Harness (Settings -> Engine). */
   engine_choice?: string
+  /** The engines its turns ran on: several = its total mixes their ways of counting. */
+  engines_used?: string[]
 }
 /** A session's separate copy (server: maxxing/worktrees.py). */
 type SessionCopy = {
@@ -514,7 +516,7 @@ export type SessionEvent =
   | { type: 'tool_use'; id: string; name: string; input: unknown; input_lines?: Record<string, number>; summary: string; at: number; /** What the tool does; `name` is the engine's own label. */ kind: ToolKind; /** kind mcp: the MCP server. */ server?: string; /** kind write / edit: the files written. */ paths?: string[] }
   | { type: 'tool_result'; tool_use_id: string; text: string; is_error: boolean; at: number }
   | { type: 'init'; model: string; cwd: string; at: number; /** A turn of a Claude process that already ran one: its background tasks run on. */ same?: boolean; /** The id of the engine that runs the turn. */ engine?: string }
-  | { type: 'result'; ok: boolean; cost_usd: number; duration_ms: number; model: string; usage: Usage; at: number; stop_reason?: StopReason; /** Dollars said by the engine, computed from its tokens, or unknown. */ cost_kind?: 'reported' | 'estimated' | 'none'; context_tokens?: number; context_window?: number; errors?: string[] }
+  | { type: 'result'; ok: boolean; cost_usd: number; duration_ms: number; model: string; usage: Usage; at: number; stop_reason?: StopReason; /** Dollars said by the engine, computed from its tokens, or unknown. */ cost_kind?: 'reported' | 'estimated' | 'none'; /** The engine that answered (absent before 2.2). */ engine?: string; context_tokens?: number; context_window?: number; errors?: string[] }
   | { type: 'note'; text: string; level: 'info' | 'warn' | 'error'; at: number; /** The turn's process ended on a failure (its last lines). */ failed?: boolean; /** Claude Code started compacting its context (the next note says it ended). */ compacting?: boolean; /** The turn was stopped (Stop, timeout, a restart): its result line, if any, is not a clean end. */ stopped?: boolean }
   /** What turn `n` changed in git repositories (Changes view, features/code). */
   | ChangesEvent

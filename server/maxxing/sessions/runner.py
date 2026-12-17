@@ -1414,6 +1414,7 @@ class Runner:
                 ev["cost_usd"] = a.turn_cost           # this turn's own (the thread's total is the engine's figure)
             if a.context_tokens is not None:
                 ev["context_tokens"] = a.context_tokens
+            ev["engine"] = self.engine                 # who answered: its cost is explained as that engine's, later too
         elif t == "init" and pr.inits > 1:
             ev["same"] = True                          # not a new process: what its earlier turns left running in
                                                        # the background still runs

@@ -107,6 +107,7 @@ Session = {
   created, updated, turns, cost_usd,
   model: string,                      // chosen ("" = default)
   engine_choice: string,              // its own engine for the next turns ("" = the engine of the whole of Harness); `engine` = the one that answered last
+  engines_used: [string],             // the engines its turns ran on (meta `engine_usage`); a `result` event names its own (`engine`)
   effort: string,                     // reasoning effort of the next turns (the levels of the engine's `CAPS`: low|medium|high|xhigh|max), "" = the engine's default
   real_model: string|null,            // model that actually answered last turn (from the log)
   context_tokens: int|null,           // last turn input+cache tokens
