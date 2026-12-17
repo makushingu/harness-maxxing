@@ -17,34 +17,40 @@ export function clearSelection() {
   useSessionSelection.setState({ ids: [] })
 }
 
+/** The live session rows shown, in order (archived rows are not picked: the bar acts on live sessions). */
 const rowsOf = (from: HTMLElement) =>
-  [...(from.closest('[role="tree"]') ?? document).querySelectorAll<HTMLElement>('[data-session-row]')].map((el) => el.dataset.sessionRow!)
+  [...(from.closest('[role="tree"]') ?? document).querySelectorAll<HTMLElement>('[data-session-row]:not([data-archived])')].map((el) => el.dataset.sessionRow!)
 
 /** Ctrl / Shift + click on a session row: every row from the starting one to this one, in the order shown. */
 export async function pickRange(id: string, from: HTMLElement) {
+  // Read the rows and the starting point now: a click made while the texts load must win over this one.
+  const before = useSessionSelection.getState()
+  const next = rangeOf(id, before.anchor, rowsOf(from))
   await loadGroups(['sel'])
-  const { anchor } = useSessionSelection.getState()
-  const rows = rowsOf(from)
+  if (useSessionSelection.getState() === before) useSessionSelection.setState(next)
+}
+
+/** The rows from the starting one to `id`, or `id` alone when the starting one is not shown. */
+function rangeOf(id: string, anchor: string | null, rows: string[]): Partial<Sel> {
   const to = rows.indexOf(id)
   // The starting row may be shown twice (Favorites and its topic): the copy nearest to the clicked row.
   let at = -1
   rows.forEach((r, i) => {
     if (r === anchor && (at < 0 || Math.abs(i - to) < Math.abs(at - to))) at = i
   })
-  if (at < 0 || to < 0) {
-    useSessionSelection.setState({ anchor: id, ids: [id] })
-    return
-  }
+  if (at < 0 || to < 0) return { anchor: id, ids: [id] }
   const [a, b] = at < to ? [at, to] : [to, at]
-  useSessionSelection.setState({ ids: [...new Set(rows.slice(a, b + 1))] })
+  return { ids: [...new Set(rows.slice(a, b + 1))] }
 }
 
 /** Ctrl + click on a topic or a project: all its sessions, or none when they were all picked already. */
 export async function pickAll(ids: string[]) {
   if (!ids.length) return
-  await loadGroups(['sel'])
-  const cur = useSessionSelection.getState().ids
+  const before = useSessionSelection.getState()
+  const cur = before.ids
   const all = ids.every((id) => cur.includes(id))
+  await loadGroups(['sel'])
+  if (useSessionSelection.getState() !== before) return // another click came first
   useSessionSelection.setState({ ids: all ? cur.filter((id) => !ids.includes(id)) : [...new Set([...cur, ...ids])] })
 }
 
