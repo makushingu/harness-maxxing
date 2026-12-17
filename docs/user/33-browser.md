@@ -258,7 +258,7 @@ profile still sleeps when unused, tabs too, and no more profiles run at once.
   the screen types text in the page.
 - The screen is 1440 x 900 at most. On a phone, the page gets a phone's width.
 
-The screen needs Xvfb, x11vnc and noVNC on the server: `maxxing browser setup` (or **Set up** in Settings ->
+The screen needs Xvfb, x11vnc, xauth and noVNC on the server: `maxxing browser setup` (or **Set up** in Settings ->
 Features) installs them with the browser. A server that lacks them (installed before, or a package that failed) runs
 the browser without a window, watched in a simpler live view, and **Settings -> Browser** shows **Install** until it
 is there; a profile in use takes its window once it sleeps.

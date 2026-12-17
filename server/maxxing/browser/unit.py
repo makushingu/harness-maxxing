@@ -143,6 +143,10 @@ def available(fresh: bool = False) -> dict:
     return out
 
 
+# (package, binary) of the screen: xauth makes the cookie that keeps the other accounts of the server off it (host.sh)
+VNC_TOOLS = (("xvfb", "Xvfb"), ("x11vnc", "x11vnc"), ("xauth", "xauth"))
+
+
 def novnc_dir() -> Path:
     return config.STATE / "tools" / f"novnc-{NOVNC_VERSION}"
 
@@ -152,13 +156,13 @@ _vnc_avail: tuple[float, dict] | None = None
 
 def vnc_available(fresh: bool = False) -> dict:
     """{ok, missing: [...]}: what the noVNC display needs on top of `available()` (cached 60 s). missing items: xvfb,
-    x11vnc, novnc. The standard display never needs them."""
+    x11vnc, xauth, novnc. The standard display never needs them."""
     global _vnc_avail
     if _vnc_avail and not fresh and time.time() - _vnc_avail[0] < 60:
         return _vnc_avail[1]
     if os.environ.get("MAXXING_BROWSER_CHECK") == "0":
         return {"ok": True, "missing": []}
-    missing = [name for name, binary in (("xvfb", "Xvfb"), ("x11vnc", "x11vnc")) if not shutil.which(binary)]
+    missing = [name for name, binary in VNC_TOOLS if not shutil.which(binary)]
     if not (novnc_dir() / "vnc.html").is_file():
         missing.append("novnc")
     out = {"ok": not missing, "missing": missing}
@@ -191,12 +195,12 @@ def _install_novnc() -> None:
 
 
 def setup_vnc(log_line=print) -> list[str]:
-    """Install what the screen of the browser lacks (root): Xvfb, x11vnc, noVNC. Done by setup()."""
+    """Install what the screen of the browser lacks (root): Xvfb, x11vnc, xauth, noVNC. Done by setup()."""
     done: list[str] = []
     if os.geteuid() != 0:
         raise RuntimeError("run it as root (sudo maxxing browser setup)")
     from .. import pkg
-    for package, binary in (("xvfb", "Xvfb"), ("x11vnc", "x11vnc")):
+    for package, binary in VNC_TOOLS:
         if not shutil.which(binary):
             log_line(f"Installing {package}...")
             if pkg.install(package)[0] != 0:

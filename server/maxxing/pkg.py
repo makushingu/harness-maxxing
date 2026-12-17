@@ -11,8 +11,8 @@ from pathlib import Path
 
 # the names that differ from Debian's
 NAMES = {
-    "dnf": {"cron": "cronie", "ffmpeg": "ffmpeg-free", "postgresql": "postgresql-server"},
-    "pacman": {"cron": "cronie"},
+    "dnf": {"cron": "cronie", "ffmpeg": "ffmpeg-free", "postgresql": "postgresql-server", "xauth": "xorg-x11-xauth"},
+    "pacman": {"cron": "cronie", "xauth": "xorg-xauth"},
     "brew": {"poppler-utils": "poppler"},
 }
 CACHES = {"apt": ("/var/cache/apt/archives", "*.deb"), "dnf": ("/var/cache/libdnf5", "*.rpm"),

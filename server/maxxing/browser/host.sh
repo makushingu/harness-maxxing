@@ -17,7 +17,14 @@ socat "UNIX-LISTEN:$R/cdp.sock,mode=600,unlink-early,fork" "TCP:127.0.0.1:$D" &
 # this unit: same memory cap and sandbox as Chromium. No window manager: every window takes the whole screen.
 if [ -n "$MX_VNC" ]; then
   N="${MX_DISPLAY:-99}"
-  Xvfb ":$N" -screen 0 "${MX_SCREEN:-1440x900}x24" -nolisten tcp -ac -noreset >/dev/null 2>&1 &
+  # Only who holds the run folder's cookie (0600) reaches the screen: without a unit (rootless install) its socket
+  # /tmp/.X11-unix/X<N> is shared with every account of the server, which would otherwise see and drive the browser.
+  # No xauth: an empty cookie file, the screen stays closed (vnc_available() reports xauth as missing).
+  export XAUTHORITY="$R/Xauthority"
+  rm -f "$XAUTHORITY"
+  (umask 077; : > "$XAUTHORITY"
+   xauth -q -f "$XAUTHORITY" add ":$N" . "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')") >/dev/null 2>&1
+  Xvfb ":$N" -screen 0 "${MX_SCREEN:-1440x900}x24" -nolisten tcp -auth "$XAUTHORITY" -noreset >/dev/null 2>&1 &
   i=0
   while [ ! -S "/tmp/.X11-unix/X$N" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
   export DISPLAY=":$N" GOOGLE_API_KEY=no GOOGLE_DEFAULT_CLIENT_ID=no GOOGLE_DEFAULT_CLIENT_SECRET=no

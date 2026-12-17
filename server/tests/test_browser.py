@@ -3477,7 +3477,7 @@ def test_novnc_files_never_leave_their_folder(mx, monkeypatch):
     assert vnc.static_file("app/ui.js") is not None
     for rel in ("../secret.txt", "app/../../secret.txt", "/etc/passwd", "app", "nothing.js", ""):
         assert vnc.static_file(rel) is None, rel
-    assert unit.vnc_available(fresh=True)["missing"] in ([], ["xvfb"], ["x11vnc"], ["xvfb", "x11vnc"])   # noVNC is there
+    assert set(unit.vnc_available(fresh=True)["missing"]) <= {"xvfb", "x11vnc", "xauth"}   # noVNC is there
 
 
 def test_a_novnc_file_name_too_long_is_not_found_not_an_error(mx):
@@ -3855,3 +3855,51 @@ def test_the_vnc_stream_needs_a_one_use_token_the_cookie_and_the_same_origin(cli
     tok = client.post("/api/browser/live-token").json()["token"]
     assert code(f"{url}&t={tok}", origin) != 4403                            # past the keys (this profile is not noVNC)
     assert code(f"{url}&t={tok}", origin) == 4403                            # used once
+
+
+def test_the_vnc_screen_is_opened_with_a_cookie_and_without_ac():
+    """Without a unit (rootless install) the screen's socket /tmp/.X11-unix/X<N> is shared with every account."""
+    sh = __import__("maxxing.browser.unit", fromlist=["HOST_SH"]).HOST_SH.read_text()
+    xvfb = next(line for line in sh.splitlines() if line.strip().startswith("Xvfb "))
+    assert " -ac" not in xvfb and '-auth "$XAUTHORITY"' in xvfb
+    assert 'export XAUTHORITY="$R/Xauthority"' in sh
+    from maxxing.browser import unit
+    assert ("xauth", "xauth") in unit.VNC_TOOLS
+
+
+def _free_port() -> int:
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.mark.skipif(os.geteuid() != 0 or not all(shutil.which(b) for b in ("Xvfb", "xauth", "xdpyinfo", "runuser", "socat")),
+                    reason="needs root, Xvfb, xauth, xdpyinfo, runuser and socat")
+def test_another_account_of_the_server_cannot_reach_the_vnc_screen(tmp_path):
+    """host.sh in direct mode: the browser (here a script) reaches the screen, the account nobody is refused."""
+    import signal
+    from maxxing.browser import unit
+    n = next(i for i in range(150, 400) if not Path(f"/tmp/.X11-unix/X{i}").exists() and not Path(f"/tmp/.X{i}-lock").exists())
+    run = tmp_path / "run"
+    run.mkdir(mode=0o700)
+    chrome = tmp_path / "chrome"
+    chrome.write_text('#!/bin/sh\nxdpyinfo -display "$DISPLAY" >/dev/null 2>&1; echo "$? $XAUTHORITY" > "$MX_RUN/own"\nexec sleep 60\n')
+    chrome.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k not in ("XAUTHORITY", "DISPLAY")}
+    env.update(MX_RUN=str(run), MX_VNC="1", MX_DISPLAY=str(n), MX_SCREEN="640x480", MX_CHROME=str(chrome),
+               MX_PROXY_PORT=str(_free_port()), MX_CDP_PORT=str(_free_port()))
+    p = subprocess.Popen(["/bin/sh", str(unit.HOST_SH)], env=env, start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        assert wait_for(lambda: (run / "own").exists(), timeout=20)
+        other = subprocess.run(["runuser", "-u", "nobody", "--", "xdpyinfo", "-display", f":{n}"],
+                               capture_output=True, text=True, timeout=20, cwd="/",
+                               env={k: v for k, v in env.items() if not k.startswith("MX_")} | {"HOME": "/nonexistent"})
+        assert other.returncode != 0, other.stdout[:200]
+        assert (run / "own").read_text().split() == ["0", str(run / "Xauthority")]
+        assert (run / "Xauthority").stat().st_mode & 0o077 == 0
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(p.pid, signal.SIGTERM)
+        p.wait(10)
