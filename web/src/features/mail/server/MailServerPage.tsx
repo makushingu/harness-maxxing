@@ -520,8 +520,10 @@ function Domains({ s }: { s: Status }) {
   const remove = async (name: string) => {
     if (!(await confirm({ title: t('mail.srv.dom.removeQ', { domain: name }), description: t('mail.srv.dom.removeDesc'), destructive: true, confirmText: t('common.delete') }))) return
     try {
-      await api.del(`/api/mailserver/domains/${seg(name)}`)
+      const r = await api.del<{ ok: boolean; dns?: { removed: string[]; errors: string[] } }>(`/api/mailserver/domains/${seg(name)}`)
       await qc.invalidateQueries({ queryKey: K })
+      // the domain is gone, but Cloudflare kept some of its records: said, to remove them by hand
+      if (r?.dns?.errors?.length) toast.error(t('mail.srv.dom.dnsLeft'), r.dns.errors.join(' · '))
     } catch (e) {
       toast.error(errorMessage(e))
     }

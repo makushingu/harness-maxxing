@@ -4458,6 +4458,7 @@ export const fr: Record<keyof typeof en, string> = {
   'mail.srv.dom.missing': '{count} enregistrements à ajouter',
   'mail.srv.dom.missing#one': '{count} enregistrement à ajouter',
   'mail.srv.dom.actions': 'Actions pour {domain}',
+  'mail.srv.dom.dnsLeft': 'Domaine supprimé, mais certains de ses enregistrements DNS sont encore chez Cloudflare',
   'mail.srv.dom.removeQ': 'Retirer {domain} ?',
   'mail.srv.dom.removeDesc': 'Le serveur ne reçoit plus le courrier de ce domaine. Ses alias sont supprimés.',
   'mail.srv.dom.removeBusy': 'Supprimez d\'abord ses boîtes',

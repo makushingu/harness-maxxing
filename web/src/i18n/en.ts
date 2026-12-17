@@ -4488,6 +4488,7 @@ export const en = {
   'mail.srv.dom.missing': '{count} records to add',
   'mail.srv.dom.missing#one': '{count} record to add',
   'mail.srv.dom.actions': 'Actions for {domain}',
+  'mail.srv.dom.dnsLeft': 'Domain removed, but some of its DNS records are still on Cloudflare',
   'mail.srv.dom.removeQ': 'Remove {domain}?',
   'mail.srv.dom.removeDesc': 'The server stops receiving mail for this domain. Its aliases are deleted.',
   'mail.srv.dom.removeBusy': 'Delete its mailboxes first',
