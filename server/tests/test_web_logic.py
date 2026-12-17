@@ -1691,7 +1691,8 @@ def test_a_tab_back_from_the_browser_cache_never_writes_a_message_another_tab_to
     out = _run_ts(tmp_path, WEB / "features" / "mail" / "localDraft.ts", """
         const store = new Map()
         globalThis.localStorage = {getItem: (k) => store.has(k) ? store.get(k) : null, get length() { return store.size },
-          key: (i) => [...store.keys()][i] ?? null, setItem: (k, v) => { store.set(k, String(v)) },
+          key: (i) => [...store.keys()][i] ?? null,
+          setItem: (k, v) => { if (globalThis.full) throw new Error('QuotaExceededError'); store.set(k, String(v)) },
           removeItem: (k) => store.delete(k)}
         globalThis.document = {addEventListener() {}}
         globalThis.indexedDB = {open() { const r = {}; setTimeout(() => r.onerror && r.onerror()); return r }}
@@ -1732,9 +1733,20 @@ def test_a_tab_back_from_the_browser_cache_never_writes_a_message_another_tab_to
         const other = A.newSlot()
         A.holdCompose(other, false, () => lostC++)
         wa.fire('pagehide'); wa.fire('pageshow'); await tick()
+        // a full storage drops the copy: coming back, the dialog keeps its message (it was closed, text lost)
+        let lostF = 0
+        const full = A.newSlot()
+        A.holdCompose(full, false, () => lostF++)
+        A.saveCompose(full, msg)
+        globalThis.full = true
+        A.saveCompose(full, {...msg, text: 'too long'})
+        globalThis.full = false
+        await tick()
+        wa.fire('pagehide'); await tick(); wa.fire('pageshow'); await tick()
         return [got && got.slot === slot, lostA, JSON.parse(store.get('mx-mail-compose:' + slot)).text, lostC,
-                held.has('mx-mail-compose:' + other)]""")
-    assert out == [True, 1, "hi", 0, True]
+                held.has('mx-mail-compose:' + other), store.has('mx-mail-compose:' + full), lostF,
+                held.has('mx-mail-compose:' + full)]""")
+    assert out == [True, 1, "hi", 0, True, False, 0, True]
 
 
 def test_a_browser_line_hidden_just_after_its_turn_comes_back_in_the_next_turn(tmp_path):
