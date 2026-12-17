@@ -6,6 +6,7 @@
 //   curl -X POST localhost:8809/__mock/scenario -d '{"name":"login"}'   # reset state at runtime
 //   curl -X POST localhost:8809/__mock/bus -d '{"topics":["sessions","workspace"]}'   # emit a bus event
 //   curl -X POST localhost:8809/__mock/team -d '{"chat":"d-romain","text":"Hello"}'   # a Team message arrives (MOCK_FEATURES=all)
+//   MOCK_FEATURES=all MOCK_TEAM=pins node mock/server.mjs   # the chat with Romain = a release, with pinned messages (chat.pins)
 //
 // Implements every endpoint of docs/dev/API.md with in-memory state and fake, product-neutral data.
 // Serves the built SPA from ../dist (web/dist). Scenarios: setup | login | onboarding | ready | maxxing.
@@ -2515,8 +2516,24 @@ const TEAM = (() => {
   const now = Math.floor(Date.now() / 1000)
   const person = (name, status) => ({ name, server: 'peer.example.com', status, contact: true, peer: true })
   const people = { romain: person('Romain Maxxing', 'online'), lea: person('Léa Martin', 'away'), sam: person('Sam Petit', 'offline') }
+  // MOCK_TEAM=pins: the chat with Romain is a release being shipped, with pinned messages (screenshots of the pins)
+  const PINS = process.env.MOCK_TEAM === 'pins'
+  if (PINS) Object.assign(people, { alex: { name: 'Alex', color: 'clay', emoji: '', server: '', status: 'online' }, romain: { ...people.romain, name: 'Romain', color: 'violet' } })
+  const release = [
+    ['romain', 27 * 3600, 'On sort la 2.3.0 demain ? Le lot beta est stable depuis trois jours.'],
+    ['alex', 26.9 * 3600, 'Oui. Je gèle beta ce soir : plus aucun push après 20 h.'],
+    ['romain', 26.6 * 3600, 'Ok. La checklist de sortie est là : https://example.com/release-checklist'],
+    ['alex', 26.5 * 3600, 'Parfait, je la suis à la lettre 👍'],
+    ['romain', 5 * 3600, 'Les notes de version sont prêtes, tu peux les relire avant midi ?', [{ path: '/root/maxxing/projects/general/topics/inbox/attachments/2026-12/notes-de-version-2.3.0.pdf', name: 'notes-de-version-2.3.0.pdf', size: 184320, mime: 'application/pdf' }]],
+    ['alex', 4.6 * 3600, 'Relu : deux coquilles corrigées, rien d’autre.'],
+    ['romain', 3 * 3600, 'Pour publier, toujours la même commande :\n\nuv run scripts/publish.py --ref 4349a04 --version 2.3.0\n\nVérifie que la clé de signature est chargée avant.'],
+    ['alex', 2.8 * 3600, 'Je lance dans la matinée. Tu peux surveiller le site et le Discord pendant le déploiement ?'],
+    ['romain', 2.7 * 3600, 'Oui, je garde un œil sur le site et sur #annonces.'],
+    ['alex', 50 * 60, 'C’est en ligne ✅ Tag v2.3.0 signé, l’image Docker est publiée.'],
+    ['romain', 35 * 60, 'Top ! Je poste l’annonce sur Discord à 18 h, la vidéo suit demain.'],
+  ]
   const msgs = {
-    'd-romain': [['romain', 3600, 'Salut ! Tu as vu la nouvelle barre latérale ?'], ['alex', 3500, 'Oui, je la teste sur mon serveur'], ['romain', 120, 'Top. Tu peux regarder la PR #50 ?'], ['romain', 60, 'Les crons sont dans Réglages maintenant']],
+    'd-romain': PINS ? release : [['romain', 3600, 'Salut ! Tu as vu la nouvelle barre latérale ?'], ['alex', 3500, 'Oui, je la teste sur mon serveur'], ['romain', 120, 'Top. Tu peux regarder la PR #50 ?'], ['romain', 60, 'Les crons sont dans Réglages maintenant']],
     'd-lea': [['lea', 86400, 'Merci pour le devis'], ['alex', 86000, 'Avec plaisir 🙂']],
     'g-launch': [['sam', 7200, 'On cale la vidéo de lancement jeudi ?'], ['lea', 7000, 'Ok pour moi'], ['alex', 6900, 'Parfait, je prépare le texte']],
   }
@@ -2525,9 +2542,19 @@ const TEAM = (() => {
     { id: 'd-lea', kind: 'dm', name: '', emoji: '', members: ['lea'], unread: 0 },
     { id: 'g-launch', kind: 'group', name: 'Lancement', emoji: '🚀', members: ['romain', 'lea', 'sam'], unread: 0, admin: 'alex' },
   ].map((c) => {
-    const ms = msgs[c.id].map(([author, ago, text], i) => ({ id: `${c.id}-${i}`, author, at: now - ago, text, kind: 'text' }))
+    const ms = msgs[c.id].map(([author, ago, text, files], i) => ({ id: `${c.id}-${i}`, author, at: Math.round(now - ago), text, kind: 'text', ...(files ? { files } : {}) }))
     const l = ms[ms.length - 1]
-    return { chat: { ...c, created: now - 90 * 86400, seen: {}, last: { author: l.author, at: l.at, kind: 'text', text: l.text, files: 0 }, updated: l.at }, messages: ms }
+    const extra = PINS && c.id === 'd-romain' ? {
+      unread: 0, seen: { romain: now },
+      // pinned messages, newest last (server/maxxing/team.py `pins`)
+      pins: [
+        { msg: 'd-romain-1', by: 'romain', at: now - 26.8 * 3600 },
+        { msg: 'd-romain-2', by: 'alex', at: now - 26.5 * 3600 },
+        { msg: 'd-romain-4', by: 'romain', at: now - 4.9 * 3600 },
+        { msg: 'd-romain-6', by: 'alex', at: now - 2.9 * 3600 },
+      ],
+    } : {}
+    return { chat: { ...c, created: now - 90 * 86400, seen: {}, last: { author: l.author, at: l.at, kind: 'text', text: l.text, files: 0 }, updated: l.at, ...extra }, messages: ms }
   })
   return { people, chats }
 })()
@@ -2549,6 +2576,14 @@ R('POST', '/api/team/chats/:id/messages', ({ params, body }) => {
   c.messages.push(m)
   c.chat.last = { author: 'alex', at: m.at, kind: 'text', text: m.text, files: 0 }
   return m
+})
+R('POST', '/api/team/chats/:id/messages/:mid/pin', ({ params, body }) => {
+  const c = TEAM.chats.find((x) => x.chat.id === params.id)
+  if (!c || !c.messages.some((m) => m.id === params.mid)) fail(404, 'not_found', 'Message not found')
+  const pins = (c.chat.pins || []).filter((p) => p.msg !== params.mid)
+  c.chat.pins = body.pinned ? [...pins, { msg: params.mid, by: 'alex', at: Math.floor(Date.now() / 1000) }].slice(-50) : pins
+  bus('team')
+  return c.chat
 })
 R('POST', '/api/team/presence', () => ({ ok: true }))
 R('GET', '/api/feed', () => ({ events: [], more: false, unread: 0, unread_errors: 0, pending: 0, sources: [] }))

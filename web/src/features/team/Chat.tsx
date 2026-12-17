@@ -2,7 +2,7 @@
 import * as React from 'react'
 import { Link } from 'react-router'
 import {
-  ArrowLeft, BarChart3, Bell, BellOff, Check, CheckCheck, Clock, Copy, FileText, Loader2, LogOut, MessageCircleMore, MessageSquareShare, MoreHorizontal, Paperclip, Pencil, RefreshCw, Reply, Search,
+  ArrowLeft, BarChart3, Bell, BellOff, Check, CheckCheck, Clock, Copy, FileText, Loader2, LogOut, MessageCircleMore, MessageSquareShare, MoreHorizontal, Paperclip, Pencil, Pin, PinOff, RefreshCw, Reply, Search,
    Settings2, Smile, Sparkles, SquarePen, Trash2, UserPlus, Users, X,
 } from 'lucide-react'
 import {
@@ -32,6 +32,7 @@ import { ForwardDialog, GroupDialog, NewChatDialog, PollDialog } from './Dialogs
 import { AddFriendDialog, useOpenDm } from './Friends'
 import { ChatAvatar, chatTitle, friendsOf, nameOf, PersonAvatar, personOf, Tick, TypingDots, usePresence, useTypingLabel } from './people'
 import { copyText, linkParts } from './text'
+import { PinBar, PinMark, usePins } from './Pins'
 
 /** fmtDate with only the given parts (its default date/time styles cannot be mixed with them). */
 const fmt = (at: number, lang: string, opts: Intl.DateTimeFormatOptions) => fmtDate(at, lang, undefined, { dateStyle: undefined, timeStyle: undefined, ...opts })
@@ -233,6 +234,7 @@ export function ChatView({ team, chatId, onBack, compact, headerExtra, leading }
   const pickable = React.useMemo(() => msgs.filter((m) => m.kind !== 'summary' && m.kind !== 'info' && !m.deleted), [msgs])
   const byId = React.useMemo(() => new Map(msgs.map((m) => [m.id, m])), [msgs])
   const writing = team?.typing?.[chatId] || []
+  const pins = usePins(chat, msgs)
 
   // Seen: everything shown is read (once per new message) - only once the messages are loaded (a failed load shows none).
   const lastAt = msgs.length ? msgs[msgs.length - 1].at : 0
@@ -335,6 +337,7 @@ export function ChatView({ team, chatId, onBack, compact, headerExtra, leading }
         </Tooltip>
         {headerExtra}
       </header>
+      <PinBar key={chatId} team={team} pins={pins} compact={compact} />
 
       <div ref={scroller} className={cn('min-h-0 flex-1 overflow-x-hidden overflow-y-auto', compact ? 'px-2.5 py-3' : 'px-4 py-4 md:px-8')}>
         <div className={cn('mx-auto flex min-w-0 flex-col', !compact && 'max-w-3xl')}>
@@ -365,6 +368,8 @@ export function ChatView({ team, chatId, onBack, compact, headerExtra, leading }
                   onForward={(msg) => setForward({ message: msg, text: sendLabel(msg) })}
                   quoted={m.reply_to ? byId.get(m.reply_to) : undefined}
                   onReply={chat.left ? undefined : () => setReplyTo(m)}
+                  pinned={pins.isPinned(m.id)}
+                  onPin={chat.left ? undefined : () => pins.toggle(m)}
                   onEdit={() => setEditing(m)}
                   onDelete={() => remove(m)}
                 />}
@@ -632,9 +637,9 @@ function SelectBar({
 
 /* ------------------------------------------------------------------------------------------------ one message */
 /** What can be done to a message (Reply: not in a group the user left). */
-type Acts = { onReply?: () => void; onEdit: () => void; onDelete: () => void }
+type Acts = { onReply?: () => void; onEdit: () => void; onDelete: () => void; /** pin / unpin (not in a group the user left) */ onPin?: () => void; pinned?: boolean }
 function MessageRow({
-  team, chat, m, mine, showName, showAvatar, tight, compact, selecting, selected, onSelect, onForward, quoted, onReply, onEdit, onDelete,
+  team, chat, m, mine, showName, showAvatar, tight, compact, selecting, selected, onSelect, onForward, quoted, onReply, onEdit, onDelete, onPin, pinned,
 }: Acts & {
   team: TeamState | undefined; chat: TeamChat; m: TeamMessage; mine: boolean; showName: boolean; showAvatar: boolean; tight: boolean; compact?: boolean
   selecting: boolean; selected: boolean; onSelect: (range: boolean) => void; onForward: (m: TeamMessage) => void; quoted?: TeamMessage
@@ -713,6 +718,7 @@ function MessageRow({
               >
                 <Linkified text={m.text} mine={mine} />
                 <span className={cn('ml-2 inline-flex translate-y-0.5 items-center gap-1 text-[10.5px] tabular-nums', mine ? 'text-primary-foreground/70' : 'text-muted-foreground')}>
+                  {pinned && <PinMark mine={mine} />}
                   {!!m.edited && <span>{t('team.msg.edited')}</span>}
                   {clock(m.at, lang)}
                   {mine && !!m.pending?.length && (
@@ -724,9 +730,9 @@ function MessageRow({
               </div>
             ) : null}
             {!selecting && !m.deleted && !m.sending && (
-              <MessageTools team={team} chat={chat} m={m} mine={right} own={mine} compact={compact} onForward={() => onForward(m)} onReply={onReply} onEdit={onEdit} onDelete={onDelete} />
+              <MessageTools team={team} chat={chat} m={m} mine={right} own={mine} compact={compact} onForward={() => onForward(m)} onReply={onReply} onEdit={onEdit} onDelete={onDelete} onPin={onPin} pinned={pinned} />
             )}
-            {ctx.open && ctx.menu(<MessageMenuItems chat={chat} m={m} own={mine} onEdit={onEdit} onDelete={onDelete} onReply={onReply} onForward={() => onForward(m)} />, { className: 'w-48' })}
+            {ctx.open && ctx.menu(<MessageMenuItems chat={chat} m={m} own={mine} onEdit={onEdit} onDelete={onDelete} onReply={onReply} onForward={() => onForward(m)} onPin={onPin} pinned={pinned} />, { className: 'w-48' })}
           </div>
           {!!m.reactions && Object.keys(m.reactions).length > 0 && <Reactions team={team} chat={chat} m={m} />}
           {!!m.sent?.length && (
@@ -814,7 +820,7 @@ function Files({ files: all, right }: { files: (TeamFile & { pending?: boolean; 
 }
 
 function MessageTools({
-  team, chat, m, mine, own, compact, onForward, onReply, onEdit, onDelete,
+  team, chat, m, mine, own, compact, onForward, onReply, onEdit, onDelete, onPin, pinned,
 }: Acts & { team: TeamState | undefined; chat: TeamChat; m: TeamMessage; mine: boolean; own: boolean; compact?: boolean; onForward: () => void }) {
   const t = useT()
   const react = useTeamReact()
@@ -871,7 +877,7 @@ function MessageTools({
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align={mine ? 'end' : 'start'} className="w-48">
-          <MessageMenuItems chat={chat} m={m} own={own} onEdit={onEdit} onDelete={onDelete} />
+          <MessageMenuItems chat={chat} m={m} own={own} onEdit={onEdit} onDelete={onDelete} onPin={onPin} pinned={pinned} />
         </DropdownMenuContent>
       </DropdownMenu>
     </div>
@@ -880,7 +886,7 @@ function MessageTools({
 
 /** A message's menu: its "..." (copy, edit, delete) and, on a right click, Reply and Forward first. */
 function MessageMenuItems({
-  chat, m, own, onEdit, onDelete, onReply, onForward,
+  chat, m, own, onEdit, onDelete, onReply, onForward, onPin, pinned,
 }: Acts & { chat: TeamChat; m: TeamMessage; own: boolean; onForward?: () => void }) {
   const t = useT()
   const copy = () => {
@@ -899,6 +905,11 @@ function MessageMenuItems({
         </DropdownMenuItem>
       )}
       {(onReply || onForward) && <DropdownMenuSeparator />}
+      {onPin && (
+        <DropdownMenuItem onSelect={onPin}>
+          {pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />} {pinned ? t('team.pins.unpin') : t('team.pins.pin')}
+        </DropdownMenuItem>
+      )}
       {!!m.text && (
         <DropdownMenuItem onSelect={copy}>
           <Copy className="size-4" /> {t('team.copy')}

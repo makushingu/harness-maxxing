@@ -47,7 +47,11 @@ export type TeamChat = {
   last: { author: string; at: number; kind: TeamMessage['kind']; text: string; files: number; deleted?: boolean } | null
   unread: number
   updated: number
+  /** pinned messages, shared with every member, newest last */
+  pins?: TeamPin[]
 }
+/** A pinned message of a chat: its id, who pinned it and when. */
+export type TeamPin = { msg: string; by: string; at: number }
 /** typing: chat id -> the people writing in it right now (refreshed by the bus, dropped by the server when it ends). */
 export type TeamState = { me: string; people: Record<string, TeamPerson>; chats: TeamChat[]; reactions: string[]; typing?: Record<string, string[]> }
 
@@ -163,6 +167,9 @@ export function useTeamPoll() {
 }
 export function useTeamVote() {
   return useMut(({ cid, mid, ...b }: { cid: string; mid: string; option: string }) => api.post<TeamMessage>(msgUrl(cid, mid, 'vote'), b), { invalidate: inv })
+}
+export function useTeamPin() {
+  return useMut(({ cid, mid, ...b }: { cid: string; mid: string; pinned: boolean }) => api.post<TeamChat>(msgUrl(cid, mid, 'pin'), b), { invalidate: inv })
 }
 export function useTeamSummarize() {
   return useMut(({ cid, ids }: { cid: string; ids: string[] }) => api.post<TeamMessage>(`${chatUrl(cid)}/summarize`, { ids }), { invalidate: inv })
