@@ -208,10 +208,14 @@ QUOTE_MAX_BYTES = 5 * 1024 * 1024
 
 
 def _with_quote_bridge(p: Path) -> bytes | None:
-    """The page with the selection bridge at its end (after </body> is fine for every browser), None when too big."""
+    """The page with the selection bridge at its end (after </body> is fine for every browser), None when too big
+    or UTF-16 (the ASCII script would be read as UTF-16 garbage: that page is served as it is, without the bridge)."""
     try:
         if p.stat().st_size > QUOTE_MAX_BYTES:
             return None
-        return p.read_bytes() + b"\n" + QUOTE_BRIDGE
+        page = p.read_bytes()
+        if page[:2] in (b"\xff\xfe", b"\xfe\xff"):
+            return None
+        return page + b"\n" + QUOTE_BRIDGE
     except OSError:
         return None

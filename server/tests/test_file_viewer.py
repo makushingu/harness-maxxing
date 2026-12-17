@@ -227,3 +227,14 @@ def test_site_page_in_a_thread_gets_the_quote_bridge(client, tree):  # noqa: F81
     assert r.status_code == 200 and r.text.startswith("<p>hello</p>") and "quote-selection" in r.text
     assert r.headers["content-security-policy"] == plain.headers["content-security-policy"]   # same sandbox
     assert client.get(url.rsplit("/", 1)[0] + "/a.css?quote=1").text == "p{}"   # pages only
+
+
+def test_utf16_site_page_is_served_as_it_is_without_the_quote_bridge(client, tree):  # noqa: F811
+    site = tree / "quote16"
+    site.mkdir()
+    page = "<p>bonjour</p>".encode("utf-16")                                  # with its BOM
+    (site / "index.html").write_bytes(page)
+    url = client.get("/api/files/site-url", params={"path": str(site / "index.html")}).json()["url"]
+    client.cookies.clear()
+    r = client.get(url + "?quote=1")
+    assert r.status_code == 200 and r.content == page                     # no ASCII script read as UTF-16 garbage
