@@ -13,6 +13,7 @@ import shutil
 import socket
 import stat
 import subprocess
+import threading
 from pathlib import Path
 
 from . import store
@@ -317,7 +318,14 @@ def _expiring(crt: Path) -> bool:
 
 def link_cert(host: str) -> dict:
     """Point certs/fullchain.pem and privkey.pem to Caddy's certificate of the mail name (the daemons open them as
-    root, and Caddy renews in place); a self-signed one until Caddy has it. {real, changed}."""
+    root, and Caddy renews in place); a self-signed one until Caddy has it. {real, changed}. One at a time (the page
+    asks every 30 s from each tab, the timer and the CLI too): two would race on the links and on the self-signed
+    key and certificate."""
+    with store.lock():
+        return _link_cert(host)
+
+
+def _link_cert(host: str) -> dict:
     d = store.root() / "certs"
     d.mkdir(parents=True, exist_ok=True)
     full, priv = d / "fullchain.pem", d / "privkey.pem"
@@ -336,7 +344,7 @@ def link_cert(host: str) -> dict:
     real = src[0].name != "selfsigned.crt"
     for link, target in ((full, src[0]), (priv, src[1])):
         if not (link.is_symlink() and Path(os.readlink(link)) == target):
-            tmp = link.with_name(link.name + ".new")
+            tmp = link.with_name(f".{link.name}.{os.getpid()}.{threading.get_ident()}.new")
             tmp.unlink(missing_ok=True)
             tmp.symlink_to(target)
             os.replace(tmp, link)

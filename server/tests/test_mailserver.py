@@ -1199,3 +1199,23 @@ def test_a_purge_that_leaves_data_says_so(ms, monkeypatch, capsys):
     assert cli.main(["mailserver", "uninstall", "--yes", "--purge"]) == 1
     out = capsys.readouterr()
     assert "not all deleted" in out.out and str(store.root()) in out.err
+
+
+def test_the_certificate_links_are_made_one_at_a_time(ms):
+    import threading
+    mailserver.install("example.com")
+    errors = []
+
+    def loop():
+        for _ in range(30):
+            try:
+                system.link_cert("mail.example.com")
+            except Exception as e:  # noqa: BLE001
+                errors.append(e)
+    ts = [threading.Thread(target=loop) for _ in range(3)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert not errors
+    assert not list((store.root() / "certs").glob("*.new")) and not list((store.root() / "certs").glob(".*.new"))
