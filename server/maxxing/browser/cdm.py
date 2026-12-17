@@ -19,15 +19,14 @@ CALL_TIMEOUT = 120.0
 MAX_FRAME = 16 * 1024 * 1024
 ARGS = ("--usageStatistics=false", "--performanceCrux=false", "--screenshotMaxWidth=1280",
         "--categoryPerformance=false", "--categoryEmulation=false", "--categoryMemory=false",
-        "--categoryNetwork=false", "--no-page-id-routing",    # pageId optional: the page in front
-        # upload_file: the staged paths (/mxrun/uploads/...) exist only inside the browser's unit, so chrome-devtools-mcp
-        # must not check them against its own roots; every other server file argument is stripped (clean_args) and the
-        # relay only lets files of /mxrun/uploads reach a page (rules.UPLOAD_ROOTS)
-        "--allow-unrestricted-paths")
+        "--categoryNetwork=false", "--no-page-id-routing")    # pageId optional: the page in front
+# never --allow-unrestricted-paths: it turns off every path check of chrome-devtools-mcp (which runs as this server's
+# user) for all its tools. upload_file is done by Harness (pool._upload), so the child never gets a file path.
 BLOCKED_TOOLS = frozenset({"screencast_start", "screencast_stop", "lighthouse_audit",
                            "get_network_request", "list_network_requests"})
 SERVER_FILE_ARGS = ("filePath", "sourcePath", "filePaths", "outputDirPath")
-# upload_file keeps filePaths: pool.call copies each file into the profile's uploads folder and passes those copies
+# upload_file keeps filePaths up to pool.call, which copies each file into the profile's uploads folder and gives the
+# copies to the page itself (pool._upload): the tools child is never called with it
 UPLOAD_TOOL = "upload_file"
 UPLOAD_DESCRIPTION = (
     "Gives one or more files of this server to a page (photos, videos, documents: an image or a video for a post, "

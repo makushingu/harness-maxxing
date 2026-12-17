@@ -14,7 +14,7 @@
 import * as React from 'react'
 import { Check, ClipboardPaste, Copy, ExternalLink, Hand, Keyboard, Loader2, Maximize, Minimize, Minus, Scaling, MonitorPlay, Paperclip, SkipForward, Square } from 'lucide-react'
 import { useT } from '@/i18n'
-import { giveBrowserFiles, useProfileAction, useVncState, vncDo, vncState } from '@/lib/queries'
+import { browserLiveToken, giveBrowserFiles, useProfileAction, useVncState, vncDo, vncState } from '@/lib/queries'
 import { fmtBytes } from '@/lib/format'
 import { cn, copyText } from '@/lib/utils'
 import { Button, Input } from '@/components/ui'
@@ -221,11 +221,14 @@ export function VncView({ profile, nav, who, onMinimize, onHarness, maximized, o
     let timer: ReturnType<typeof setTimeout> | undefined
     let cur: Rfb | null = null
     const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
-    const url = `${proto}://${window.location.host}/api/browser/vnc/${encodeURIComponent(profile)}/ws?nav=${encodeURIComponent(nav)}`
+    const base = `${proto}://${window.location.host}/api/browser/vnc/${encodeURIComponent(profile)}/ws?nav=${encodeURIComponent(nav)}`
     const connect = async () => {
       let Cls: RfbClass
+      // a one-use token for each connection, as the live view (the stream drives a signed-in browser)
+      let url: string
       try {
         Cls = await loadRfb()
+        url = `${base}&t=${encodeURIComponent((await browserLiveToken()).token)}`
       } catch {
         if (alive) setPhase('failed')
         return

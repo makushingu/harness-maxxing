@@ -41,14 +41,15 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   by keys unless `mode: "fast"`, `Typist(human=True)`. `Turn.mouse` keeps where the pointer was left per tab. No
   tool schema changes. Web: `features/browser/Human.tsx` (`HumanChoice`, `ProfileHuman`), texts `browser.human.*`.
   Tests in `test_browser.py` (the choice, the hand's events, the keys).
-- Harness Browser, `upload_file`. The tool of chrome-devtools-mcp is offered again (out of `cdm.BLOCKED_TOOLS`) with
-  `filePaths` (1 to 20; `cdm.UPLOAD_TOOL`, `UPLOAD_DESCRIPTION`, `clean_args(args, name)` keeps `filePaths` for it
-  only). `pool.call` replaces every path by a staged copy (`claude_file`, same rule as before: files of the turn's
-  topic or project only) under `run/<pid>/uploads/`; the child runs with `--allow-unrestricted-paths` because those
-  copies exist only inside the browser's unit (every other server file argument is still stripped, and the relay
-  only lets files of the uploads folder reach a page). A `uid` that is the button opening the picker: the watcher
-  intercepts the picker and `Pool._chooser_upload` fills it (`give_files`); several files on such a button = a plain
-  click, then the picker is filled. Limits: `CLAUDE_UPLOAD_MAX` 2 GB (copied on disk by chunks; `UPLOAD_MAX` 50 MB
+- Harness Browser, `upload_file`. Offered again (out of `cdm.BLOCKED_TOOLS`) with `filePaths` (1 to 20;
+  `cdm.UPLOAD_TOOL`, `UPLOAD_DESCRIPTION`, `clean_args(args, name)` keeps `filePaths` for it only), but **done by
+  Harness, never by the tools child** (`Pool._upload`): `pool.call` replaces every path by a staged copy
+  (`claude_file`, same rule as before: files of the turn's topic or project only) under `run/<pid>/uploads/`, the
+  child only gets a `click` on the `uid`, the picker it opens is caught by the watcher and filled
+  (`_chooser_upload`, `give_files`); a field the click cannot reach (a hidden input) = the page's only
+  `input[type=file]` (`_only_file_field`, `DOM.setFileInputFiles`); otherwise a clear error. The child keeps its
+  own path checks (never `--allow-unrestricted-paths`, which turns them off for every tool) and the relay still only
+  lets files of the uploads folder reach a page. A call without `filePaths` is refused (never the child's own tool). Limits: `CLAUDE_UPLOAD_MAX` 2 GB (copied on disk by chunks; `UPLOAD_MAX` 50 MB
   stays the limit of the person's files, read in memory), `UPLOAD_FREE_MIN` 1 GB of disk left (507), staged copies
   older than `UPLOAD_KEEP` (6 h) removed at the next upload (`_prune_uploads`).
 - Harness Browser, sign-in windows. A page with no opener and no claim that appears within `pool.POPUP_S` (5 s) of a

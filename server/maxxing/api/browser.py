@@ -19,7 +19,8 @@ Signed in:
   GET  /api/browser/vnc/{pid}?nav=            the noVNC display of a profile (browser/vnc.py): the link given in
                                               chats, redirects to the noVNC page (to the app when not signed in)
   GET  /api/browser/novnc/{file}              the noVNC page and its scripts (+ defaults.json)
-  WS   /api/browser/vnc/{pid}/ws?nav=         the VNC stream of that navigator (cookie + same origin; starts the profile)
+  WS   /api/browser/vnc/{pid}/ws?nav=&t=      the VNC stream of that navigator (cookie + same origin + a live token
+                                              of POST /live-token; starts the profile)
   POST /api/browser/profiles/{pid}/files?nav=          the files for the page of that navigator asking for some
   POST /api/browser/profiles/{pid}/tabs/{key}/show            show it (wakes an asleep tab)    DELETE: close it
   POST /api/browser/exits                     {name, type, url?, user?, secret?, node?, login_server?, device?} a new exit
@@ -1028,7 +1029,9 @@ async def vnc_ws(ws: WebSocket, pid: str):
     """The VNC stream of one navigator of a profile whose display is noVNC, for the noVNC page: binary frames both
     ways with x11vnc (the profile's unit). Opening it starts the profile and puts that navigator's window on the
     screen. A key or a click gives the person the hand on its tab, like in the live view."""
-    if not cookie_valid(ws.cookies.get(COOKIE)) or not _same_origin(ws):
+    # the same three keys as the live view and the terminal: the cookie, the page's own origin, and a one-use token
+    # (POST /live-token, 30 s) - this stream drives a signed-in browser with the keyboard and the mouse
+    if not _live.take(ws.query_params.get("t", "")) or not cookie_valid(ws.cookies.get(COOKIE)) or not _same_origin(ws):
         await ws.close(code=4403)
         return
     nav = ws.query_params.get("nav") or navs.ME

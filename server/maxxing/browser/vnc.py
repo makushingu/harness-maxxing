@@ -7,7 +7,8 @@ person watches and takes over: the noVNC page, served by this server behind the 
 
     GET /api/browser/vnc/<pid>?nav=<navigator>     the link given in chats: opens the noVNC page on that navigator
     GET /api/browser/novnc/<file>                  noVNC itself (unit.novnc_dir(), pinned release)
-    WS  /api/browser/vnc/<pid>/ws?nav=<navigator>  the VNC stream (this module's `relay`), cookie + same origin
+    WS  /api/browser/vnc/<pid>/ws?nav=<navigator>&t=<token>  the VNC stream (this module's `relay`): cookie + same
+                                                   origin + a one-use token (POST /api/browser/live-token)
 
 Several sessions on one screen: each navigator has its own Chromium window (navs.py) and there is no window manager.
 The screen is `unit.VNC_TILES` tiles wide, each tile with its own x11vnc (host.sh: vnc.sock, vnc1.sock...). `Layout`

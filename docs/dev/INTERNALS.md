@@ -994,7 +994,7 @@ Modules:
   `vnc.Layout` (`Watcher.vnc`): the windows of the navigator watched at (0, 0), the others at left = screen width
   (`Browser.setWindowBounds`; a window there still paints); `Watcher.watched()` / `shown()` count its viewers.
   Routes (api/browser.py): `GET /vnc/{pid}?nav=` (the link, `vnc.link`, given to the turn as `MAXXING_BROWSER_VNC` ->
-  `browser_mcp.instructions()`), `GET /novnc/{file}` (`unit.novnc_dir()`, pinned tarball), `WS /vnc/{pid}/ws`
+  `browser_mcp.instructions()`), `GET /novnc/{file}` (`unit.novnc_dir()`, pinned tarball), `WS /vnc/{pid}/ws` (cookie + same origin + one-use live token)
   (cookie + same origin; `open_for_person`, `Layout.join`, `vnc.relay`; a key / click = `pool.input`).
   Signed in, `GET /vnc/{pid}` redirects to the app (`/settings/browser?live=1|session=|nav=`): `VncView.tsx` draws the
   screen itself (noVNC `core/rfb.js` imported from `/api/browser/novnc/`, no iframe) with the bars of the live view,

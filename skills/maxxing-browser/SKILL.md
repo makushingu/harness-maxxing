@@ -82,6 +82,8 @@ maxxing browser show <p>/<t>      # what this folder gets, and where it comes fr
 - `uid` from `take_snapshot`: the `<input type=file>` (often shown as a button with "No file chosen") **or** the
   button that opens the file window ("Photo", "Media", "Add a file"): the window is caught and filled, never shown.
   Never click that button yourself first: the window would wait for the person.
+- A file field hidden behind a styled zone: give the uid of that zone; when the click opens nothing, the page's
+  only file field gets the files (several fields: the answer asks for the right button).
 - Several files only where the page takes several; a picker that takes one gets the first (the answer says so).
 - Then `take_snapshot` (or `includeSnapshot: true`): the page shows the file (preview, name, an editor), and wait
   for its upload (video: a few seconds) before the next step.

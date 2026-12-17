@@ -546,7 +546,7 @@ def test_the_tools_offered_never_name_a_server_file():
     names = {t["name"] for t in tools}
     assert "navigate_page" in names and "click" in names and not names & cdm.BLOCKED_TOOLS
     for t in tools:
-        keep = {"filePaths"} if t["name"] == cdm.UPLOAD_TOOL else set()   # staged copies only (pool.claude_file)
+        keep = {"filePaths"} if t["name"] == cdm.UPLOAD_TOOL else set()   # to pool.call only (pool._upload), never the child
         assert not set((t.get("inputSchema") or {}).get("properties") or {}) & (set(cdm.SERVER_FILE_ARGS) - keep), t["name"]
     nav = next(t for t in tools if t["name"] == "navigate_page")
     assert nav["description"].startswith(cdm.WHEN)
@@ -3637,3 +3637,90 @@ def test_a_window_nobody_opened_goes_to_the_tab_claude_just_used(tmp_path, monke
     # long after: the person's again
     b.claude_at["A"] = time.time() - POPUP_S - 1
     assert t.resolve({"type": "page", "targetId": "D", "url": "https://y.example/"})["nav"] != "session:s1"
+
+
+@pytest.mark.parametrize("case", ["picker", "hidden_field", "nothing"])
+def test_upload_file_is_done_by_harness_and_the_tools_child_never_gets_a_path(case):
+    """upload_file: the tools child only gets a click on the uid (never a file path, so it keeps its own path checks);
+    the picker that click opens is filled by Harness, else the page's only file field, else a clear error."""
+    from types import SimpleNamespace
+
+    from maxxing.browser import cdm, pool as pool_mod
+    assert not [a for a in cdm.ARGS if "unrestricted" in a]
+
+    child_calls: list[dict] = []
+    given: list[tuple] = []
+
+    class _Child:
+        async def call(self, method, params):
+            child_calls.append(params)
+            if case == "picker":                         # the click opened the page's picker
+                w.choosers["t1"] = {"tid": "t1", "node": 7, "multiple": True}
+            return {"content": [{"type": "text", "text": "clicked"}]}
+
+    class _Cdp:
+        async def call(self, method, params, session=None, timeout=None):
+            if method == "DOM.getDocument":
+                return {"root": {"nodeId": 1}}
+            if method == "DOM.querySelectorAll":
+                return {"nodeIds": [5] if case == "hidden_field" else [5, 6]}
+            if method == "DOM.getAttributes":
+                return {"attributes": ["type", "file"]}
+            if method == "DOM.setFileInputFiles":
+                given.append(("field", tuple(params["files"]), params["nodeId"]))
+            return {}
+
+    class _W:
+        cdp = _Cdp()
+        choosers: dict = {}
+
+        def front(self, nav):
+            return "t1"
+
+        def chooser_of(self, nav):
+            return self.choosers.get("t1")
+
+        async def _session(self, tid):
+            return "s1"
+
+        async def give_files(self, nav, paths):
+            given.append(("picker", tuple(paths)))
+            self.choosers.pop("t1", None)
+
+    w = _W()
+    p = pool_mod.Pool()
+    b = SimpleNamespace(watcher=w, pid="main")
+    t = SimpleNamespace(child=_Child(), last_target="t1", nav="session:s")
+    staged = ["/mxrun/uploads/a/one.png", "/mxrun/uploads/a/two.png"]
+    res = asyncio.run(p._upload(b, t, "1_4", staged, {}))
+    assert child_calls == [{"name": "click", "arguments": {"uid": "1_4"}}]      # no path ever reaches the child
+    if case == "picker":
+        assert not res.get("isError") and given == [("picker", tuple(staged))]
+    elif case == "hidden_field":
+        assert not res.get("isError") and given == [("field", tuple(staged[:1]), 5)]   # not multiple: the first
+        assert "only the first" in res["content"][0]["text"]
+    else:
+        assert res["isError"] and given == [] and "No file picker" in res["content"][0]["text"]
+    assert asyncio.run(p._upload(b, t, "", staged, {}))["isError"]
+
+
+def test_the_vnc_stream_needs_a_one_use_token_the_cookie_and_the_same_origin(client, mx):
+    """The noVNC stream drives a signed-in browser: like the live view and the terminal, it needs a fresh token of
+    POST /live-token on top of the cookie and the page's own origin."""
+    from starlette.websockets import WebSocketDisconnect
+    client.put("/api/settings", json={"browser_feature": True})
+    origin = {"origin": "http://testserver"}
+
+    def code(url, headers):
+        with pytest.raises(WebSocketDisconnect) as e:
+            with client.websocket_connect(url, headers=headers) as ws:
+                ws.receive_bytes()
+        return e.value.code
+    url = "/api/browser/vnc/main/ws?nav=me"
+    assert code(url, origin) == 4403                                         # no token
+    assert code(url + "&t=nope", origin) == 4403
+    tok = client.post("/api/browser/live-token").json()["token"]
+    assert code(f"{url}&t={tok}", {"origin": "https://evil.example.com"}) == 4403
+    tok = client.post("/api/browser/live-token").json()["token"]
+    assert code(f"{url}&t={tok}", origin) != 4403                            # past the keys (this profile is not noVNC)
+    assert code(f"{url}&t={tok}", origin) == 4403                            # used once

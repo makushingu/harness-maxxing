@@ -533,6 +533,8 @@ class Pool:
         handed = human and name in human_mod.TOOLS
         if not keyed:
             args = cdm.child_args(name, args)
+        staged: list[str] | None = None
+        asked_before: dict = {}
         if name == cdm.UPLOAD_TOOL and "filePaths" in args:
             # every file is copied into the profile's uploads folder (the only files the relay lets reach a page):
             # the page gets the copy, by path, never the bytes through the DevTools protocol
@@ -545,13 +547,19 @@ class Pool:
                 return _error(e.message)
             args = {**args, "filePaths": staged}
             asked_before = {k: dict(v) for k, v in b.watcher.choosers.items()} if b.watcher else {}
+            # done by Harness, never by the tools child: it gets no file path at all (its own path checks stay on).
+            # A click on the field or the button opens the page's file picker, which the watcher catches and fills.
+        if name == cdm.UPLOAD_TOOL and staged is None:   # never the child's own upload_file
+            return _error("upload_file: give filePaths, the files of your folder to give to the page.")
         told = trail_text(self._untold(b, t))
         ok = False
         try:
             async with t.lock:
                 await self._level(b)
                 try:
-                    if keyed:                           # real key presses, sent by us (keys.py)
+                    if staged is not None:              # upload_file: by Harness (_upload), never by the child
+                        res = await self._upload(b, t, str(args.get("uid") or ""), staged, asked_before)
+                    elif keyed:                         # real key presses, sent by us (keys.py)
                         res = await self._keyed(b, t, name, args, human=human)
                     else:
                         # None: the hand leaves it to the tools child (an element in a frame, covered, out of reach)
@@ -567,19 +575,6 @@ class Pool:
                                       "Look at the page (take_snapshot) before doing it again.")
                     t = await self._turn(b, sid, owner, sites)
                     res = await t.child.call("tools/call", {"name": name, "arguments": args})  # type: ignore[union-attr]
-            if name == cdm.UPLOAD_TOOL and res.get("isError") and "filePaths" in args:
-                if len(args["filePaths"]) > 1 and "Multiple file uploads" in str(res.get("content")):
-                    # chrome-devtools-mcp refuses several files on anything but an <input multiple>, a button that
-                    # opens the picker too: a plain click, the live view catches the picker, filled below with all
-                    tid = t.last_target or (b.watcher.front(t.nav) if b.watcher else None)
-                    if b.watcher and tid:
-                        with contextlib.suppress(Exception):
-                            await b.watcher._session(tid)      # attached = its file pickers are intercepted
-                        async with t.lock:
-                            await t.child.call("tools/call", {"name": "click",  # type: ignore[union-attr]
-                                                              "arguments": {"uid": args.get("uid", "")}})
-                if res.get("isError"):
-                    res = await self._chooser_upload(b, t, args["filePaths"], asked_before, res)
             ok = not res.get("isError")
             res = _explain(res, b, sites)
             if ok and name == "new_page":
@@ -813,7 +808,62 @@ class Pool:
         except (RuntimeError, asyncio.TimeoutError) as e:
             return _error(f"Typing stopped: {e or 'timed out'}. Take a snapshot to see what was typed.")
 
-    async def _chooser_upload(self, b: Browser, t: Turn, staged: list[str], before: dict, res: dict) -> dict:
+    async def _upload(self, b: Browser, t: Turn, uid: str, staged: list[str], before: dict) -> dict:
+        """upload_file, done here so that the tools child never gets a file path (it keeps its own path checks, and
+        the staged copies only exist inside the browser's unit): a click on `uid` (the <input type=file> or the
+        button / zone that opens the picker) opens the page's file picker, which the watcher catches and fills with
+        the staged copies. A field the click cannot reach (a hidden <input>): the page's only file field gets them.
+        Called with t.lock held."""
+        if not b.watcher or not b.watcher.cdp or t.child is None:
+            return _error("The browser is not ready: try again.")
+        if not uid:
+            return _error("upload_file: give the uid (take_snapshot) of the file field or of the button that opens "
+                          "the file picker.")
+        tid = t.last_target or b.watcher.front(t.nav)
+        if tid:
+            with contextlib.suppress(Exception):
+                await b.watcher._session(tid)          # attached = its file pickers are caught
+        res = await t.child.call("tools/call", {"name": "click", "arguments": {"uid": uid}})
+        clicked = not res.get("isError")
+        if clicked:
+            out = await self._chooser_upload(b, t, staged, before, None)
+            if out is not None:
+                return out
+        out = await self._only_file_field(b, t, staged)
+        if out is not None:
+            return out
+        if not clicked:
+            return res
+        return _error("No file picker opened: give the uid of the file field itself, or of the button that opens "
+                      "the picker (take_snapshot to find it).")
+
+    async def _only_file_field(self, b: Browser, t: Turn, staged: list[str]) -> dict | None:
+        """The files go to the page's only <input type=file> (hidden ones too, as many pages have), None when the
+        page has none or several (then the uid of the right button is needed). The relay still checks the paths."""
+        tid = t.last_target or (b.watcher.front(t.nav) if b.watcher else None)
+        if not tid or not b.watcher or not b.watcher.cdp:
+            return None
+        cdp = b.watcher.cdp
+        try:
+            s = await b.watcher._session(tid)
+            doc = await cdp.call("DOM.getDocument", {"depth": 0}, session=s, timeout=5)
+            q = await cdp.call("DOM.querySelectorAll", {"nodeId": doc["root"]["nodeId"],
+                                                        "selector": "input[type=file]"}, session=s, timeout=5)
+            nodes = q.get("nodeIds") or []
+            if len(nodes) != 1:
+                return None
+            attrs = (await cdp.call("DOM.getAttributes", {"nodeId": nodes[0]}, session=s, timeout=5)).get("attributes") or []
+            multiple = "multiple" in attrs[::2]
+            kept = staged if multiple else staged[:1]
+            await cdp.call("DOM.setFileInputFiles", {"files": kept, "nodeId": nodes[0]}, session=s, timeout=15)
+        except Exception as e:  # noqa: BLE001 - a page that changed meanwhile
+            log.info("Harness Browser %s: upload to the file field failed: %s", b.pid, e)
+            return None
+        note = "" if len(kept) == len(staged) else " This field takes one file: only the first was given."
+        return {"content": [{"type": "text", "text": f"File field filled with {', '.join(kept)}.{note} "
+                                                     "Take a snapshot to check the page shows it."}]}
+
+    async def _chooser_upload(self, b: Browser, t: Turn, staged: list[str], before: dict, res: dict | None) -> dict | None:
         """upload_file on a button that opens the file picker: the live view intercepts every picker (for the person),
         so chrome-devtools-mcp never sees it. The picker this click opened (a new one in the watcher) gets the files."""
         if not b.watcher:
