@@ -51,8 +51,8 @@ maxxing browser show <p>/<t>      # what this folder gets, and where it comes fr
 - Your instructions give you the link of your screen: write it in your message whenever you ask the person to do
   something in the browser (`ask_human` still notifies them and waits). It shows your session's window only; other
   sessions of the profile have their own window and their own link.
-- The link opens the browser in its Harness window: the person sees your `ask_human` request above the screen and
-  answers with **Hand back to Harness** (with a word for you) or **Skip**; a page asking for a file gets a bar to
+- The link opens the browser in its Harness window: the person sees your `ask_human` request in the bar under the screen (always there) and
+  answers with **Hand back to Harness** (with a word for you) or **Skip**; a page asking for a file shows there a button to
   pick one; Ctrl/Cmd+V and the **Paste** button type their clipboard (any character), Ctrl/Cmd+C copies the selection.
 - Several sessions of a profile are watched at once (three places on its screen). The remote Chromium always
   takes the size of the person's window (no setting), so a page may change layout when they resize it.

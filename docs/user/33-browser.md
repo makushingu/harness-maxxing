@@ -244,10 +244,11 @@ profile still sleeps when unused, tabs too, and no more profiles run at once.
   sign-in, a code, a captcha it could not solve): `https://<your Harness>/api/browser/vnc/<profile>?nav=<browser>`.
   It opens that session's browser in its Harness window, behind your Harness sign-in (not signed in: you sign in
   first, then land on it). The copy button of the window gives the same link.
-- **Claude's requests.** When Claude asks for you (`ask_human`), the window shows its request above the screen with
-  **Skip**, a word for Claude and **Hand back to Harness**; as soon as you click or type in the screen the tab is
-  yours ("You have this tab") until you hand it back. A page that asks for a file shows a bar to pick one from your
-  computer. The bottom bar gives the memory used and **Stop**.
+- **The bar under the screen** is always there, at the same height, with **Hand back to Harness** always at the same
+  place (the screen never moves for it). When Claude asks for you (`ask_human`), it shows its request (a tap opens a
+  long one whole), a word for Claude and **Skip**; as soon as you click or type in the screen the tab is yours ("You
+  have this tab") until you hand it back. A page that asks for a file shows there what to pick from your computer.
+  The last line gives the memory used and **Stop**.
 - **Copy and paste.** Ctrl+V (Cmd+V on a Mac) or the **Paste** button types your clipboard in the page, accents and
   emojis included; Ctrl+C / Ctrl+X bring the page's selection to your clipboard (a button appears when the browser
   wants a click first). On a Mac, Cmd+A/C/X/Z/Y/F/R/L act as Ctrl in the remote Chromium. On a phone a field under
