@@ -40,6 +40,16 @@ export function roomFor(st: HubStatus, except = ''): Room | undefined {
 
 /** Processor, memory, disk: three sizes to pick from and the three numbers, the same fields for an account and for
  * the organization's defaults. With `room`, a line says how much of the server's memory is given with this account. */
+/** The limits of `v` that differ from `base`: only these are sent, the others stay what the server has. */
+export function limitChanges(v: Partial<HubLimits>, base: HubLimits): Partial<HubLimits> {
+  return Object.fromEntries((Object.keys(v) as (keyof HubLimits)[]).filter((k) => v[k] != null && v[k] !== base[k]).map((k) => [k, v[k]]))
+}
+
+/** After a save: what was typed meanwhile stays, what was saved goes back to following the server. */
+export function keepTyped(cur: Partial<HubLimits>, sent: Partial<HubLimits>): Partial<HubLimits> {
+  return Object.fromEntries((Object.keys(cur) as (keyof HubLimits)[]).filter((k) => cur[k] !== sent[k]).map((k) => [k, cur[k]]))
+}
+
 export function LimitFields({ value, onChange, room }: { value: HubLimits; onChange: (v: HubLimits) => void; room?: Room }) {
   const t = useT()
   const field = (k: keyof HubLimits, min: number) => (
@@ -323,12 +333,15 @@ export function AccountDetail({ st, id, back }: { st: HubStatus; id: string; bac
   const del = useDeleteHubAccount()
   const pw = useHubPassword(id)
   const enterLink = useEnterHubAccount(id)
-  const [limits, setLimits] = React.useState<HubLimits | null>(null)
+  // only the limits changed here: the others follow what the server has (changed in another tab, by the CLI)
+  const [limits, setLimits] = React.useState<Partial<HubLimits>>({})
   const [password, setPassword] = React.useState('')
   const [, redraw] = React.useReducer((n: number) => n + 1, 0)
   if (!a) return <EmptyState icon={LogIn} title={t('accounts.gone')} action={<Button variant="outline" onClick={back}><ArrowLeft /> {t('accounts.tab.accounts')}</Button>} />
-  const lim = limits || a.limits
-  const changed = !!limits && (limits.cpu !== a.limits.cpu || limits.memory_gb !== a.limits.memory_gb || limits.disk_gb !== a.limits.disk_gb)
+  const lim = { ...a.limits, ...limits }
+  const edited = limitChanges(limits, a.limits)
+  const changed = Object.keys(edited).length > 0
+  const creating = a.status === 'creating'
   const perAccount = (st.features || []).filter((f) => st.org?.features[f]?.mode === 'account')
   const enter = async () => {
     if (!(await confirm({ title: t('accounts.enter.title', { name: a.name || a.id }), description: t('accounts.enter.desc'), confirmText: t('accounts.enter.go') }))) return
@@ -402,9 +415,12 @@ export function AccountDetail({ st, id, back }: { st: HubStatus; id: string; bac
       <SettingsCard
         title={t('accounts.limits.title')}
         description={t('accounts.limits.desc')}
-        actions={changed ? <Button size="sm" loading={edit.isPending} onClick={() => edit.mutate({ limits: lim }, { onSuccess: () => setLimits(null) })} data-testid="accounts-limits-save">{t('common.save')}</Button> : undefined}
+        actions={changed && !creating ? <Button size="sm" loading={edit.isPending} onClick={() => edit.mutate({ limits: edited }, { onSuccess: () => setLimits((cur) => keepTyped(cur, edited)) })} data-testid="accounts-limits-save">{t('common.save')}</Button> : undefined}
       >
-        <LimitFields value={lim} onChange={setLimits} room={roomFor(st, id)} />
+        {/* the limits are applied when the account is made: changed during the creation, they would not reach its container */}
+        <fieldset disabled={creating} className="min-w-0">
+          <LimitFields value={lim} onChange={(v) => setLimits(limitChanges(v, a.limits))} room={roomFor(st, id)} />
+        </fieldset>
       </SettingsCard>
       {!!st.org?.claude && <ClaudeChoice st={st} value={a.claude} onChange={setClaude} />}
       {perAccount.length > 0 && (

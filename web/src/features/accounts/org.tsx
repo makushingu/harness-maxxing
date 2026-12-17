@@ -10,7 +10,7 @@ import { fmtBytes, fmtRelative } from '@/lib/format'
 import { Badge, Button, Checkbox, EmptyState, FormField, Input, SecretInput, Segmented, Skeleton, Switch, confirm, toast } from '@/components/ui'
 import { Callout } from '@/features/common'
 import { SettingsCard } from '@/pages/settings/sections/ui'
-import { LimitFields, featureLabel, useRunHubUpdate } from './accounts'
+import { LimitFields, featureLabel, keepTyped, limitChanges, useRunHubUpdate } from './accounts'
 
 /** Tells which accounts could not be told a change (stopped ones are told when they start). */
 function synced(t: ReturnType<typeof useT>, sync: Record<string, string>) {
@@ -61,7 +61,10 @@ export function Organization({ st }: { st: HubStatus }) {
   const [domainEdit, setDomain] = React.useState<string | null>(null)
   const name = nameEdit ?? org.name
   const domain = domainEdit ?? org.domain
-  const [limits, setLimits] = React.useState<HubLimits>(org.limits)
+  // only the limits changed here are sent: the others follow what the server has
+  const [limitsEdit, setLimits] = React.useState<Partial<HubLimits>>({})
+  const limits = { ...org.limits, ...limitsEdit }
+  const limitsSent = limitChanges(limitsEdit, org.limits)
   const [kind, setKind] = React.useState<'api_key' | 'token'>(org.claude || 'api_key')
   const [value, setValue] = React.useState('')
   const hasAccounts = !!st.accounts?.length
@@ -82,7 +85,9 @@ export function Organization({ st }: { st: HubStatus }) {
     const body: { name?: string; domain?: string } = {}
     if (nameEdit != null && nameEdit !== org.name) body.name = nameEdit
     if (!hasAccounts && domainEdit != null && domainEdit !== org.domain) body.domain = domainEdit
-    save.mutate(body, { onSuccess: (d) => { setName(null); setDomain(null); synced(t, d.sync) } })
+    // what was typed during the request stays in the field
+    const sent = { name: nameEdit, domain: domainEdit }
+    save.mutate(body, { onSuccess: (d) => { setName((cur) => (cur === sent.name ? null : cur)); setDomain((cur) => (cur === sent.domain ? null : cur)); synced(t, d.sync) } })
   }
   const removeClaude = async () => {
     const ok = await confirm({
@@ -112,9 +117,9 @@ export function Organization({ st }: { st: HubStatus }) {
       <SettingsCard
         title={t('accounts.org.limits')}
         description={t('accounts.org.limitsDesc')}
-        actions={<Button size="sm" loading={save.isPending} disabled={JSON.stringify(limits) === JSON.stringify(org.limits)} onClick={() => save.mutate({ limits }, done)}>{t('common.save')}</Button>}
+        actions={<Button size="sm" loading={save.isPending} disabled={!Object.keys(limitsSent).length} onClick={() => save.mutate({ limits: limitsSent }, { onSuccess: (d) => { setLimits((cur) => keepTyped(cur, limitsSent)); synced(t, d.sync) } })}>{t('common.save')}</Button>}
       >
-        <LimitFields value={limits} onChange={setLimits} />
+        <LimitFields value={limits} onChange={(v) => setLimits(limitChanges(v, org.limits))} />
       </SettingsCard>
       <SettingsCard title={t('accounts.share.title')} description={t('accounts.share.desc')}>
         <div className="grid gap-3">
