@@ -1101,7 +1101,8 @@ the web UI" + customizations touching `web/dist` (the edits made before 2.0.0a13
 `API`, `USER_AGENT`, `read_answer()`, `disk_version()` (used by `register.py`, `feedback.py`) and `status()`
 (`enabled`, `moved_to_git`, `move_error`, `move_tried_at` only). The optional key of a company is gone (no
 activation, no `maxxing license` command, no `/api/settings/license`); what an older version stored
-(`license_key`, `license_seat`, the details in config.json "license") is never shown and is dropped at the move.
+(`license_key`, `license_seat`, the details in config.json "license") is never shown and is dropped by
+`forget_old_key()` at every start (`api/system._after_update`; the archive token stays until the move).
 Installs from before 2.0.0a87 (`enabled()` = `license_token` in secrets.json) run the code of a signed archive
 imported by their old code as a commit on `refs/remotes/origin/<branch>`. `move_to_git()` makes them a clone of
 `GIT_URL` on `stable` (the `stable` commit with the same tree, else the same `__version__`; customizations

@@ -477,6 +477,10 @@ async def _after_update() -> None:
     except Exception as e:  # noqa: BLE001
         log.warning("after-update checks failed: %s", e)
     from .. import license
+    try:
+        await asyncio.to_thread(license.forget_old_key)   # a former Enterprise key left by an older version
+    except Exception as e:  # noqa: BLE001 - tried again at the next start
+        log.warning("removing the old license key failed: %s", e)
     if license.enabled():                              # open source: leave the signed archives for git (a87)
         await _move_to_git()
 

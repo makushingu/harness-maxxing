@@ -241,6 +241,24 @@ def test_a_moved_install_forgets_its_old_key(code, tmp_path, monkeypatch):
     assert not config.get_secret("license_key") and not config.get_secret("license_seat")
 
 
+def test_an_install_already_on_git_forgets_a_former_key_and_nothing_else(mx):
+    """A git install that once activated an Enterprise key: its key, seat and details go at the next start; the
+    other secrets and settings stay, and an install still on archives keeps its token until it moves."""
+    config.set_secrets({"license_key": "HM-ABCD-EFGH-JKMN-PQRS", "license_seat": "seat-tok", "OTHER": "keep-me",
+                        license.TOKEN: "arch-tok"})
+    config.update_config(license={"email": "boss@example.com", "activation_id": "a1", "move_error": "later"},
+                         default_model="sonnet")
+    assert license.forget_old_key() is True
+    s = config.load_secrets()
+    assert "license_key" not in s and "license_seat" not in s
+    assert s["OTHER"] == "keep-me" and s[license.TOKEN] == "arch-tok"
+    cfg = config.load_config()
+    assert cfg["license"] == {"move_error": "later"} and cfg["default_model"] == "sonnet"
+    assert license.forget_old_key() is False                          # nothing left: nothing written
+    license._save_info(move_tried_at=1.0, email="x@example.com")      # never a field outside the move's
+    assert config.load_config()["license"] == {"move_error": "later", "move_tried_at": 1.0}
+
+
 def test_the_status_shows_only_the_move(mx, client):
     """The details of a former key (email, kind, dates) an older version stored are never shown; odd numbers
     (inf, nan, 10 ** 400) stay readable."""

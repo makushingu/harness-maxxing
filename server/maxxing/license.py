@@ -75,15 +75,34 @@ def _section(cfg: dict) -> dict:
     return v if isinstance(v, dict) else {}
 
 
+STATUS_FIELDS = ("moved_to_git", "move_error", "move_tried_at")
+OLD_SECRETS = ("license_key", "license_seat")   # secrets.json: a former Enterprise key and its seat (no use any more)
+
+
 def _save_info(**extra) -> dict:
+    """The `license` section = the move's fields only: what an older version stored there (a former key's details)
+    goes (replace, not a merge)."""
     with config._lock:                  # read and written at once
-        cur = dict(_section(config.load_config()))
-        cur.update(extra)
-        config.update_config(license=cur)
+        sec = _section(config.load_config())
+        cur = {k: sec[k] for k in STATUS_FIELDS if k in sec}
+        cur.update({k: v for k, v in extra.items() if k in STATUS_FIELDS})
+        config.replace_config(license=cur)
     return cur
 
 
-STATUS_FIELDS = ("moved_to_git", "move_error", "move_tried_at")
+def forget_old_key() -> bool:
+    """A former Enterprise key, its seat and its details, left by an older version: removed (at each start, nothing
+    to do once gone). The archive token (`license_token`) stays until the move to git. True when something went."""
+    gone = False
+    s = config.load_secrets()
+    if any(s.get(k) for k in OLD_SECRETS):
+        config.set_secrets({k: None for k in OLD_SECRETS})
+        gone = True
+    sec = config.load_config().get("license")
+    if sec is not None and (not isinstance(sec, dict) or set(sec) - set(STATUS_FIELDS)):
+        _save_info()
+        gone = True
+    return gone
 
 
 def status() -> dict:
@@ -201,7 +220,7 @@ def _move_to_git(code: Path | None) -> dict:
         _git(code, "update-ref", "-d", f"refs/remotes/origin/{cur}")
     except (LicenseError, OSError, subprocess.TimeoutExpired) as e:
         return {"ok": False, "error": str(e)[-300:]}
-    config.set_secrets({TOKEN: None, "license_key": None, "license_seat": None})   # the old keys: no use any more
+    config.set_secrets({TOKEN: None, **{k: None for k in OLD_SECRETS}})   # the old keys: no use any more
     _save_info(moved_to_git=time.time(), move_error="")
     return {"ok": True, "moved": True, "branch": GIT_BRANCH, "commit": target, "version": version}
 
