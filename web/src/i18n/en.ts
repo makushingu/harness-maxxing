@@ -836,6 +836,7 @@ export const en = {
   'updates.all': "See all updates →",
   'updates.search': "Search the updates…",
   'updates.none': "Nothing matches.",
+  'updates.loadError': 'The list of versions could not be loaded',
   'updates.installed': "Installed",
 
   // general
@@ -5017,6 +5018,7 @@ export const en = {
   'themes.choose': "Choose in Appearance",
   'themes.new': "New theme",
   'themes.empty': "No theme installed",
+  'themes.loadError': 'The themes could not be loaded',
   'themes.emptyDesc': "Ask Harness for one (\"a theme in the colors of my brand\") or to install one from Community.",
   'themes.inUse': "In use",
   'themes.cssOn': "on",

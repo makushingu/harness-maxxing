@@ -828,6 +828,7 @@ export const fr: Record<keyof typeof en, string> = {
   'updates.all': "Voir toutes les mises à jour →",
   'updates.search': "Rechercher dans les mises à jour…",
   'updates.none': "Aucun résultat.",
+  'updates.loadError': "La liste des versions n'a pas pu être chargée",
   'updates.installed': "Installée",
 
   'settings.appearance': 'Apparence',
@@ -4987,6 +4988,7 @@ export const fr: Record<keyof typeof en, string> = {
   'themes.choose': "Choisir dans Apparence",
   'themes.new': "Nouveau thème",
   'themes.empty': "Aucun thème installé",
+  'themes.loadError': "Les thèmes n'ont pas pu être chargés",
   'themes.emptyDesc': "Demandez-en un à Harness (« un thème aux couleurs de ma marque ») ou d’en installer un depuis Community.",
   'themes.inUse': "Utilisé",
   'themes.cssOn': "actif",

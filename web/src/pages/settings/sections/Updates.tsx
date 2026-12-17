@@ -4,7 +4,7 @@ import * as React from 'react'
 import { Search } from 'lucide-react'
 import { useAllUpdates } from '@/lib/queries'
 import { useT } from '@/i18n'
-import { Badge, Input, Skeleton } from '@/components/ui'
+import { Badge, Button, Input, Skeleton } from '@/components/ui'
 import { Markdown } from '@/components/ui/markdown'
 import { SHOW_LINK_CLASS, showcaseLink, showLinks } from '@/features/whatsnew/showcases'
 import { useTour } from '@/tour/store'
@@ -13,7 +13,7 @@ import { VersionCard } from './VersionCard'
 
 export function UpdatesSection() {
   const t = useT()
-  const { data, isPending } = useAllUpdates()
+  const { data, isPending, isError, refetch } = useAllUpdates()
   const [q, setQ] = React.useState('')
   const needle = q.trim().toLowerCase()
   // "Show me" in a version's notes spotlights the feature, as in What's new.
@@ -34,6 +34,13 @@ export function UpdatesSection() {
               <Skeleton className="h-20" />
               <Skeleton className="h-5 w-40" />
               <Skeleton className="h-20" />
+            </div>
+          ) : isError && !data ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-sm text-destructive">{t('updates.loadError')}</p>
+              <Button variant="outline" size="sm" onClick={() => void refetch()}>
+                {t('common.retry')}
+              </Button>
             </div>
           ) : entries.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t('updates.none')}</p>

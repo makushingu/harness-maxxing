@@ -4,6 +4,7 @@
 // Harness (skill maxxing-theme), never by a click.
 import { AlertTriangle, Check, Paintbrush, Plus, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router'
+import { useQueryClient } from '@tanstack/react-query'
 import { label, useInstalledThemes } from '@/lib/themes'
 import { shownMode, useUI } from '@/stores/ui'
 import { useT } from '@/i18n'
@@ -16,7 +17,8 @@ import { ACCENT_SWATCH, ThemePreview, useAskHarness } from './Appearance'
 export function ThemesSection() {
   const t = useT()
   const ui = useUI()
-  const { data, isLoading, refetch, isFetching } = useInstalledThemes()
+  const { data, isLoading, isError, refetch, isFetching } = useInstalledThemes()
+  const qc = useQueryClient()
   const ask = useAskHarness()
   const dark = shownMode(ui.theme, ui.customTheme) === 'dark'
   const accent = ACCENT_SWATCH[ui.accent]
@@ -34,7 +36,16 @@ export function ThemesSection() {
             <Button variant="outline" size="sm" onClick={() => ask(t('appearance.askPrompt'))}>
               <Plus /> {t('themes.new')}
             </Button>
-            <Button variant="outline" size="sm" loading={isFetching} onClick={() => refetch()}>
+            <Button
+              variant="outline"
+              size="sm"
+              loading={isFetching}
+              onClick={() => {
+                void refetch()
+                // where each theme came from (Community) and whether it was changed since: read again too
+                void qc.invalidateQueries({ queryKey: ['workspace', 'community-installed'] })
+              }}
+            >
               <RefreshCw /> {t('ext.reload')}
             </Button>
           </>
@@ -45,6 +56,18 @@ export function ThemesSection() {
           <div className="grid gap-2 p-4">
             <Skeleton className="h-16" />
           </div>
+        ) : isError && !data ? (
+          <EmptyState
+            compact
+            tone="error"
+            icon={AlertTriangle}
+            title={t('themes.loadError')}
+            action={
+              <Button variant="outline" size="sm" onClick={() => void refetch()}>
+                {t('common.retry')}
+              </Button>
+            }
+          />
         ) : !themes.length && !data?.errors.length ? (
           <EmptyState compact icon={Paintbrush} title={t('themes.empty')} description={t('themes.emptyDesc')} />
         ) : (
