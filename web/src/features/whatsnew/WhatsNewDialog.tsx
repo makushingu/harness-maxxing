@@ -1,8 +1,8 @@
 import { Link } from 'react-router'
 import { Sparkles } from 'lucide-react'
-import { useAuthState, useChangelog } from '@/lib/queries'
+import { useChangelog } from '@/lib/queries'
 import { useT } from '@/i18n'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Skeleton } from '@/components/ui'
+import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Skeleton } from '@/components/ui'
 import { Markdown } from '@/components/ui/markdown'
 import type { ChangelogEntry } from '@/lib/types'
 import { markSeen, useWhatsNew } from './store'
@@ -16,22 +16,22 @@ const norm = (v: string) =>
     .replace(/^v/, '')
     .replace(/[-.]?(alpha|beta|rc)[-.]?(\d+)/, (_m, p: string, n: string) => ({ alpha: 'a', beta: 'b', rc: 'rc' })[p] + n)
 
-/** Entries newer than `since` (the version this browser saw last); everything recent when unknown. */
+/** Entries newer than `since` (the version this browser saw last); everything recent when unknown; all those received
+ *  when `since` is older than them (a big update). */
 function newer(entries: ChangelogEntry[], since: string | null): ChangelogEntry[] {
   if (!since) return entries.slice(0, 3)
   const i = entries.findIndex((e) => norm(e.version) === norm(since))
-  return i > 0 ? entries.slice(0, i) : entries.slice(0, 1)
+  return i > 0 ? entries.slice(0, i) : i < 0 ? entries : entries.slice(0, 1)
 }
 
 export default function WhatsNewDialog() {
   const t = useT()
   const { open, since, close } = useWhatsNew()
-  const { data, isPending } = useChangelog(open)
-  const { data: auth } = useAuthState()
+  const { data, isPending, isError, refetch } = useChangelog(open)
   const onOpenChange = (o: boolean) => {
     if (o) return
-    const v = data?.version || auth?.version
-    if (v) markSeen(v)
+    // seen only once its notes were shown: a changelog that did not load is offered again next time
+    if (data?.version) markSeen(data.version)
     close()
   }
   const list = data ? newer(data.entries, since) : []
@@ -51,6 +51,13 @@ export default function WhatsNewDialog() {
             <div className="grid gap-2">
               <Skeleton className="h-4 w-1/3" />
               <Skeleton className="h-16" />
+            </div>
+          ) : isError && !data ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-sm text-destructive">{t('whatsnew.loadError')}</p>
+              <Button variant="outline" size="sm" onClick={() => void refetch()}>
+                {t('common.retry')}
+              </Button>
             </div>
           ) : (
             <div className="grid gap-6">

@@ -3222,6 +3222,7 @@ export const es: Record<keyof typeof en, string> = {
   "whatsnew.title": "Novedades",
   "whatsnew.desc": "Harness Maxxing {version} - lo que cambia para ti.",
   "whatsnew.loading": "Cargando las novedades…",
+  "whatsnew.loadError": "The notes of this version could not be loaded",
   "files.movedTo": "{name} movido a {dir}",
   "files.movedManyTo": "{count} elementos movidos a {dir}",
   "files.movedManyTo#one": "{count} elemento movido a {dir}",

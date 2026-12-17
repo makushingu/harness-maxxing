@@ -3271,6 +3271,7 @@ export const en = {
   'whatsnew.title': 'What\'s new',
   'whatsnew.desc': 'Harness Maxxing {version} - what changed for you.',
   'whatsnew.loading': 'Loading the changelog…',
+  'whatsnew.loadError': 'The notes of this version could not be loaded',
   'files.movedTo': 'Moved {name} to {dir}',
   'files.movedManyTo': 'Moved {count} items to {dir}',
   'files.movedManyTo#one': 'Moved {count} item to {dir}',

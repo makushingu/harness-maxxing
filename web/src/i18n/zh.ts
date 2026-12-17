@@ -3222,6 +3222,7 @@ export const zh: Record<keyof typeof en, string> = {
   "whatsnew.title": "新功能",
   "whatsnew.desc": "Harness Maxxing {version} - 对你有影响的变化。",
   "whatsnew.loading": "正在加载更新日志…",
+  "whatsnew.loadError": "The notes of this version could not be loaded",
   "files.movedTo": "已将 {name} 移动到 {dir}",
   "files.movedManyTo": "已将 {count} 项移动到 {dir}",
   "files.movedManyTo#one": "已将 {count} 项移动到 {dir}",

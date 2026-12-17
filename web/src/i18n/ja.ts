@@ -3222,6 +3222,7 @@ export const ja: Record<keyof typeof en, string> = {
   "whatsnew.title": "新機能",
   "whatsnew.desc": "Harness Maxxing {version} - 変更点のお知らせです。",
   "whatsnew.loading": "更新内容を読み込み中…",
+  "whatsnew.loadError": "The notes of this version could not be loaded",
   "files.movedTo": "{name} を {dir} に移動しました",
   "files.movedManyTo": "{count} 個の項目を {dir} に移動しました",
   "files.movedManyTo#one": "{count} 個の項目を {dir} に移動しました",
