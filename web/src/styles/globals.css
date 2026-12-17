@@ -89,6 +89,12 @@
   --header-h: 56px;
 }
 
+/* Native controls (checkboxes, radios, selects, scrollbars, date pickers) follow the Harness theme, not the OS one:
+   index.html declares both schemes, so without this the browser drew them in the system's (dark boxes in page
+   extensions on a light theme). */
+:root { color-scheme: light; }
+:root.dark { color-scheme: dark; }
+
 /* Touch layout: the tab bar at the bottom (components/shell/TouchTabBar.tsx), out of the way while the keyboard is up;
    --mx-tabbar-h lifts what floats above the bottom edge (toasts). */
 html[data-compact]:not([data-kbd-open]) {
