@@ -161,9 +161,9 @@ export function useAnswerAsk() {
   )
 }
 
-/** Install what is missing (`exits`: Tailscale and wireproxy too). */
+/** Install what is missing (`exits`: Tailscale and wireproxy too; `vnc`: what the noVNC display needs). */
 export function useBrowserSetup() {
-  return useMut((v?: { exits?: boolean }) => api.post<{ running: boolean }>('/api/browser/setup', v || {}), { invalidate: [browserKeys.all] })
+  return useMut((v?: { exits?: boolean; vnc?: boolean }) => api.post<{ running: boolean }>('/api/browser/setup', v || {}), { invalidate: [browserKeys.all] })
 }
 
 /** A one-use token for the live view's WebSocket (30 s). */
@@ -180,4 +180,25 @@ export function useBrowserNavigator() {
   return useMut(({ profile }: { profile: string }): Promise<unknown> => api.put('/api/browser/navigators/me', { profile }), {
     invalidate: [browserKeys.all],
   })
+}
+
+/** The noVNC window of a navigator: its state around the screen (who has the hand, a page asking for a file, memory)
+ * and Claude's requests there. Asked every second while the window is open. */
+export type VncState = { browser: BrowserState; me: boolean; asks: BrowserAsk[]; evicted?: boolean; /** its window's size on the screen */ win?: [number, number] | null; /** the whole picture noVNC receives */ tile?: [number, number] }
+/** The state of the noVNC window, asked once (when its screen is lost: was its place taken by another session?). */
+export const vncState = (profile: string, nav: string) => api.get<VncState>(`/api/browser/profiles/${seg(profile)}/vnc-state`, { nav })
+export function useVncState(profile: string, nav: string, enabled = true) {
+  return useQuery({
+    queryKey: ['browser', 'vnc-state', profile, nav] as const,
+    queryFn: () => api.get<VncState>(`/api/browser/profiles/${seg(profile)}/vnc-state`, { nav }),
+    enabled: enabled && !!profile,
+    refetchInterval: 1000,
+  })
+}
+
+/** What the person does from the bars of the noVNC window: let the tab go (`release`), answer Claude's requests then
+ * let go (`done` / `skip`), close a page's file request (`chooser`), type a text in the page (`text`), read the text
+ * selected in the page (`copy`). */
+export function vncDo(profile: string, nav: string, action: 'release' | 'done' | 'skip' | 'chooser' | 'text' | 'copy' | 'size', more?: { note?: string; text?: string; w?: number; h?: number }) {
+  return api.post<{ text?: string; browser: BrowserState }>(`/api/browser/profiles/${seg(profile)}/vnc-do`, { nav, action, ...(more || {}) })
 }

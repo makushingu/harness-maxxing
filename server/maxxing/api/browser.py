@@ -16,6 +16,10 @@ Signed in:
   POST /api/browser/profiles/{pid}/stop | sleep | forget     forget = sign-ins, tabs and journal erased
   POST /api/browser/profiles/{pid}/tabs       {url?, nav?} a new tab of the person in a navigator (default "me")
   GET  /api/browser/profiles/{pid}/picture?nav=&w=     a small JPEG of a navigator's tab (204: not running)
+  GET  /api/browser/vnc/{pid}?nav=            the noVNC display of a profile (browser/vnc.py): the link given in
+                                              chats, redirects to the noVNC page (to the app when not signed in)
+  GET  /api/browser/novnc/{file}              the noVNC page and its scripts (+ defaults.json)
+  WS   /api/browser/vnc/{pid}/ws?nav=         the VNC stream of that navigator (cookie + same origin; starts the profile)
   POST /api/browser/profiles/{pid}/files?nav=          the files for the page of that navigator asking for some
   POST /api/browser/profiles/{pid}/tabs/{key}/show            show it (wakes an asleep tab)    DELETE: close it
   POST /api/browser/exits                     {name, type, url?, user?, secret?, node?, login_server?, device?} a new exit
@@ -46,15 +50,16 @@ import secrets
 import threading
 import time
 from typing import Literal, Optional
+from urllib.parse import quote, urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, WebSocket
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 from starlette.websockets import WebSocketDisconnect
 
 from .. import agents, browser, bus, config
-from ..browser import asks, domains, exits, navs, pool as pool_mod, replays, unit
-from ..security import COOKIE, cookie_valid, hold_socket, loopback as _loopback, require_auth
+from ..browser import asks, domains, exits, navs, pool as pool_mod, replays, unit, vnc
+from ..security import COOKIE, cookie_valid, hold_socket, is_authenticated, loopback as _loopback, require_auth
 
 log = logging.getLogger("maxxing.api.browser")
 router = APIRouter(prefix="/api/browser", tags=["browser"])
@@ -105,11 +110,13 @@ def _profile(pid: str) -> dict:
 _setup = {"running": False, "log": [], "error": None, "at": 0.0}
 
 
-def _run_setup(with_exits: bool) -> None:
+def _run_setup(with_exits: bool, with_vnc: bool = False) -> None:
     def line(text: str) -> None:
         _setup["log"] = (_setup["log"] + [str(text)[:300]])[-40:]
     try:
         unit.setup(line)
+        if with_vnc:
+            unit.setup_vnc(line)
         if with_exits:
             exits.setup_tools(log_line=line)
         _setup["error"] = None
@@ -119,6 +126,7 @@ def _run_setup(with_exits: bool) -> None:
     finally:
         _setup["running"] = False
         unit.available(fresh=True)
+        unit.vnc_available(fresh=True)
         bus.invalidate("browser")
 
 
@@ -131,6 +139,7 @@ def _profiles_view(s: dict, navigators: list[dict] | None = None) -> list[dict]:
         b = p.browsers.get(prof["id"])
         tabs = p.tabs(prof["id"])
         out.append({**prof, "state": b.state if b else "stopped", "tabs": len(tabs.items),
+                    "shown": b.display if b else browser.display_of(prof, s),     # its display now ("" = the global one)
                     "awake": len(tabs.awake()), "mem": b.mem if b else 0, "turns": len(b.turns) if b else 0,
                     "control": bool(b and b.control), "asks": asks.pending_for_profile(prof["id"]),
                     "has_data": browser.profile_dir(prof["id"]).is_dir(), "gone": browser.project_gone(prof),
@@ -147,7 +156,7 @@ def _status() -> dict:
     navigators = pool_mod.pool().navigators()            # once: the profiles count their agents from it
     return {"feature": browser.feature_on(),
             "settings": {k: v for k, v in s.items() if k not in ("profiles", "exits")},
-            "available": unit.available(),
+            "available": unit.available(), "vnc": unit.vnc_available(),
             "tools": {"tailscale": bool(exits.tailscale_bins()), "wireguard": bool(exits.wireproxy_bin())},
             "setup": {k: _setup[k] for k in ("running", "log", "error")},
             "profiles": _profiles_view(s, navigators), "navigators": navigators,
@@ -168,19 +177,33 @@ async def put_settings(body: dict) -> dict:
         await asyncio.to_thread(browser.set_settings, body)
     except browser.BrowserError as e:
         raise _err(e) from None
+    await _apply_display()
     bus.invalidate("browser", "settings")
     return await asyncio.to_thread(_status)
 
 
+async def _apply_display() -> None:
+    """A display choice changed: a running profile nobody uses restarts with it at its next use (a busy one keeps
+    its display until it sleeps)."""
+    p = pool_mod.pool()
+    s = browser.settings()
+    for b in list(p.running()):
+        prof = browser.profile(b.pid, s)
+        if prof and browser.display_of(prof, s) != b.display and not b.busy():
+            with contextlib.suppress(Exception):
+                await p.stop(b.pid, "its display changed")
+
+
 class SetupIn(BaseModel):
     exits: bool = False
+    vnc: bool = False                 # also what the noVNC display needs (Xvfb, x11vnc, noVNC)
 
 
 @router.post("/setup", dependencies=AUTH)
 async def setup(body: Optional[SetupIn] = None) -> dict:
     if not _setup["running"]:
         _setup.update(running=True, log=[], error=None, at=time.time())
-        threading.Thread(target=_run_setup, args=(bool(body and body.exits),), daemon=True,
+        threading.Thread(target=_run_setup, args=(bool(body and body.exits), bool(body and body.vnc)), daemon=True,
                          name="browser-setup").start()
     return {"running": True}
 
@@ -190,6 +213,7 @@ class ProfileIn(BaseModel):
     name: Optional[str] = Field(default=None, max_length=80)
     exit: Optional[str] = Field(default=None, max_length=40)
     on_exit_down: Optional[Literal["wait", "vps"]] = None
+    display: Optional[Literal["", "stream", "vnc"]] = None      # "" = the global choice
 
 
 def _profile_view(pid: str) -> dict:
@@ -236,6 +260,8 @@ async def put_profile(pid: str, body: ProfileIn) -> dict:
         p = await asyncio.to_thread(browser.set_profile, body.model_dump(exclude_none=True), pid)
     except browser.BrowserError as e:
         raise _err(e) from None
+    if body.display is not None:
+        await _apply_display()
     bus.invalidate("browser")
     return p
 
@@ -856,6 +882,216 @@ async def cdp(ws: WebSocket, pid: str):
     except Exception as e:  # noqa: BLE001
         log.info("browser devtools relay: %s", e)
     finally:
+        with contextlib.suppress(Exception):
+            await ws.close()
+
+
+# ---- the noVNC display (browser/vnc.py) ----------------------------------------------------------------------------
+def _same_origin(ws: WebSocket) -> bool:
+    origin = ws.headers.get("origin")
+    if not origin:
+        return False
+    host = ws.headers.get("x-forwarded-host") or ws.headers.get("host") or ""
+    return urlsplit(origin).netloc.lower() == host.split(",")[0].strip().lower()
+
+
+@router.get("/vnc/{pid}")
+async def vnc_link(request: Request, pid: str, nav: str = navs.ME) -> Response:
+    """The link given in chats and notifications: the noVNC page of that navigator. Not signed in: the app (its
+    sign-in page), the link works once signed in."""
+    if not is_authenticated(request):
+        # the app's sign-in page, then the same browser in its window (Settings -> Browser opens it from the address)
+        if not navs.valid(nav):
+            return RedirectResponse("/", status_code=302)
+        app = "/settings/browser?" + ("live=1" if nav == navs.ME else urlencode(
+            {"session": nav[8:]} if nav.startswith("session:") else {"nav": nav}))
+        return RedirectResponse("/login?next=" + quote(app, safe=""), status_code=302)
+    if browser.profile(pid) is None or not navs.valid(nav):
+        raise HTTPException(404, detail={"error": "no_profile", "message": "No such browser profile"})
+    # signed in: the same browser in its Harness window (the noVNC screen with Claude's request, "Hand back to
+    # Harness", copy / paste, files), not the bare noVNC page
+    app = "/settings/browser?" + ("live=1" if nav == navs.ME else urlencode(
+        {"session": nav[8:]} if nav.startswith("session:") else {"nav": nav}))
+    return RedirectResponse(app, status_code=302, headers={"Cache-Control": "no-store"})
+
+
+class VncDoIn(BaseModel):
+    nav: str = Field(default=navs.ME, max_length=300)
+    action: str = Field(max_length=20)       # release | done | skip | chooser | text | copy | size
+    w: Optional[int] = Field(default=None, ge=0, le=10000)     # size: the shape of the place the viewer has (0 = whole tile)
+    h: Optional[int] = Field(default=None, ge=0, le=10000)
+    note: Optional[str] = Field(default=None, max_length=500)
+    text: Optional[str] = Field(default=None, max_length=2000)
+
+
+def _vnc_viewer(b, nav: str) -> int:
+    """The noVNC viewer of this navigator (the hand is taken in its name: it is let go when that viewer leaves)."""
+    lay = b.watcher.vnc if b and b.watcher else None
+    return next((vid for vid, n in (lay.viewers.items() if lay else ()) if n == nav), 0)
+
+
+@router.get("/profiles/{pid}/vnc-state", dependencies=AUTH)
+async def vnc_state(pid: str, nav: str = navs.ME) -> dict:
+    """What the noVNC window shows around the screen: the navigator's state (running, who has the hand, a page asking
+    for a file, memory), whether the person has the hand, Claude's requests in this navigator."""
+    _profile(pid)
+    nav = _nav(nav)
+    p = pool_mod.pool()
+    b = p.get(pid)
+    c = b.control.get(nav) if b else None
+    front = b.watcher.front(nav) if b and b.watcher and b.watcher.cdp else None
+    if front and front not in b.watcher.sessions:
+        # the page on the screen is followed from now on: its file requests come to Harness (the bar "The page asks
+        # for a file"), where the live view follows it with its pictures
+        with contextlib.suppress(Exception):
+            await b.watcher._session(front)
+    lay = b.watcher.vnc if b and b.watcher else None
+    return {"browser": p.public(pid, nav), "me": bool(c),
+            # its window left the screen: another session took its place (more sessions watched than tiles)
+            "evicted": bool(lay and nav in lay.evicted),
+            # the size of its window on the screen, and of the whole tile (the picture noVNC receives)
+            "win": list(lay.size_of(nav)) if lay else None, "tile": list(unit.VNC_SCREEN),
+            "asks": [a for a in await asyncio.to_thread(asks.pending) if _ask_nav(a) == nav]}
+
+
+@router.post("/profiles/{pid}/vnc-do", dependencies=AUTH)
+async def vnc_do(pid: str, body: VncDoIn) -> dict:
+    """What the person does from the bars of the noVNC window (the screen itself goes through the VNC stream):
+    release = let the tab go; done / skip = answer Claude's requests of this navigator, then let go; chooser = close
+    the page's file request without a file; text = type this text in the page (a paste, a phone's keyboard: any
+    character, where the VNC clipboard only carries plain ASCII); copy = the text selected in the page."""
+    _profile(pid)
+    nav = _nav(body.nav)
+    p = pool_mod.pool()
+    b = p.get(pid)
+    act = body.action
+    out: dict = {}
+    if act in ("release", "done", "skip"):
+        if act != "release":
+            for d in await asyncio.to_thread(asks.pending):
+                if _ask_nav(d) != nav:
+                    continue
+                with contextlib.suppress(asks.AskError):
+                    await _decide(d["id"], act, (body.note or "")[:500])
+        await p.release(pid, nav=nav)
+    elif act == "size":
+        # the window takes the shape of the place its viewer has for it (the picture then fills that place)
+        lay = b.watcher.vnc if b and b.watcher else None
+        if lay is None:
+            raise HTTPException(409, detail={"error": "not_running", "message": "This browser is not running"})
+        out["win"] = list(await lay.resize(nav, body.w or 0, body.h or 0))
+    elif act in ("chooser", "text", "copy"):
+        if not b or not b.watcher or not b.watcher.cdp:
+            raise HTTPException(409, detail={"error": "not_running", "message": "This browser is not running"})
+        if act == "chooser":
+            await b.watcher.input(nav, {"t": "chooser"})
+        else:
+            front = b.watcher.front(nav)
+            if not front:
+                raise HTTPException(409, detail={"error": "no_page", "message": "No page in this browser"})
+            try:
+                s = await b.watcher._session(front)
+                if act == "text":
+                    if body.text:
+                        p.input(b, _vnc_viewer(b, nav), nav)
+                        await b.watcher.cdp.call("Input.insertText", {"text": body.text}, session=s, timeout=10)
+                else:
+                    from ..browser.live import COPY_JS
+                    r = await b.watcher.cdp.call("Runtime.evaluate", {"expression": COPY_JS, "returnByValue": True},
+                                                 session=s, timeout=5)
+                    out["text"] = str(((r.get("result") or {}).get("value")) or "")[:100_000]
+            except HTTPException:
+                raise
+            except Exception as e:  # noqa: BLE001 - a page that went away
+                raise HTTPException(409, detail={"error": "no_page", "message": str(e)[:200]}) from None
+        b.last_use = time.time()
+    else:
+        raise HTTPException(400, detail={"error": "bad_action", "message": "Unknown action"})
+    return {**out, "browser": p.public(pid, nav)}
+
+
+@router.get("/novnc/{rel:path}", dependencies=AUTH)
+async def novnc_file(rel: str) -> Response:
+    if rel == "defaults.json":
+        return JSONResponse(vnc.DEFAULTS, headers={"Cache-Control": "no-store"})
+    if rel == "mandatory.json":
+        return JSONResponse({}, headers={"Cache-Control": "no-store"})
+    f = await asyncio.to_thread(vnc.static_file, rel)
+    if f is None:
+        raise HTTPException(404, detail={"error": "not_found", "message": "No such file"})
+    return FileResponse(f, headers={"Cache-Control": "private, max-age=3600"})
+
+
+@router.websocket("/vnc/{pid}/ws")
+async def vnc_ws(ws: WebSocket, pid: str):
+    """The VNC stream of one navigator of a profile whose display is noVNC, for the noVNC page: binary frames both
+    ways with x11vnc (the profile's unit). Opening it starts the profile and puts that navigator's window on the
+    screen. A key or a click gives the person the hand on its tab, like in the live view."""
+    if not cookie_valid(ws.cookies.get(COOKIE)) or not _same_origin(ws):
+        await ws.close(code=4403)
+        return
+    nav = ws.query_params.get("nav") or navs.ME
+    prof = browser.profile(pid)
+    if prof is None or not navs.valid(nav):
+        await ws.close(code=4404)
+        return
+    await ws.accept(subprotocol="binary" if "binary" in (ws.scope.get("subprotocols") or []) else None)
+    p = pool_mod.pool()
+    vid = id(ws)
+    b = None
+    guard = hold_socket(ws, 4403)
+    try:
+        if browser.display_of(prof) != "vnc":
+            return await ws.close(code=4409, reason="This profile does not use the noVNC display")
+        try:
+            b = await p.open_for_person(pid, nav)
+        except browser.BrowserError as e:
+            return await ws.close(code=4409, reason=e.message[:120])
+        if b.display != "vnc" or b.watcher is None or b.watcher.vnc is None:
+            return await ws.close(code=4409, reason="This profile restarts with the noVNC display once it is free")
+        sock = await vnc.wait_sock(b.run)
+        if sock is None:
+            return await ws.close(code=4500, reason="The screen of this browser did not start")
+        lay = b.watcher.vnc
+        tile = await lay.join(vid, nav)              # its tile of the screen, and the x11vnc of that tile
+        sock = await vnc.wait_sock(b.run, tile=tile) if tile else sock
+        if sock is None:
+            return await ws.close(code=4500, reason="The screen of this browser did not start")
+        kick = lay.kicks[vid]
+        p._changed()
+
+        async def recv() -> bytes | None:
+            try:
+                m = await ws.receive()
+            except (WebSocketDisconnect, RuntimeError):
+                return None
+            if m.get("type") != "websocket.receive":
+                return None
+            data = m.get("bytes")
+            return data if data is not None else (m.get("text") or "").encode()
+
+        def used() -> None:
+            p.input(b, vid, nav)
+
+        # until the page leaves, or another navigator takes this tile (more navigators watched than tiles)
+        tasks = [asyncio.create_task(vnc.relay(sock, recv, ws.send_bytes, used)), asyncio.create_task(kick.wait())]
+        try:
+            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            for x in tasks:
+                x.cancel()
+            for x in tasks:
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await x
+    except Exception as e:  # noqa: BLE001
+        log.info("browser vnc relay: %s", e)
+    finally:
+        guard.cancel()
+        if b is not None and b.watcher is not None and b.watcher.vnc is not None:
+            await b.watcher.vnc.leave(vid)
+            await p.release(pid, vid)
+            b.last_use = time.time()
+            p._changed()
         with contextlib.suppress(Exception):
             await ws.close()
 

@@ -118,6 +118,7 @@ class Browser:
         self.mem = 0
         self.last_input: dict[str, float] = {}      # navigator -> the person's last input in it
         self.create_lock = asyncio.Lock()           # one new tab at a time: each lands in its navigator
+        self.display = "stream"                     # how it was started: "stream" (headless) or "vnc" (noVNC screen)
         self.level = ""                             # CPU priority given to its unit (unit.set_level)
 
     @property
@@ -205,6 +206,13 @@ class Pool:
             raise browser.BrowserError(503, "unavailable", "The browser is not set up on this server (missing: "
                                        + ", ".join(av["missing"]) + "). Run `maxxing browser setup` as root.")
         s = browser.settings()
+        b.display = browser.display_of(browser.profile(b.pid, s) or b.profile, s)
+        if b.display == "vnc":
+            vav = await asyncio.to_thread(unit.vnc_available)
+            if not vav["ok"]:
+                raise browser.BrowserError(503, "unavailable", "The noVNC display is not set up on this server (missing: "
+                                           + ", ".join(vav["missing"]) + "). Run `maxxing browser setup --vnc` as root, "
+                                           "or pick the standard display for this profile.")
         downloads = (config.workspace() / "downloads" / "browser") if s["downloads"] else None
         await asyncio.to_thread(browser.migrate)
         await asyncio.to_thread(unit.prepare_dirs, b.data, b.run, downloads)
@@ -216,12 +224,16 @@ class Pool:
             root = str(b.run / "uploads") + "/"
             if root not in rules.UPLOAD_ROOTS:
                 rules.UPLOAD_ROOTS.append(root)
-        b.proc = await unit.start(b.pid, b.data, b.run, rules.policy(s["downloads"]), downloads)
+        b.proc = await unit.start(b.pid, b.data, b.run, rules.policy(s["downloads"]), downloads,
+                                  **({"display": "vnc"} if b.display == "vnc" else {}))
         b.ws_path = await unit.ready(b.run, b.proc, b.pid)
         b.watcher = Watcher(b.run / "cdp.sock", b.ws_path, b.tabs)
         b.watcher.on_state = self._changed
         b.watcher.on_move = lambda tid, url, title: self._moved(b, tid, url, title)
         b.watcher.may_follow = lambda tid: self._may_follow(b, tid)
+        if b.display == "vnc":
+            from . import vnc
+            b.watcher.vnc = vnc.Layout(b.watcher, run=b.run)
         await b.watcher.start()
         if unit._direct():                          # no managed policy in this mode: downloads off, or to their folder
             await b.watcher.cdp.call("Browser.setDownloadBehavior", unit.download_behavior(downloads),
@@ -621,7 +633,8 @@ class Pool:
                                         key=asleep[-1]["key"] if asleep else None)
                 t.last_target = tid or t.last_target
             from ..config import local_host, local_port
-            t.child = await cdm.Child.start(f"ws://{local_host()}:{local_port()}/api/browser/cdp/{b.pid}", t.secret)
+            t.child = await cdm.Child.start(f"ws://{local_host()}:{local_port()}/api/browser/cdp/{b.pid}", t.secret,
+                                            **({"max_width": unit.VNC_SCREEN[0]} if b.display == "vnc" else {}))
             if t.child.tools:
                 await asyncio.to_thread(cdm.remember_tools, t.child.tools)
             return t
@@ -959,6 +972,7 @@ class Pool:
         c = (b.control.get(nav) if nav else next(iter(b.control.values()), None)) if b else None
         turns = [t for t in (b.turns.values() if b else []) if nav is None or t.nav == nav]
         return {"profile": pid, "nav": nav, "state": b.state if b else "stopped",
+                "display": b.display if b else browser.display_of(browser.profile(pid, s), s),
                 "started": b.started if b else None, "last_use": b.last_use if b else None,
                 "stops_at": (b.last_use + s["idle_min"] * 60) if b else None,
                 "tabs": [tab_public(t, front) for t in rows],

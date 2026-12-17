@@ -41,6 +41,14 @@ POLICY_DIRS = ("/etc/opt/chrome_for_testing/policies/managed", "/etc/chromium/po
 MEMORY_MAX = "1536M"
 MEMORY_MAX_BYTES = 1536 * 1024 * 1024
 READY_TIMEOUT = 30.0
+# The noVNC display (a profile whose display is "vnc", browser.display_of): Chromium with a real window on a virtual
+# screen of the unit (Xvfb), x11vnc on the run folder's vnc.sock, noVNC (the page) served by this server (vnc.py).
+NOVNC_VERSION = "1.6.0"
+NOVNC_URL = f"https://github.com/novnc/noVNC/archive/refs/tags/v{NOVNC_VERSION}.tar.gz"
+NOVNC_SHA256 = "5066103959ef4e9b10f37e5a148627360dd8414e4cf8a7db92bdbd022e728aaa"
+NOVNC_KEEP = ("app/", "core/", "vendor/", "vnc.html", "vnc_lite.html", "LICENSE.txt", "package.json")
+VNC_SCREEN = (1440, 900)              # one tile of the virtual screen, and the size of every Chromium window on it
+VNC_TILES = 3                         # tiles side by side on that screen: navigators of a profile watched at once
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{v}.0.0.0 Safari/537.36"
 
 
@@ -135,6 +143,74 @@ def available(fresh: bool = False) -> dict:
     return out
 
 
+def novnc_dir() -> Path:
+    return config.STATE / "tools" / f"novnc-{NOVNC_VERSION}"
+
+
+_vnc_avail: tuple[float, dict] | None = None
+
+
+def vnc_available(fresh: bool = False) -> dict:
+    """{ok, missing: [...]}: what the noVNC display needs on top of `available()` (cached 60 s). missing items: xvfb,
+    x11vnc, novnc. The standard display never needs them."""
+    global _vnc_avail
+    if _vnc_avail and not fresh and time.time() - _vnc_avail[0] < 60:
+        return _vnc_avail[1]
+    if os.environ.get("MAXXING_BROWSER_CHECK") == "0":
+        return {"ok": True, "missing": []}
+    missing = [name for name, binary in (("xvfb", "Xvfb"), ("x11vnc", "x11vnc")) if not shutil.which(binary)]
+    if not (novnc_dir() / "vnc.html").is_file():
+        missing.append("novnc")
+    out = {"ok": not missing, "missing": missing}
+    _vnc_avail = (time.time(), out)
+    return out
+
+
+def _install_novnc() -> None:
+    """Download the pinned noVNC release (checked against NOVNC_SHA256) and keep only the page and its scripts."""
+    import hashlib
+    import tarfile
+    import tempfile
+    import urllib.request
+    dest = novnc_dir()
+    with tempfile.TemporaryDirectory(dir=str(config.STATE / "tools")) as tmp:
+        tgz = Path(tmp) / "novnc.tgz"
+        with urllib.request.urlopen(NOVNC_URL, timeout=120) as r, open(tgz, "wb") as out:   # noqa: S310 (https, pinned)
+            shutil.copyfileobj(r, out)
+        if hashlib.sha256(tgz.read_bytes()).hexdigest() != NOVNC_SHA256:
+            raise RuntimeError("noVNC: the download does not match its pinned hash")
+        root = f"noVNC-{NOVNC_VERSION}/"
+        with tarfile.open(tgz) as tar:
+            keep = [m for m in tar.getmembers() if m.name.startswith(root) and (m.isfile() or m.isdir())
+                    and any(m.name[len(root):] == k or m.name[len(root):].startswith(k) for k in NOVNC_KEEP)]
+            tar.extractall(tmp, members=keep, filter="data")
+        shutil.rmtree(dest, ignore_errors=True)
+        shutil.move(str(Path(tmp) / root.rstrip("/")), str(dest))
+    for p in [dest, *dest.rglob("*")]:               # read by the server only; world-readable is fine (public code)
+        os.chmod(p, 0o755 if p.is_dir() else 0o644)
+
+
+def setup_vnc(log_line=print) -> list[str]:
+    """Install what the noVNC display lacks (root): Xvfb, x11vnc, noVNC."""
+    done: list[str] = []
+    if os.geteuid() != 0:
+        raise RuntimeError("run it as root (sudo maxxing browser setup --vnc)")
+    from .. import pkg
+    for package, binary in (("xvfb", "Xvfb"), ("x11vnc", "x11vnc")):
+        if not shutil.which(binary):
+            log_line(f"Installing {package}...")
+            if pkg.install(package)[0] != 0:
+                raise RuntimeError(f"install {package} with the package manager of this system")
+            done.append(f"installed {package}")
+    if not (novnc_dir() / "vnc.html").is_file():
+        log_line(f"Installing noVNC {NOVNC_VERSION}...")
+        (config.STATE / "tools").mkdir(parents=True, exist_ok=True)
+        _install_novnc()
+        done.append(f"noVNC {NOVNC_VERSION}")
+    vnc_available(fresh=True)
+    return done
+
+
 def setup(log_line=print) -> list[str]:
     """Install what is missing (root): socat, the user, the AppArmor profile, Chromium, chrome-devtools-mcp."""
     done: list[str] = []
@@ -227,11 +303,19 @@ def timezone() -> str:
         return "UTC"
 
 
-def chrome_args(chrome: Path, width: int = 1280, height: int = 800) -> list[str]:
+def chrome_args(chrome: Path, width: int = 1280, height: int = 800, display: str = "stream") -> list[str]:
     major = _major.get(str(chrome))
     if major is None:
         major = _major[str(chrome)] = chrome_major(chrome)
-    return ["--headless=new", "--user-data-dir=/mxprofile" if not _direct() else "--user-data-dir={profile}",
+    if display == "vnc":
+        # a real window on the unit's virtual screen: every window takes the whole screen (no window manager), a
+        # window behind another keeps working (Claude's tabs while the person watches another session's)
+        width, height = VNC_SCREEN
+        head = ["--window-position=0,0", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
+                "--hide-crash-restore-bubble", "--disable-session-crashed-bubble", "--disable-infobars"]
+    else:
+        head = ["--headless=new"]
+    return [*head, "--user-data-dir=/mxprofile" if not _direct() else "--user-data-dir={profile}",
             "--disable-gpu", "--disable-extensions", "--disable-background-networking", "--disable-component-update",
             "--disable-sync", "--disable-default-apps", "--no-first-run", "--no-default-browser-check",
             "--disable-features=AutofillServerCommunication,MediaRouter,OptimizationHints,Translate",
@@ -246,6 +330,14 @@ def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def _free_display() -> int:
+    """Direct mode only (no unit, so no private /tmp): an X display number nobody uses."""
+    n = 90
+    while Path(f"/tmp/.X11-unix/X{n}").exists() or Path(f"/tmp/.X{n}-lock").exists():
+        n += 1
+    return n
 
 
 def _direct() -> bool:
@@ -263,7 +355,7 @@ def prepare_dirs(profile: Path, run: Path, downloads: Path | None) -> None:
         downloads.mkdir(parents=True, exist_ok=True)
         if ids and not _direct():
             os.chown(downloads, ids[0], ids[1])
-    for f in ("cdp.sock", "proxy.sock"):
+    for f in ("cdp.sock", "proxy.sock", "vnc.sock", *(f"vnc{i}.sock" for i in range(1, 9))):
         (run / f).unlink(missing_ok=True)
     shutil.rmtree(run / "uploads", ignore_errors=True)   # files given to pages last time
 
@@ -275,17 +367,25 @@ def download_behavior(downloads: Path | None) -> dict:
     return {"behavior": "allow", "downloadPath": str(downloads)}
 
 
-async def start(slug: str, profile: Path, run: Path, policy: dict, downloads: Path | None) -> asyncio.subprocess.Process | None:
-    """Start the unit (or, direct mode, the host script). The caller then waits for `ready()`."""
+async def start(slug: str, profile: Path, run: Path, policy: dict, downloads: Path | None,
+                display: str = "stream") -> asyncio.subprocess.Process | None:
+    """Start the unit (or, direct mode, the host script). The caller then waits for `ready()`.
+    display "vnc": host.sh also starts the virtual screen and x11vnc (vnc.sock), inside the same unit - so within
+    the same memory cap, CPU weight and sandbox as Chromium."""
+    # the screen is VNC_TILES tiles wide: one x11vnc per tile (host.sh), so several navigators are watched at once
+    vnc_env = {"MX_VNC": "1", "MX_SCREEN": f"{VNC_SCREEN[0] * VNC_TILES}x{VNC_SCREEN[1]}", "MX_TILES": str(VNC_TILES),
+               "MX_TILE": f"{VNC_SCREEN[0]}x{VNC_SCREEN[1]}"} if display == "vnc" else {}
     chrome = chrome_bin()
     if not chrome:
         raise RuntimeError("Chromium is not installed (maxxing browser setup)")
     config.write_json(run / "policy.json", policy, mode=0o644)
-    args = chrome_args(chrome)
+    args = chrome_args(chrome, display=display)
     if _direct():
         env = {**{k: v for k, v in os.environ.items() if k in ("PATH", "LANG")}, "TZ": timezone(), "HOME": str(run),
                "MX_RUN": str(run), "MX_CHROME": str(chrome), "MX_PROXY_PORT": str(_free_port()),
-               "MX_CDP_PORT": str(_free_port())}
+               "MX_CDP_PORT": str(_free_port()), **vnc_env}
+        if vnc_env:
+            env["MX_DISPLAY"] = str(_free_display())
         args = [a.replace("{profile}", str(profile)) for a in args]
         return await asyncio.create_subprocess_exec("/bin/sh", str(HOST_SH), *args, env=env,
                                                     stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
@@ -298,6 +398,7 @@ async def start(slug: str, profile: Path, run: Path, policy: dict, downloads: Pa
              f"BindPaths={run}:/mxrun", f"BindReadOnlyPaths={HOST_SH.resolve()}:/mxhost.sh",
              "Environment=HOME=/tmp", f"Environment=LANG={locale()[0].replace('-', '_')}.UTF-8",
              f"Environment=LANGUAGE={locale()[0].replace('-', '_')}", f"Environment=TZ={timezone()}"]
+    props += [f"Environment={k}={v}" for k, v in vnc_env.items()]
     props += [f"BindReadOnlyPaths={run / 'policy.json'}:{d}/harness.json" for d in POLICY_DIRS]
     if downloads is not None:
         props.append(f"BindPaths={downloads}:/mxdownloads")

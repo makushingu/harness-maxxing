@@ -7,6 +7,24 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Harness Browser, noVNC display. Settings `display` (`stream` default \| `vnc`), profile `display` (`""` = the
+  global one), `browser.DISPLAYS`, `browser.display_of(profile, s)`; a running profile nobody uses restarts with a
+  changed display at its next use (`_apply_display`). `vnc`: `host.sh` starts Xvfb and one x11vnc `-clip` per tile in
+  the profile's unit (`MX_VNC`, `MX_SCREEN`, `MX_TILES`; sockets `vnc.sock`, `vnc1.sock`...), Chromium runs with a
+  window; `unit.VNC_SCREEN` 1440x900, `unit.VNC_TILES` 3, `unit.vnc_available()` / `setup_vnc()` (Xvfb, x11vnc by the
+  package manager, noVNC `unit.NOVNC_VERSION`, pinned and checked by SHA-256, into `<state>/tools/`; CLI `maxxing browser setup --vnc`, API `setup {vnc}`).
+  New module `browser/vnc.py`: `Layout` (which navigator's window is on which tile: `join` / `leave` / `front` /
+  `resize` / `size_of`, `kicks`, `evicted`), `relay` (WebSocket <-> x11vnc socket), `static_file`, `DEFAULTS`.
+  Routes: `GET /api/browser/vnc/{pid}`, `GET .../profiles/{pid}/vnc-state`, `POST .../profiles/{pid}/vnc-do`,
+  `GET /api/browser/novnc/{file}`, `WS /api/browser/vnc/{pid}/ws` (API.md). A turn on a `vnc` profile gets
+  `MAXXING_BROWSER_VNC` (turns.py) and `browser_mcp.instructions()` adds the link of its screen. Thumbnails and
+  `take_screenshot` of a `vnc` profile take the page as it is (`--screenshotMaxWidth=1440`, no clip): two scaled
+  captures at once left Chromium drawing the page at the reduced size. Policy: `URLAllowlist` lets
+  `chrome://omnibox-popup.top-chrome` through. Web: `features/browser/VncView.tsx` (noVNC's `rfb.js` loaded from
+  `/api/browser/novnc/`, bars for Claude's request, paste / copy, files, Fit, full screen), `Display.tsx` (global and
+  per profile choice), `BrowserWindow.tsx` shows `VncView` for a `vnc` profile (state `max`: the window over the
+  whole page), `useVncState`, `vncDo`; texts `browser.display.*`, `browser.vnc.*`. Tests in `test_browser.py`
+  (display choice, unit command, layout and tiles, resize, routes, the turn's link).
 - Engine per session. Session meta `engine_choice` (absent = Harness's engine), `engines.of_session(meta, cfg)`
   read by `Runner.turn`, `runner_caps` and `sessions/aside.py`; everything else keeps `engines.active`. API: `engine`
   on `POST /api/sessions` and `PATCH /api/sessions/{id}` (`""` clears it; 400 `bad_engine`, 409 `not_ready` through

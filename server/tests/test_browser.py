@@ -88,7 +88,9 @@ def test_devtools_commands_that_are_refused():
 def test_the_policy_blocks_local_pages_and_downloads():
     from maxxing.browser import rules
     p = rules.policy(downloads=False)
-    assert "file://*" in p["URLBlocklist"] and "*" not in p["URLBlocklist"] and "URLAllowlist" not in p
+    assert "file://*" in p["URLBlocklist"] and "*" not in p["URLBlocklist"]
+    # the only exception to the blocked chrome:// pages: the list of suggestions under the address bar (noVNC display)
+    assert p["URLAllowlist"] == ["chrome://omnibox-popup.top-chrome"]
     assert p["DownloadRestrictions"] == 3 and rules.policy(downloads=True)["DownloadRestrictions"] == 0
 
 
@@ -3318,3 +3320,202 @@ def test_cli_says_a_device_exit_is_tested_from_the_page(mx, monkeypatch, capsys)
     monkeypatch.setattr(exits, "runtime", lambda: pytest.fail("not tested from the CLI"))
     assert cli.main(["browser", "exit", "test", "phone"]) == 2
     assert "Settings -> Browser" in capsys.readouterr().err
+
+
+# ---- the noVNC display (browser/vnc.py) ----------------------------------------------------------------------------
+def test_the_display_is_a_global_choice_a_profile_may_override(mx):
+    from maxxing import browser
+    s = browser.settings()
+    assert s["display"] == "stream" and browser.display_of(browser.profile("main")) == "stream"
+    p = browser.set_profile({"name": "Shop"})
+    assert p["display"] == "" and browser.display_of(p) == "stream"
+    browser.set_settings({"display": "vnc"})
+    assert browser.display_of(browser.profile(p["id"])) == "vnc"            # it follows the global choice
+    browser.set_profile({"display": "stream"}, p["id"])
+    assert browser.display_of(browser.profile(p["id"])) == "stream"         # its own choice wins
+    browser.set_profile({"display": ""}, p["id"])
+    assert browser.display_of(browser.profile(p["id"])) == "vnc"
+    with pytest.raises(browser.BrowserError):
+        browser.set_settings({"display": "x11"})
+    with pytest.raises(browser.BrowserError):
+        browser.set_profile({"display": "x11"}, p["id"])
+    # settings written before the display existed read as the standard one
+    assert browser.clean_settings({"profiles": [{"id": "main"}]})["display"] == "stream"
+
+
+def test_a_vnc_profile_has_a_window_and_the_standard_one_stays_headless(monkeypatch):
+    from maxxing.browser import unit
+    monkeypatch.setattr(unit, "chrome_major", lambda chrome: "140")
+    std = unit.chrome_args(Path("/x/chrome"))
+    vnc = unit.chrome_args(Path("/x/chrome"), display="vnc")
+    assert "--headless=new" in std and "--window-size=1280,800" in std
+    assert "--headless=new" not in vnc and "--window-position=0,0" in vnc
+    assert f"--window-size={unit.VNC_SCREEN[0]},{unit.VNC_SCREEN[1]}" in vnc
+    assert [a for a in std if a != "--headless=new" and not a.startswith("--window-size")] == \
+        [a for a in vnc if a in std and not a.startswith("--window-size")]     # everything else is the same browser
+
+
+def test_the_vnc_link_and_page_of_a_navigator(mx):
+    from maxxing import config
+    from maxxing.browser import vnc
+    assert vnc.link("main", "me") == ""                                       # no public address: no link to give
+    config.update_config(public_url="https://h.example.com/")
+    assert vnc.link("main", "session:abc123def") == "https://h.example.com/api/browser/vnc/main?nav=session:abc123def"
+    page = vnc.page_path("main", "session:abc123def")
+    assert page.startswith("/api/browser/novnc/vnc.html?path=")
+    assert "%2Fapi%2Fbrowser%2Fvnc%2Fmain%2Fws%3Fnav%3Dsession%253Aabc123def" in page
+
+
+def test_novnc_files_never_leave_their_folder(mx, monkeypatch):
+    from maxxing.browser import unit, vnc
+    root = unit.novnc_dir()
+    (root / "app").mkdir(parents=True)
+    (root / "vnc.html").write_text("<html>")
+    (root / "app" / "ui.js").write_text("x")
+    (root.parent / "secret.txt").write_text("no")
+    assert vnc.static_file("vnc.html") == (root / "vnc.html").resolve()
+    assert vnc.static_file("app/ui.js") is not None
+    for rel in ("../secret.txt", "app/../../secret.txt", "/etc/passwd", "app", "nothing.js", ""):
+        assert vnc.static_file(rel) is None, rel
+    assert unit.vnc_available(fresh=True)["missing"] in ([], ["xvfb"], ["x11vnc"], ["xvfb", "x11vnc"])   # noVNC is there
+
+
+def test_only_keys_and_clicks_of_the_vnc_page_count_as_the_person_using_it():
+    from maxxing.browser import vnc
+    assert vnc.is_input(bytes([4, 1, 0, 0, 0, 0, 0, 97]))                     # a key down
+    assert vnc.is_input(bytes([5, 1, 0, 10, 0, 20]))                          # the mouse, left button down
+    assert not vnc.is_input(bytes([5, 0, 0, 10, 0, 20]))                      # the mouse moving
+    assert not vnc.is_input(bytes([3, 1, 0, 0, 0, 0, 5, 160, 3, 132]))        # a picture request
+    assert not vnc.is_input(b"RFB 003.008\n") and not vnc.is_input(b"")
+
+
+def test_the_window_of_the_navigator_watched_is_on_the_screen_the_others_beside_it():
+    from maxxing.browser import unit, vnc
+
+    class Cdp:
+        def __init__(self):
+            self.bounds = {}
+
+        async def call(self, method, params=None, timeout=0, **kw):
+            if method == "Browser.getWindowForTarget":
+                return {"windowId": {"t-me": 1, "t-s1": 2, "t-s1b": 2, "t-s2": 3}[params["targetId"]]}
+            if method == "Browser.setWindowBounds":
+                self.bounds[params["windowId"]] = params["bounds"]["left"]
+            return {}
+
+    class Watcher:
+        cdp = Cdp()
+        pages = {"t-me": {}, "t-s1": {}, "t-s1b": {}, "t-s2": {}}
+        navs = {"t-me": "me", "t-s1": "session:one111", "t-s1b": "session:one111", "t-s2": "session:two222"}
+
+        def nav_of(self, tid):
+            return self.navs[tid]
+
+        def front(self, nav):
+            return next((t for t, n in self.navs.items() if n == nav), None)
+
+    async def run():
+        w = Watcher()
+        lay = vnc.Layout(w)
+        await lay.arrange()
+        assert w.cdp.bounds == {}                                              # nobody ever watched: nothing moves
+        await lay.join(1, "session:one111")
+        width = unit.VNC_SCREEN[0]
+        away = width * unit.VNC_TILES                                          # beside the screen
+        assert w.cdp.bounds == {1: away, 2: 0, 3: away} and lay.watched() and lay.watched("session:one111")
+        assert lay.front() == "t-s1" and not lay.watched("me")
+        assert await lay.join(2, "me") == 1                                    # a second one watched: the next tile
+        assert w.cdp.bounds == {1: width, 2: 0, 3: away} and sorted(lay.fronts()) == ["t-me", "t-s1"]
+        assert await lay.join(3, "session:two222") == 2
+        assert w.cdp.bounds == {1: width, 2: 0, 3: 2 * width}
+        await lay.leave(1)
+        await lay.leave(2)
+        await lay.leave(3)
+        assert not lay.watched() and lay.front() is None
+
+    asyncio.run(run())
+
+
+def test_more_navigators_watched_than_tiles_the_oldest_gives_its_place(monkeypatch):
+    from maxxing.browser import unit, vnc
+    monkeypatch.setattr(unit, "VNC_TILES", 2)
+
+    class Watcher:
+        cdp = None
+        pages: dict = {}
+
+        def front(self, nav):
+            return None
+
+    async def run():
+        lay = vnc.Layout(Watcher())
+        assert await lay.join(1, "session:a") == 0 and await lay.join(2, "session:b") == 1
+        await lay.leave(2)                                                     # nobody watches b any more
+        assert await lay.join(3, "session:c") == 1 and not lay.evicted         # c takes the tile nobody looks at
+        kick = lay.kicks[1]
+        assert await lay.join(4, "session:d") == 0                             # all watched: the oldest (a) leaves
+        assert kick.is_set() and lay.evicted == {"session:a"} and 1 not in lay.viewers
+        assert lay.tiles == ["session:d", "session:c"]
+        assert await lay.join(5, "session:a") in (0, 1) and "session:a" not in lay.evicted   # opened again by the person
+
+    asyncio.run(run())
+
+
+def test_a_window_takes_the_shape_its_viewer_has_for_it_inside_the_tile():
+    from maxxing.browser import unit, vnc
+
+    class Watcher:
+        cdp = None
+        pages: dict = {}
+
+    async def run():
+        lay = vnc.Layout(Watcher())
+        assert lay.size_of("me") == unit.VNC_SCREEN
+        assert await lay.resize("me", 1400, 660) == (1400, 660)
+        assert await lay.resize("me", 5000, 100) == (unit.VNC_SCREEN[0], vnc.VNC_MIN[1])    # never out of the tile
+        assert await lay.resize("me", 0, 0) == unit.VNC_SCREEN and lay.size_of("session:x") == unit.VNC_SCREEN
+
+    asyncio.run(run())
+
+
+def test_a_turn_on_a_vnc_profile_is_given_its_screen_link(mx):
+    from maxxing import browser, browser_mcp, config
+    from maxxing.browser import turns
+    config.update_config(public_url="https://h.example.com")
+    f = turns.mcp_config("sess-vnc-1", f"topic:{T}", "main", browser.settings())
+    env = json.loads(Path(f).read_text())["mcpServers"][browser.MCP_NAME]["env"]
+    assert "MAXXING_BROWSER_VNC" not in env                                    # the standard display: no link
+    browser.set_settings({"display": "vnc"})
+    f = turns.mcp_config("sess-vnc-1", f"topic:{T}", "main", browser.settings())
+    env = json.loads(Path(f).read_text())["mcpServers"][browser.MCP_NAME]["env"]
+    assert env["MAXXING_BROWSER_VNC"] == "https://h.example.com/api/browser/vnc/main?nav=session:sess-vnc-1"
+    os.environ["MAXXING_BROWSER_VNC"] = env["MAXXING_BROWSER_VNC"]
+    try:
+        assert env["MAXXING_BROWSER_VNC"] in browser_mcp.instructions()
+    finally:
+        os.environ.pop("MAXXING_BROWSER_VNC")
+    assert browser_mcp.instructions() == browser_mcp.INSTRUCTIONS
+
+
+def test_the_vnc_link_opens_the_browser_in_its_harness_window(client, mx):
+    # signed in: the window of the app (the screen with Claude's request, the hand, copy / paste), not the bare noVNC page
+    r = client.get("/api/browser/vnc/main", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/settings/browser?live=1"
+    r = client.get("/api/browser/vnc/main?nav=session:abc123def", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/settings/browser?session=abc123def"
+    assert client.get("/api/browser/vnc/no-such-profile", follow_redirects=False).status_code == 404
+
+
+def test_the_bars_of_the_vnc_window_on_a_browser_that_is_not_running(client, mx):
+    r = client.get("/api/browser/profiles/main/vnc-state")
+    assert r.status_code == 200
+    d = r.json()
+    assert d["me"] is False and d["asks"] == [] and "browser" in d            # nobody has the hand, nothing asked
+    assert client.get("/api/browser/profiles/no-such-profile/vnc-state").status_code == 404
+    # letting go of a tab nobody holds is not an error; the actions on a page need a running browser
+    assert client.post("/api/browser/profiles/main/vnc-do", json={"action": "release"}).status_code == 200
+    for act in ("text", "copy", "chooser"):
+        r = client.post("/api/browser/profiles/main/vnc-do", json={"action": act, "text": "abc"})
+        assert r.status_code == 409 and r.json()["error"] == "not_running", act
+    assert client.post("/api/browser/profiles/main/vnc-do", json={"action": "format-disk"}).status_code == 400
+    assert client.post("/api/browser/profiles/main/vnc-do", json={"action": "text", "text": "x" * 2001}).status_code == 422
