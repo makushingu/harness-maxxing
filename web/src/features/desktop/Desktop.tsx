@@ -215,6 +215,13 @@ function WindowView({ win, app, area, front, z, root, ghost, enter }: { win: Win
       const back = fills ? win.back : { x: win.x, y: win.y, w: win.w, h: win.h }
       if (mode === 'move' && snap) d.getState().place(win.id, 'max' in snap ? { max: true, snap: null, back } : { max: false, snap: snap.snap, back })
       else d.getState().place(win.id, { ...cur, max: false, snap: null, back: null })
+      // the store may keep the same place (a filled window pulled out then dropped back): React then leaves the
+      // style as the drag painted it, so the final place is painted here
+      const now = d.getState().wins.find((w) => w.id === win.id)
+      if (now) {
+        const f = shown(now, area)
+        Object.assign(node.style, { left: `${f.x}px`, top: `${f.y}px`, width: `${f.w}px`, height: `${f.h}px` })
+      }
     }
     handle.addEventListener('pointermove', onMove)
     handle.addEventListener('pointerup', onUp)
