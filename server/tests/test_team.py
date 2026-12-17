@@ -852,3 +852,70 @@ def test_cli_send_says_a_file_that_could_not_be_copied(client, sent, capsys, tmp
     monkeypatch.setattr(team.shutil, "copyfile", broken)
     assert cli.main(["team", "send", "lea", "see", "--file", str(f)]) == 2
     assert "No space left" in capsys.readouterr().err and not list(team.files_dir().iterdir())
+
+
+def test_pins_are_shared_with_the_members(client, sent):
+    lea, tom = teampeer.pid(LEA), teampeer.pid(TOM)
+    dm = client.post("/api/team/chats", json={"kind": "dm", "members": [lea]}).json()["id"]
+    a = client.post(f"/api/team/chats/{dm}/messages", json={"text": "release steps"}).json()
+    url = f"/api/team/chats/{dm}/messages/{a['id']}/pin"
+    sent.clear()
+    c = client.post(url, json={"pinned": True}).json()
+    assert [(p["msg"], p["by"]) for p in c["pins"]] == [(a["id"], "me")]
+    assert sent == [([LEA], {"type": "pin", "chat": dm, "msg": a["id"], "on": True})]
+    assert client.post(url, json={"pinned": True}).json()["pins"] == c["pins"] and len(sent) == 1   # already: nothing sent
+    assert client.get("/api/team").json()["chats"][0]["pins"] == c["pins"]
+    assert client.get(f"/api/team/chats/{dm}").json()["chat"]["pins"] == c["pins"]
+    assert "pins" not in client.post(url, json={"pinned": False}).json()
+    assert sent[-1][1] == {"type": "pin", "chat": dm, "msg": a["id"], "on": False}
+    assert client.post(f"/api/team/chats/{dm}/messages/m_00000000/pin", json={"pinned": True}).status_code == 404
+    assert client.post(url, json={}).status_code == 422
+    # a pin from the other member, applied once, newest last
+    team.apply_remote(LEA, True, {"type": "message", "chat": dm, "message": {"id": "m_0123abcd", "at": time.time(), "text": "hers", "kind": "text"}})
+    client.post(url, json={"pinned": True})
+    for _ in range(2):
+        team.apply_remote(LEA, True, {"type": "pin", "chat": dm, "msg": "m_0123abcd", "on": True})
+    pins = client.get(f"/api/team/chats/{dm}").json()["chat"]["pins"]
+    assert [(p["msg"], p["by"]) for p in pins] == [(a["id"], "me"), ("m_0123abcd", lea)]
+    team.apply_remote(LEA, True, {"type": "pin", "chat": dm, "msg": a["id"], "on": False})        # anyone may unpin
+    team.apply_remote(LEA, True, {"type": "pin", "chat": dm, "msg": "m_99999999", "on": True})    # unknown: ignored
+    team.apply_remote(LEA, True, {"type": "pin", "chat": "d_" + "0" * 16, "msg": a["id"], "on": True})   # unknown chat
+    assert [p["msg"] for p in client.get(f"/api/team/chats/{dm}").json()["chat"]["pins"]] == ["m_0123abcd"]
+    # not a member of this chat: refused
+    with pytest.raises(team.TeamError) as e:
+        team.apply_remote(TOM, True, {"type": "pin", "chat": dm, "msg": "m_0123abcd", "on": False})
+    assert e.value.status == 403
+    assert [p["by"] for p in client.get(f"/api/team/chats/{dm}").json()["chat"]["pins"]] == [lea]
+    assert tom not in {p["by"] for p in client.get(f"/api/team/chats/{dm}").json()["chat"]["pins"]}
+
+
+def test_a_deleted_message_drops_its_pin(client, sent):
+    lea = teampeer.pid(LEA)
+    dm = client.post("/api/team/chats", json={"kind": "dm", "members": [lea]}).json()["id"]
+    a = client.post(f"/api/team/chats/{dm}/messages", json={"text": "mine"}).json()
+    team.apply_remote(LEA, True, {"type": "message", "chat": dm, "message": {"id": "m_0123abcd", "at": time.time(), "text": "hers", "kind": "text"}})
+    for mid in (a["id"], "m_0123abcd"):
+        client.post(f"/api/team/chats/{dm}/messages/{mid}/pin", json={"pinned": True})
+    client.post(f"/api/team/chats/{dm}/messages/{a['id']}/delete")
+    assert [p["msg"] for p in client.get(f"/api/team/chats/{dm}").json()["chat"]["pins"]] == ["m_0123abcd"]
+    team.apply_remote(LEA, True, {"type": "delete", "chat": dm, "msg": "m_0123abcd"})
+    assert "pins" not in client.get(f"/api/team/chats/{dm}").json()["chat"]
+    assert client.post(f"/api/team/chats/{dm}/messages/{a['id']}/pin", json={"pinned": True}).status_code == 409
+    team.apply_remote(LEA, True, {"type": "pin", "chat": dm, "msg": "m_0123abcd", "on": True})     # deleted here: ignored
+    assert "pins" not in client.get(f"/api/team/chats/{dm}").json()["chat"]
+
+
+def test_pins_are_capped_and_follow_the_group(client, sent, monkeypatch):
+    lea, tom = teampeer.pid(LEA), teampeer.pid(TOM)
+    monkeypatch.setattr(team, "PINS_MAX", 3)
+    g = client.post("/api/team/chats", json={"kind": "group", "members": [lea, tom], "name": "G"}).json()["id"]
+    ids = [client.post(f"/api/team/chats/{g}/messages", json={"text": f"m{i}"}).json()["id"] for i in range(4)]
+    sent.clear()
+    for mid in ids:
+        client.post(f"/api/team/chats/{g}/messages/{mid}/pin", json={"pinned": True})
+    assert [p["msg"] for p in client.get(f"/api/team/chats/{g}").json()["chat"]["pins"]] == ids[1:]   # the oldest pin went
+    assert {a for addrs, _ in sent for a in addrs} == {LEA, TOM}
+    team.apply_remote(TOM, True, {"type": "pin", "chat": g, "msg": ids[0], "on": True})               # a member may pin
+    assert client.get(f"/api/team/chats/{g}").json()["chat"]["pins"][-1] == {"msg": ids[0], "by": tom, "at": pytest.approx(time.time(), abs=5)}
+    client.post(f"/api/team/chats/{g}/leave")
+    assert client.post(f"/api/team/chats/{g}/messages/{ids[0]}/pin", json={"pinned": False}).status_code == 409

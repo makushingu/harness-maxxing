@@ -13,7 +13,7 @@ Requests between servers: headers X-Team-From / -Time / -Nonce / -Sig, Sig = HMA
 sha256(body)); refused when the time is off by more than 5 min, the nonce was seen, or no key of that sender checks.
 Groups (no host): the creator sends the group to every member with, for each other member, a key for that pair (unless
 they are already contacts: a key handed by someone else is never stored for a contact); each member then sends its
-events straight to every other member. A group key only signs messages, votes and reactions of its own group, and only
+events straight to every other member. A group key only signs messages, votes, reactions and pins of its own group, and only
 its files: never contact events (accept, refuse, bye, profile) nor a group change.
 Files stay on the sender's server: the event carries their ids, every member downloads them with a signed GET.
 Outgoing requests go only to https addresses with public IPs (`team_insecure` / MAXXING_TEAM_INSECURE=1: local tests).
@@ -50,6 +50,7 @@ NONCE_TTL = 15 * 60
 TIMEOUT = 10.0
 RETRY = (10, 30, 60, 300, 900, 3600, 3 * 3600, 6 * 3600)   # seconds before each new try
 OUTBOX_DAYS = 7
+NEWER_KINDS = ("pin",)          # chat events older servers do not know: a refusal of one is final (never retried)
 HELLO_FAILS = 5                                            # wrong invitations per IP and hour, then refused
 INBOX_PER_MIN = 240                                        # requests per sender IP and minute
 
@@ -633,7 +634,7 @@ def receive(frm: str, event: dict, scope: str = "") -> dict:
     if scope == PENDING:
         if kind not in ("accept", "refuse", "bye"):
             raise PeerError(403, "forbidden", "Not a contact yet")
-    elif scope and (kind not in ("message", "vote", "react", "typing", "read", "edit", "delete", "leave", "profile") or str(event.get("chat") or "") != scope):
+    elif scope and (kind not in ("message", "vote", "react", "pin", "typing", "read", "edit", "delete", "leave", "profile") or str(event.get("chat") or "") != scope):
         raise PeerError(403, "forbidden", "A group key only works in its own group")
     with _lock:
         doc = _load() if kind in ("accept", "refuse", "bye", "profile") else _peek()   # the others only read
@@ -772,8 +773,10 @@ def _deliver_now(address: str, event: dict, raise_on_error: bool = False, key: b
         r = _post(_check_target(address), event, key or _key_to(address, event.get("chat")), timeout)
         if r.status_code == 200:
             return True
-        if (r.status_code in (400, 413) or (r.status_code == 403 and event.get("type") == "profile")) and not raise_on_error:
-            # malformed, or a photo for a group member whose server predates it: retrying changes nothing
+        if (r.status_code in (400, 413) or (r.status_code == 403 and event.get("type") == "profile")
+                or (r.status_code in (403, 404) and event.get("type") in NEWER_KINDS)) and not raise_on_error:
+            # malformed, a photo for a group member whose server predates it, or an event kind an older server
+            # refuses (400 from a contact, 403 through a group key, 404 for a chat it lacks): retrying changes nothing
             log.info("team: %s refused an event for good (%s)", address, r.status_code)
             return None                        # never deliverable: dropped from the outbox
         err = f"{address} answered {r.status_code}"

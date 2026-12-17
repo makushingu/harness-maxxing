@@ -608,3 +608,31 @@ def test_a_peer_dripping_a_file_is_dropped_within_the_deadline(tmp_path, monkeyp
     monkeypatch.setattr(teampeer, "_check_target", lambda a: "http://x")
     assert teampeer.fetch_file("peer", "f1", tmp_path / "a", 1 << 20, "chat") is False
     assert sent[0] <= 3 and clock[0] < teampeer.FETCH_DEADLINE and not list(tmp_path.iterdir())
+
+
+def test_a_pin_goes_through_a_group_key_and_an_older_servers_refusal_is_final(client, monkeypatch):
+    _setup(monkeypatch)
+    gk, other, g = b"g" * 32, "http://127.0.0.1:8804", "g_00000000cafecafe"
+    doc = teampeer._load()
+    doc["peers"][other] = {"status": "group", "name": "Tom", "group_keys": {g: teampeer._b64(gk)}}
+    teampeer._save(doc)
+    tdoc = team._load()
+    tdoc["chats"].append({"id": g, "kind": "group", "name": "G", "emoji": "", "created": 0, "read_at": 0, "messages": [],
+                          "remote": True, "admin": teampeer.pid(LEA), "members": [teampeer.pid(LEA), teampeer.pid(other)]})
+    team._save(tdoc)
+    assert _post(client, gk, _msg(g), frm=other).status_code == 200
+    assert _post(client, gk, {"type": "pin", "chat": g, "msg": "m_0123abcd", "on": True}, frm=other).status_code == 200
+    assert [p["by"] for p in team.messages(g)["chat"]["pins"]] == [teampeer.pid(other)]
+    assert _post(client, gk, {"type": "pin", "chat": "g_11111111cafecafe", "msg": "m_0123abcd", "on": True}, frm=other).status_code == 403
+    # an older server answers 400 (unknown event, a contact), 403 (a group key) or 404 (a chat it lacks) to a pin:
+    # dropped from the outbox at once, never retried for days; other events refused that way are still retried
+    round_ = teampeer._outbox_round
+    monkeypatch.setattr(teampeer, "_outbox_round", lambda: None)
+    for code in (400, 403, 404):
+        monkeypatch.setattr(teampeer, "_post", lambda addr, ev, key, *_, c=code: type("R", (), {"status_code": c})())
+        teampeer.send([LEA], {"type": "pin", "chat": "d_x", "msg": "m_0123abcd", "on": True})
+        round_()
+        assert teampeer._load()["outbox"] == []
+    teampeer.send([LEA], {"type": "react", "chat": "d_x", "msg": "m_0123abcd", "emoji": "👍", "on": True})
+    round_()
+    assert [o["tries"] for o in teampeer._load()["outbox"]] == [1]

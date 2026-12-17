@@ -60,6 +60,10 @@ class VoteIn(BaseModel):
     option: str
 
 
+class PinIn(BaseModel):
+    pinned: bool
+
+
 class SummarizeIn(BaseModel):
     ids: Optional[list[str]] = None
     since: Optional[float] = None
@@ -173,6 +177,11 @@ async def poll(cid: str, body: PollIn):
 @router.post("/chats/{cid}/messages/{mid}/vote")
 async def vote(cid: str, mid: str, body: VoteIn):
     return await _call(team.vote, cid, mid, body.option)
+
+
+@router.post("/chats/{cid}/messages/{mid}/pin")
+async def pin(cid: str, mid: str, body: PinIn):
+    return await _call(team.pin, cid, mid, body.pinned)
 
 
 @router.post("/chats/{cid}/summarize")

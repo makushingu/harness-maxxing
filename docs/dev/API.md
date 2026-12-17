@@ -1317,6 +1317,7 @@ not_https|not_public`, `404 not_found`, `409 nothing_new|not_reachable`, `502 su
 | POST | `/api/team/chats/{cid}/messages/{mid}/react` | `{emoji}` | Message (toggle) |
 | POST | `/api/team/chats/{cid}/polls` | `{question, options:[2..12], multi}` | Message |
 | POST | `/api/team/chats/{cid}/messages/{mid}/vote` | `{option}` | Message (toggle; one answer clears the others unless `multi`) |
+| POST | `/api/team/chats/{cid}/messages/{mid}/pin` | `{pinned}` | Chat (`pins: [{msg, by, at}]`, newest last, at most 50; shared with every member, event `pin`) · `409 deleted` · `400 not_pinnable` (info line) |
 | POST | `/api/team/chats/{cid}/summarize` | `{ids?, since?}` | Message `kind: summary` (`ids` = the chosen messages, else after `since`, else after the last summary; compared on this server's clock, `recv` when a message came from another server; at most `SUMMARY_CHARS` = 100,000 characters sent, the oldest left out; info lines and deleted messages are not counted) · `409 nothing_new` (fewer than two messages to summarize) · `409 busy` (a summary of this chat is running) |
 | POST | `/api/team/chats/{cid}/messages/{mid}/forward` | `{text, session?}` or `{text, path, title?}` | `{session, message}`; the message's files go as attachments |
 | GET | `/api/team/connections` | – | `{ok, address, reason: ""\|no_address\|not_https\|tailscale\|local, insecure, contacts:[{address, id, name, emoji, color, status: accepted\|request\|waiting, fingerprint, since, last_seen}], open_invites}` |
@@ -1330,7 +1331,7 @@ Between servers (public, no cookie, `404` while `team_page` is off; protocol in 
 | Method | Path | Body | Response |
 |---|---|---|---|
 | POST | `/api/team-peer/hello` | `{from, to, nonce_b, proof, profile}` | `{nonce_a, proof_a, profile}` · `403` no matching invitation · `429` after 5 bad hellos/h/IP |
-| POST | `/api/team-peer/inbox` | signed event `{type: accept\|refuse\|bye\|profile\|presence\|chat\|message\|vote\|react\|typing\|read\|edit\|delete\|leave, …}` | `{ok}` · `401` unsigned / stale / replayed · `403` bad signature · `429` `too_many_groups` (a new group past 50 open groups from that sender) |
+| POST | `/api/team-peer/inbox` | signed event `{type: accept\|refuse\|bye\|profile\|presence\|chat\|message\|vote\|react\|pin\|typing\|read\|edit\|delete\|leave, …}` | `{ok}` · `401` unsigned / stale / replayed · `403` bad signature · `429` `too_many_groups` (a new group past 50 open groups from that sender) |
 | GET | `/api/team-peer/files/{fid}` | signed | the file, when the sender is a member of a chat where it was shared (`Content-Disposition` built by `downloads.content_disposition`) |
 | GET | `/api/team-peer/photo` | signed (contact or group key, never a request not answered yet) | our profile photo (`image/jpeg\|png\|webp`, `nosniff`) · `404` none. The `profile` of hello / accept / profile / group rosters carries `photo` = its version (servers before 2.0.0a132 send none) |
 

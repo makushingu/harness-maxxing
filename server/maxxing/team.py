@@ -6,7 +6,8 @@ the user clicks "Summarize" (one short call to the engine, without tools, on the
 message (the text goes to a session as a normal web message, quoted and labelled with its author).
 
 Document: {"me": "me", "chats": [{id, kind: dm|group, name,
-emoji, members: [ids], created, read_at, remote, admin, messages: [Message]}]}; Message = {id, author, at, text,
+emoji, members: [ids], created, read_at, remote, admin, pins?: [{msg, by, at}] (shared with every member, newest
+last, at most PINS_MAX), messages: [Message]}]}; Message = {id, author, at, text,
 kind: text|summary|poll, reply_to?, files?: [{path, name, size, mime, fid?, pending?, failed?}], poll?: {question,
 multi, options: [{id, label, votes: [ids]}]}, sent?: [{session, title, at}], reactions?: {emoji: [ids]}, pending?:
 [ids not delivered yet], recv?: when it reached this server (messages of others: unread counts on it, not
@@ -47,6 +48,7 @@ GROUPS_PER_CREATOR = 50         # groups another server's user may open here (th
 COLORS = ("clay", "blue", "violet", "green", "amber", "rose", "teal", "zinc")
 _ID = re.compile(r"^[a-z]_[0-9a-f]{8,32}\Z")         # message and poll option ids (the same on every server)
 REACTIONS = ("👍", "❤️", "😂", "🎉", "🤔", "👀")
+PINS_MAX = 50                   # pinned messages per chat (the oldest pin goes first)
 
 _lock = config.ProcessLock("team")          # team.json: also written by `maxxing team send` in other processes
 _slots = threading.BoundedSemaphore(4)          # files of the others: 4 downloads at a time
@@ -486,6 +488,48 @@ def vote(cid: str, mid: str, option: str) -> dict:
     return msg
 
 
+def _set_pin(chat: dict, mid: str, on: bool, who: str) -> bool:
+    """Pin (newest last, at most PINS_MAX) or unpin a message of the chat. -> whether something changed."""
+    pins = [p for p in chat.get("pins") or [] if isinstance(p, dict)]
+    there = any(p.get("msg") == mid for p in pins)
+    if on == there:
+        return False
+    pins = pins + [{"msg": mid, "by": who, "at": time.time()}] if on else [p for p in pins if p.get("msg") != mid]
+    chat["pins"] = pins[-PINS_MAX:]
+    if not chat["pins"]:
+        chat.pop("pins")
+    return True
+
+
+def _drop_gone_pins(chat: dict) -> None:
+    """Pins of messages deleted or no longer kept go."""
+    if not chat.get("pins"):
+        return
+    alive = {m["id"] for m in chat["messages"] if not m.get("deleted")}
+    chat["pins"] = [p for p in chat["pins"] if isinstance(p, dict) and p.get("msg") in alive]
+    if not chat["pins"]:
+        chat.pop("pins")
+
+
+def pin(cid: str, mid: str, pinned: bool) -> dict:
+    """Pin or unpin a message for everybody in the chat (any member may, as for reactions). -> the chat."""
+    with _lock:
+        doc = _load()
+        chat = _writable(doc, cid)
+        msg = _message(chat, mid)
+        if msg.get("deleted"):
+            raise TeamError(409, "deleted", "This message was deleted")
+        if msg.get("kind") == "info":
+            raise TeamError(400, "not_pinnable", "This line cannot be pinned")
+        changed = _set_pin(chat, mid, bool(pinned), ME)
+        if changed:
+            _save(doc)
+        out = _summary(chat, doc)
+    if changed:
+        _broadcast(cid, chat, {"type": "pin", "msg": mid, "on": bool(pinned)})
+    return out
+
+
 def mark_sent(cid: str, mid: str, session: str, title: str) -> dict:
     with _lock:
         doc = _load()
@@ -537,6 +581,7 @@ def delete_message(cid: str, mid: str) -> dict:
         for f in _blank(msg):
             if f.get("fid"):
                 teampeer.unshare_file(f["fid"])
+        _drop_gone_pins(chat)
         _save(doc)
     _broadcast(cid, chat, {"type": "delete", "msg": mid})
     return msg
@@ -921,7 +966,7 @@ def apply_remote(frm: str, contact: bool, event: dict) -> None:
                 chat = {"id": cid, "kind": "dm", "name": "", "emoji": "", "members": [who], "created": time.time(),
                         "read_at": 0, "messages": [], "remote": True, "admin": None}
                 doc["chats"].append(chat)
-            elif kind in ("vote", "react", "edit", "delete"):   # gone here: nothing to change (a 404 is retried)
+            elif kind in ("vote", "react", "edit", "delete", "pin"):   # gone here: nothing to change (a 404 is retried)
                 return
             else:
                 raise TeamError(404, "not_found", "Unknown chat")
@@ -951,6 +996,7 @@ def apply_remote(frm: str, contact: bool, event: dict) -> None:
             elif not msg.get("deleted"):
                 for f in _blank(msg):
                     _drop_received_file(f)
+                _drop_gone_pins(chat)
             _save(doc)
             return
         if kind == "message":
@@ -967,6 +1013,7 @@ def apply_remote(frm: str, contact: bool, event: dict) -> None:
                     for f in _blank(old):
                         _drop_received_file(f)
                 del chat["messages"][:-MAX_CHAT_MESSAGES]
+                _drop_gone_pins(chat)
             _typing.get(cid, {}).pop(who, None)     # the message is there: no more "is writing"
             _typing_gen.pop((cid, who), None)
             fetch = [(msg["id"], f) for f in msg.get("files") or []]
@@ -995,6 +1042,12 @@ def apply_remote(frm: str, contact: bool, event: dict) -> None:
             if bool(event.get("on")) != (who in who_list):
                 who_list.remove(who) if who in who_list else who_list.append(who)
             msg["reactions"] = {e: w for e, w in msg["reactions"].items() if w}
+        elif kind == "pin":                      # shared by every member (same rights as a reaction)
+            msg = next((m for m in chat["messages"] if m["id"] == str(event.get("msg"))[:40]), None)
+            if msg is None or msg.get("deleted") or msg.get("kind") == "info":   # never arrived or deleted here
+                return
+            if not _set_pin(chat, msg["id"], bool(event.get("on")), who):
+                return                           # already so: nothing to write
         else:
             raise TeamError(400, "unknown_event", "Unknown event")
         _save(doc)
