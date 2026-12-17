@@ -760,9 +760,10 @@ class Runner:
         if moved:
             self._switched_note(moved, before=True)
         acct = accounts.active_id(eng)                 # a process kept from before a switch still has the old account
+        who = acct + "\0" + self.thread               # and its engine: two engines never share a process
         live = self.proc
-        launch = same(spec) + acct + json.dumps(self.remote, sort_keys=True, default=str)   # (a topic moved)
-        core = (same(spec_of(mcp_auto.NO_PLAN)) + acct, bool(cfg.get("mcp_auto")))
+        launch = same(spec) + who + json.dumps(self.remote, sort_keys=True, default=str)   # (a topic moved)
+        core = (same(spec_of(mcp_auto.NO_PLAN)) + who, bool(cfg.get("mcp_auto")))
         steer = bool(item.get("steer"))
         if (handed or steer) and live is not None and self.proc_launch != launch:
             lacks = mcp_auto.missing(self.proc_plan or mcp_plan, mcp_plan)

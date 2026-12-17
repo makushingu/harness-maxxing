@@ -541,6 +541,40 @@ def _signals(d: Path) -> list[dict]:
         return []
 
 
+def test_a_kept_process_never_answers_for_another_engine(client, topic, oc, cx, mx, monkeypatch):
+    """A process kept between two messages (warm) is never handed a turn of the engine the session switched to,
+    even when both engines run the same model with the same settings, nor on the way back."""
+    from maxxing.sessions import store
+    monkeypatch.setenv("MAXXING_WARM_IDLE_S", "20")
+    _key()
+    _openai(engine="claude-code")
+    model = "openrouter/z-ai/glm-4.6"                               # a model of both engines
+    s = client.post("/api/sessions", json={"path": topic, "message": "first NOTOOL", "engine": "opencode",
+                                           "model": model}).json()
+    wait_for(lambda: (store.read(s["id"]) or {}).get("warm_until"), 15)
+    assert client.patch(f"/api/sessions/{s['id']}", json={"engine": "codex"}).status_code == 200
+    client.post(f"/api/sessions/{s['id']}/messages", json={"text": "on codex NOTOOL"})
+    _turns(client, s["id"], 2)
+    assert client.get(f"/api/sessions/{s['id']}").json()["model"] == model
+    assert len(_calls(oc)) == 1 and len(_calls(cx)) == 1             # the turn ran on Codex, not the kept OpenCode
+    assert client.patch(f"/api/sessions/{s['id']}", json={"engine": "opencode"}).status_code == 200
+    client.post(f"/api/sessions/{s['id']}/messages", json={"text": "back NOTOOL"})
+    _turns(client, s["id"], 3)
+    assert len(_calls(oc)) == 2 and len(_calls(cx)) == 1
+
+
+def test_a_codex_model_does_not_follow_the_session_back_to_claude_code(client, topic, cx, mx):
+    _openai(engine="claude-code")
+    s = client.post("/api/sessions", json={"path": topic, "engine": "codex", "model": "gpt-5"}).json()
+    assert s["model"] == "gpt-5"
+    r = client.patch(f"/api/sessions/{s['id']}", json={"engine": ""}).json()
+    assert r["engine_choice"] == "" and r["model"] == ""             # Claude Code's default answers, never gpt-5
+    _key()
+    r = client.patch(f"/api/sessions/{s['id']}", json={"engine": "codex", "model": "openrouter/z-ai/glm-4.6"}).json()
+    r = client.patch(f"/api/sessions/{s['id']}", json={"engine": ""}).json()
+    assert r["model"] == "openrouter/z-ai/glm-4.6"                  # a model of a provider both reach stays
+
+
 def test_codex_runs_through_its_helper_with_the_openai_key(client, topic, cx, mx):
     r = client.get("/api/engines").json()
     c = next(e for e in r["engines"] if e["id"] == "codex")

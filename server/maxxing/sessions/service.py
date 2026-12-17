@@ -931,11 +931,15 @@ def update_session(sid: str, title: str | None = None, model: str | None = None,
         if model is not None:
             m["model"] = model
         if engine is not None and engine != _text(m.get("engine_choice")):
+            cfg = config.load_config()
+            was = engines.of_session(m, cfg)
             if engine:
                 m["engine_choice"] = engine
             else:
                 m.pop("engine_choice", None)
-            if model is None and not engines.model_fits(engines.of_session(m, config.load_config()), _text(m.get("model"))):
+            now, mdl = engines.of_session(m, cfg), _text(m.get("model"))
+            # a bare id is a model of the old engine's own provider (Codex's gpt-5 is no Claude model): dropped too
+            if model is None and (not engines.model_fits(now, mdl) or (now != was and mdl and not engines.provider_of(mdl))):
                 m["model"] = ""
         if effort is not None:
             m["effort"] = effort
