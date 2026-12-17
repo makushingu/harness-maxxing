@@ -2023,6 +2023,8 @@ export const en = {
   'system.updating': 'Updating…',
   'system.restarting': 'Restarting the server…',
   'system.updated': 'Update installed',
+  'system.updateUnknown': 'No news from the update',
+  'system.updateUnknownDesc': 'The update has not reported back after 15 minutes: it may have stopped before changing anything. Check the version above, then try again.',
   'system.autoUpdate': 'Update by itself when nobody is here',
   'system.autoUpdateHint': 'Off by default. On: when a new version is out and nobody is on the interface, nothing is running (no turn, no job, nothing for 10 minutes) and the update would not touch your customizations, Harness updates itself, then restarts for a few seconds. Otherwise it waits and tells you in the notifications. Changes a version asks for in your workspace (upgrade notes) are announced there too, after the update.',
   'system.autoLast': 'Last look {when}: {what}',

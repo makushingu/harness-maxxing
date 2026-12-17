@@ -1985,6 +1985,8 @@ export const zh: Record<keyof typeof en, string> = {
   "system.updating": "正在更新…",
   "system.restarting": "正在重启服务器…",
   "system.updated": "更新已安装",
+  "system.updateUnknown": "No news from the update",
+  "system.updateUnknownDesc": "The update has not reported back after 15 minutes: it may have stopped before changing anything. Check the version above, then try again.",
   "system.autoUpdate": "无人使用时自动更新",
   "system.autoUpdateHint": "默认关闭。开启后：当有新版本发布、界面上没有人、没有任何任务在运行（没有回合、没有定时任务，且 10 分钟内无任何活动），并且更新不会影响你的自定义内容时，Harness 会自动更新，然后重启几秒钟。否则它会等待，并在通知中告知你。某个版本要求你在工作区中做出的更改（升级说明）也会在更新后在通知中提示。",
   "system.autoLast": "上次检查于 {when}：{what}",

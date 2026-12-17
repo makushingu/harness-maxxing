@@ -1985,6 +1985,8 @@ export const it: Record<keyof typeof en, string> = {
   "system.updating": "Aggiornamento…",
   "system.restarting": "Riavvio del server…",
   "system.updated": "Aggiornamento installato",
+  "system.updateUnknown": "No news from the update",
+  "system.updateUnknownDesc": "The update has not reported back after 15 minutes: it may have stopped before changing anything. Check the version above, then try again.",
   "system.autoUpdate": "Aggiornati da solo quando non c'è nessuno",
   "system.autoUpdateHint": "Disattivato per impostazione predefinita. Attivato: quando è disponibile una nuova versione, nessuno è sull'interfaccia, nulla è in esecuzione (nessun turno, nessun job, niente da 10 minuti) e l'aggiornamento non tocca le tue personalizzazioni, Harness si aggiorna da solo, poi si riavvia per qualche secondo. Altrimenti aspetta e te lo segnala nelle notifiche. Anche le modifiche che una versione richiede nel tuo spazio di lavoro (note di aggiornamento) vengono annunciate lì, dopo l'aggiornamento.",
   "system.autoLast": "Ultimo controllo {when}: {what}",

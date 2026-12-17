@@ -1985,6 +1985,8 @@ export const de: Record<keyof typeof en, string> = {
   "system.updating": "Aktualisierung läuft…",
   "system.restarting": "Server wird neu gestartet…",
   "system.updated": "Update installiert",
+  "system.updateUnknown": "No news from the update",
+  "system.updateUnknownDesc": "The update has not reported back after 15 minutes: it may have stopped before changing anything. Check the version above, then try again.",
   "system.autoUpdate": "Selbst aktualisieren, wenn niemand da ist",
   "system.autoUpdateHint": "Standardmäßig aus. Wenn aktiviert: Sobald eine neue Version erschienen ist, niemand auf der Oberfläche ist, nichts läuft (kein Durchlauf, kein Job, 10 Minuten lang nichts) und das Update deine Anpassungen nicht berührt, aktualisiert sich Harness selbst und startet dann für ein paar Sekunden neu. Andernfalls wartet es und sagt dir in den Benachrichtigungen Bescheid. Änderungen, die eine Version in deinem Workspace verlangt (Hinweise zum Update), werden dort nach dem Update ebenfalls angekündigt.",
   "system.autoLast": "Letzte Prüfung {when}: {what}",

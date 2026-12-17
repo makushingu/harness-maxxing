@@ -17,6 +17,9 @@ import { SettingsCard } from './ui'
 import { UpdatePlan, UpdateReportView } from './UpdatePlan'
 import { useHarnessTopic } from './harnessTopic'
 
+/** No result after this long: the update is shown as stopped, with its button again. */
+const UPDATE_TIMEOUT_MS = 15 * 60_000
+
 export function VersionCard() {
   const t = useT()
   const qc = useQueryClient()
@@ -27,7 +30,7 @@ export function VersionCard() {
   const lang = useLang()
   // the topic that handles updates: system/harness (system/update on workspaces installed before 2.0.0a33)
   const updateTopic = useHarnessTopic()
-  const [phase, setPhase] = React.useState<'idle' | 'running' | 'restarting' | 'done' | 'blocked'>('idle')
+  const [phase, setPhase] = React.useState<'idle' | 'running' | 'restarting' | 'done' | 'blocked' | 'unknown'>('idle')
   const autoLast = v?.auto_update?.last
   const autoTried = v?.auto_update?.tried
   const autoWhat = !autoLast
@@ -40,7 +43,6 @@ export function VersionCard() {
 
   React.useEffect(() => {
     if (phase !== 'running' && phase !== 'restarting') return
-    const startVersion = v?.commit
     let wentDown = false
     const id = setInterval(async () => {
       setElapsed(Math.round((Date.now() - start.current) / 1000))
@@ -51,10 +53,15 @@ export function VersionCard() {
           if (nv?.pending && nv.pending.at * 1000 >= start.current - 5000) {
             setPhase('blocked') // customizations conflict / rolled back: the old version keeps running
             qc.invalidateQueries()
-          } else if (nv && (nv.commit !== startVersion || wentDown)) {
+          } else if (nv?.after && nv.after.at * 1000 >= start.current - 5000) {
+            // written by `maxxing update` once the new version answered its health check: the update is over
             setPhase('done')
             qc.invalidateQueries()
             applyUpdate() // load the new version straight away (the success message stays if it cannot)
+          } else if (Date.now() - start.current > UPDATE_TIMEOUT_MS) {
+            // no result: the update stopped before changing anything (download, signature) or never finished
+            setPhase('unknown')
+            qc.invalidateQueries()
           }
         }
       } catch {
@@ -63,7 +70,7 @@ export function VersionCard() {
       }
     }, 3000)
     return () => clearInterval(id)
-  }, [phase, v?.commit, qc])
+  }, [phase, qc])
 
   if (isLoading || !v) return <Skeleton className="h-36 rounded-xl" />
   // an account of a Hub: its organization updates it (no Update button, no automatic update)
@@ -165,6 +172,19 @@ export function VersionCard() {
             </div>
             <ProgressBar value={phase === 'running' ? 40 : 80} />
           </div>
+        )}
+        {phase === 'unknown' && (
+          <Callout
+            tone="warning"
+            title={t('system.updateUnknown')}
+            action={
+              <Button size="sm" variant="outline" onClick={() => setPhase('idle')}>
+                {t('common.retry')}
+              </Button>
+            }
+          >
+            {t('system.updateUnknownDesc')}
+          </Callout>
         )}
         {phase === 'done' && (
           <Callout

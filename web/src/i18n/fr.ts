@@ -2007,6 +2007,8 @@ export const fr: Record<keyof typeof en, string> = {
   'system.updating': 'Mise à jour…',
   'system.restarting': 'Redémarrage du serveur…',
   'system.updated': 'Mise à jour installée',
+  'system.updateUnknown': 'Aucune nouvelle de la mise à jour',
+  'system.updateUnknownDesc': "La mise à jour n'a rien renvoyé après 15 minutes : elle s'est peut-être arrêtée avant de changer quoi que ce soit. Vérifiez la version ci-dessus, puis réessayez.",
   'system.autoUpdate': "Se mettre à jour seul quand personne n'est là",
   'system.autoUpdateHint': "Désactivé par défaut. Activé : quand une nouvelle version est sortie, que personne n'est sur l'interface, que rien ne tourne (ni session, ni job, rien depuis 10 minutes) et que la mise à jour ne touche pas à vos personnalisations, Harness se met à jour seul puis redémarre quelques secondes. Sinon il attend et vous prévient dans les notifications. Les changements qu'une version demande dans votre espace de travail (notes de mise à jour) y sont annoncés aussi, après la mise à jour.",
   'system.autoLast': 'Dernier passage {when} : {what}',

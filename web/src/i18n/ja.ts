@@ -1985,6 +1985,8 @@ export const ja: Record<keyof typeof en, string> = {
   "system.updating": "更新中…",
   "system.restarting": "サーバーを再起動中…",
   "system.updated": "更新をインストールしました",
+  "system.updateUnknown": "No news from the update",
+  "system.updateUnknownDesc": "The update has not reported back after 15 minutes: it may have stopped before changing anything. Check the version above, then try again.",
   "system.autoUpdate": "誰もいないときに自動で更新",
   "system.autoUpdateHint": "初期設定ではオフです。オンにすると、新しいバージョンが公開され、誰も画面を開いておらず、何も実行されておらず（ターン、ジョブともに、10分間何もない）、更新によってカスタマイズが影響を受けない場合に、Harness が自動で更新し、数秒間再起動します。それ以外の場合は待機し、通知でお知らせします。バージョンがワークスペースに求める変更（アップグレードノート）も、更新後にそこでお知らせします。",
   "system.autoLast": "前回の確認 {when}：{what}",
