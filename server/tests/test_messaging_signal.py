@@ -560,3 +560,22 @@ def test_an_unreadable_state_file_never_wipes_the_linked_account(mx):
     run(ch._run_once())
     assert keys.exists()                                          # the keys of the account are still there
     assert ch.health()["state"] == "error" and "cannot be read" in ch.health()["error"]
+
+
+def test_saving_the_settings_again_sends_no_sms_for_the_registered_number(mx, monkeypatch):
+    monkeypatch.setattr(sig, "machine", lambda: "x86_64")
+    num = "+33633333333"
+    store.update("signal", enabled=True, options={"mode": "register", "number": num})
+    store.change("signal", lambda d: d.__setitem__("account", {"number": num, "aci": "", "mode": "register"}))
+    core = FakeCore()
+    ch = sig.SignalChannel(core)
+    core.channels["signal"] = ch
+
+    async def go():
+        proc = attach(ch)
+        ch._set_state("connected", "")
+        got = await sig.SignalChannel(core).check({"mode": "register", "number": num, "places": "none"})
+        return proc, got
+    proc, got = run(go())
+    assert proc.calls("register") == [] and got["registered"] is True
+    assert ch.health()["state"] == "connected"

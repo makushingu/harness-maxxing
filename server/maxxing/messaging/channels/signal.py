@@ -374,6 +374,10 @@ class SignalChannel(Channel):
         values["number"] = number
         running = (getattr(self.core, "channels", None) or {}).get(CID)
         if isinstance(running, SignalChannel) and running._alive():
+            if running._account().get("number") == number and not re.sub(r"\D", "", values.get("code") or ""):
+                # this number is the account already: saving other options must not ask Signal for a new SMS
+                return {"name": number, "mode": "register", "registered": True,
+                        "next": "Registered. Write to this number from your own Signal and send the link code."}
             return await running._register_step(values)
         return {"name": number, "mode": "register",
                 "next": "Harness installs signal-cli, then asks Signal for a code by SMS (see this screen)."}
