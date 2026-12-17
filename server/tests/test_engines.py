@@ -1431,3 +1431,17 @@ def test_an_engine_that_failed_before_starting_still_gets_the_catch_up(mx):
     with store.edit(meta["id"]) as m:                  # once it answered (saw_init), nothing is owed any more
         m.pop("catch_up_at", None)
     assert r._switch_thread(store.read(meta["id"]), "opencode", store.log_size(meta["id"])) == ""
+
+
+def test_the_engines_cli_never_writes_back_an_old_state_of_the_other_engines(mx, monkeypatch):
+    from maxxing import cli, cmd_engines  # noqa: F401
+    config.update_config(engines={"opencode": {"model": "openrouter/acme/old"}})
+    real = engines.settings_changes
+
+    def meanwhile(cfg, eng, patch):                 # another process changes OpenCode after the CLI read the config
+        config.update_config(engines={"opencode": {"model": "openrouter/acme/new"}})
+        return real(cfg, eng, patch)
+    monkeypatch.setattr(engines, "settings_changes", meanwhile)
+    assert cli.main(["engines", "model", "codex", "gpt-5"]) == 0
+    cfg = config.load_config()
+    assert cfg["engines"]["opencode"]["model"] == "openrouter/acme/new" and cfg["engines"]["codex"]["model"] == "gpt-5"

@@ -205,7 +205,10 @@ def _handler(a) -> int:
             favs = [f for f in engines.settings_of(cfg, a.engine)["favorites"] if f != a.model]
             patch = {"favorites": favs if a.remove else favs + [a.model]}
         try:
-            config.update_config(**engines.settings_changes(cfg, a.engine, patch))
+            changes = engines.settings_changes(cfg, a.engine, patch)
+            if "engines" in changes:                   # this engine only: the others as they are now (deep merge)
+                changes["engines"] = {a.engine: changes["engines"][a.engine]}
+            config.update_config(**changes)
         except ValueError as e:
             print(str(e), file=sys.stderr)
             return 2
