@@ -189,6 +189,8 @@ def _text(v: Any, n: int, what: str, required: bool = False) -> str:
         v = ""
     if not isinstance(v, str):
         raise _bad("invalid", f"{what}: text expected")
+    if "\x00" in v:
+        raise _bad("invalid", f"{what}: no NUL character")
     v = v.strip()
     if required and not v:
         raise _bad("invalid", f"{what} is required")
