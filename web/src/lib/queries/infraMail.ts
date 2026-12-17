@@ -104,7 +104,11 @@ export function useInfraMail(enabled = true) {
   const refresh = React.useCallback(async () => {
     setRefreshing(true)
     try {
-      qc.setQueryData(infraMailKey, await api.get<InfraMailView>('/api/infra/mail?refresh=1'))
+      // a background fetch still running would end after this one and put back the older view
+      await qc.cancelQueries({ queryKey: infraMailKey })
+      const fresh = await api.get<InfraMailView>('/api/infra/mail?refresh=1')
+      await qc.cancelQueries({ queryKey: infraMailKey })
+      qc.setQueryData(infraMailKey, fresh)
     } finally {
       setRefreshing(false)
     }
