@@ -2,6 +2,9 @@
 import * as React from 'react'
 import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { errorMessage } from '@/lib/api'
+import { useT } from '@/i18n'
+import { Button } from '@/components/ui'
 
 type Tone = 'success' | 'error' | 'warning' | 'info'
 const toneCls: Record<Tone, string> = {
@@ -96,5 +99,22 @@ export function SettingRow({ label, description, children, htmlFor, className }:
       </div>
       <div className="flex max-w-full shrink-0 items-center gap-2">{children}</div>
     </div>
+  )
+}
+
+/** A read that failed (its retries done): what went wrong and Retry, instead of a skeleton for ever. */
+export function LoadFailed({ error, onRetry, busy, className }: { error: unknown; onRetry: () => void; busy?: boolean; className?: string }) {
+  const t = useT()
+  return (
+    <Callout
+      tone="error"
+      title={errorMessage(error)}
+      className={className}
+      action={
+        <Button variant="outline" size="sm" loading={busy} onClick={onRetry}>
+          {t('common.retry')}
+        </Button>
+      }
+    />
   )
 }

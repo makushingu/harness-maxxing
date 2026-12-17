@@ -5,7 +5,7 @@ import { errorMessage } from '@/lib/api'
 import type { BackupConfigBody, BackupRunResult } from '@/lib/types'
 import { useT } from '@/i18n'
 import { Badge, Button, Checkbox, FormField, Input, Label, SecretInput, Sensitive, Skeleton } from '@/components/ui'
-import { Callout, Steps } from '../common'
+import { Callout, LoadFailed, Steps } from '../common'
 
 const REPO_RE = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/
 
@@ -21,7 +21,7 @@ export function BackupWhy() {
 /** Repo + token form, then "run first backup". */
 export function BackupSetup({ onFirstRun }: { onFirstRun?: (r: BackupRunResult) => void }) {
   const t = useT()
-  const { data: b, isLoading } = useBackup()
+  const { data: b, isLoading, error, refetch, isFetching } = useBackup()
   const [repo, setRepo] = React.useState('')
   const [token, setToken] = React.useState('')
   const [create, setCreate] = React.useState(true)
@@ -37,6 +37,7 @@ export function BackupSetup({ onFirstRun }: { onFirstRun?: (r: BackupRunResult) 
   const [warning, setWarning] = React.useState<string | null>(null)
   const lastBody = React.useRef<BackupConfigBody | null>(null)
 
+  if (!b && error) return <LoadFailed error={error} onRetry={() => void refetch()} busy={isFetching} />
   if (isLoading || !b) return <Skeleton className="h-64" />
   const configured = b.configured && !editing
 

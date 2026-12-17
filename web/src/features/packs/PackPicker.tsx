@@ -7,6 +7,7 @@ import type { Pack } from '@/lib/types'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { Badge, Button, Checkbox, NamedIcon, Segmented, Skeleton, toast } from '@/components/ui'
+import { LoadFailed } from '@/features/common'
 
 function PackCard({ p, action, control, selected }: { p: Pack; action?: React.ReactNode; control?: React.ReactNode; selected?: boolean }) {
   const t = useT()
@@ -68,8 +69,9 @@ function useAdd() {
  *  default projects with "Put back". */
 export function PackCards() {
   const t = useT()
-  const { data, isPending } = usePacks()
+  const { data, isPending, error, refetch, isFetching } = usePacks()
   const { add, pending, variables } = useAdd()
+  if (!data && error) return <LoadFailed error={error} onRetry={() => void refetch()} busy={isFetching} />
   if (isPending || !data) {
     return (
       <div className="grid gap-3 md:grid-cols-2">

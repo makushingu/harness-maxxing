@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { qk } from '@/lib/queries'
 import { Skeleton } from '@/components/ui'
+import { LoadFailed } from '@/features/common'
 import { cn } from '@/lib/utils'
 
 type Check = { id: string; level: 'ok' | 'info' | 'warn' | 'fail'; title: string; detail: string; fix: string }
@@ -10,7 +11,8 @@ const DOT: Record<Check['level'], string> = { ok: 'bg-success', info: 'bg-muted-
 
 /** What protects this installation, one line each, with what to do for the ones that are not on. */
 export function SecurityStatus() {
-  const { data } = useQuery({ queryKey: qk.system.security, queryFn: () => api.get<{ checks: Check[] }>('/api/system/security') })
+  const { data, error, refetch, isFetching } = useQuery({ queryKey: qk.system.security, queryFn: () => api.get<{ checks: Check[] }>('/api/system/security') })
+  if (!data && error) return <LoadFailed error={error} onRetry={() => void refetch()} busy={isFetching} />
   if (!data) return <Skeleton className="h-24 w-full" />
   return (
     <ul className="divide-y rounded-lg border">

@@ -2,14 +2,16 @@ import { useDisconnectBrowser, useDisconnectOthers, useSignedInBrowsers } from '
 import { fmtRelative } from '@/lib/format'
 import { useLang, useT } from '@/i18n'
 import { Badge, Button, Sensitive, Skeleton, toast } from '@/components/ui'
+import { LoadFailed } from '@/features/common'
 
 /** The browsers signed in: one line each, Disconnect, and "Disconnect all the others". */
 export function SignedInBrowsers() {
   const t = useT()
   const lang = useLang()
-  const { data } = useSignedInBrowsers()
+  const { data, error, refetch, isFetching } = useSignedInBrowsers()
   const drop = useDisconnectBrowser()
   const others = useDisconnectOthers()
+  if (!data && error) return <LoadFailed error={error} onRetry={() => void refetch()} busy={isFetching} />
   if (!data) return <Skeleton className="h-16 w-full" />
   const alone = data.devices.filter((d) => !d.current).length === 0 && !(data.legacy && !data.legacy_current)
   return (

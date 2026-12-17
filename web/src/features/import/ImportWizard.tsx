@@ -11,7 +11,7 @@ import type { ImportAgent, ImportPlan, ImportResult } from '@/lib/types'
 import { cn, copyText } from '@/lib/utils'
 import { useT } from '@/i18n'
 import { Badge, Button, Sensitive, Skeleton } from '@/components/ui'
-import { Callout, Steps } from '../common'
+import { Callout, LoadFailed, Steps } from '../common'
 
 const AGENTS: { value: ImportAgent; label: string }[] = [
   { value: 'hermes', label: 'Hermes' },
@@ -215,7 +215,7 @@ export function ImportWizard({ onDone, compact, autoFinish }: { onDone?: (r: Imp
                 </button>
               ))}
             </div>
-            {prompt.data ? <PromptBox text={prompt.data.prompt} /> : <Skeleton className="h-40" />}
+            {prompt.data ? <PromptBox text={prompt.data.prompt} /> : prompt.error ? <LoadFailed error={prompt.error} onRetry={() => void prompt.refetch()} busy={prompt.isFetching} /> : <Skeleton className="h-40" />}
           </div>,
           <div key="2" className="grid gap-3">
             <span>{t('import.step2')}</span>
