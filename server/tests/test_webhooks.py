@@ -1,14 +1,17 @@
 """Settings -> Automate -> Webhooks and Events (webhooks.py, api/webhooks.py, api/hooks.py, cmd_webhooks.py)."""
 from __future__ import annotations
 
+import datetime
 import hashlib
 import hmac
 import io
 import json
+import os
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -182,6 +185,31 @@ def test_store_keeps_rows_and_exports_csv(client):
     csv = client.get(f"/api/webhooks/{h['id']}/data?format=csv")
     assert csv.headers["content-type"].startswith("text/csv") and csv.text.splitlines()[0] == "id,at,amount"
     assert client.get("/api/webhooks").json()["hooks"][0]["data"]["today"] == 2
+
+
+@pytest.fixture
+def utc_server():
+    """The server's own clock in UTC, so a workspace zone that differs from it shows."""
+    previous = os.environ.get("TZ")
+    os.environ["TZ"] = "UTC"
+    time.tzset()
+    yield
+    if previous is None:
+        os.environ.pop("TZ", None)
+    else:
+        os.environ["TZ"] = previous
+    time.tzset()
+
+
+def test_csv_times_are_in_the_workspace_time_zone(client, utc_server):
+    config.update_config(timezone="Asia/Tokyo")
+    h = client.post("/api/webhooks", json={"name": "sales", "trigger": {"kind": "in", "unsigned": True},
+                                           "action": {"kind": "store"}}).json()
+    _done(h["id"], client.post(f"/api/hooks/{_tok(h)}", json={"amount": 1}).json()["call"])
+    at = client.get(f"/api/webhooks/{h['id']}/data").json()["rows"][0]["at"]
+    line = client.get(f"/api/webhooks/{h['id']}/data?format=csv").text.splitlines()[1]
+    tokyo = datetime.datetime.fromtimestamp(at, ZoneInfo("Asia/Tokyo")).strftime("%Y-%m-%dT%H:%M:%S")
+    assert line.split(",")[1] == tokyo
 
 
 def test_a_body_with_a_payload_key_is_stored_whole(client):
