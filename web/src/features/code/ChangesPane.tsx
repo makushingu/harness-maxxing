@@ -399,8 +399,9 @@ function GitActions({ sid, scope, repo, st }: { sid: string; scope: ChangesScope
     const ok = await run('commit', () => codeApi.commit(repo.root, msg.trim(), then !== 'commit' && !guarded), then === 'commit' || guarded ? t('code.committed') : t('code.committedPushed'))
     if (!ok) return
     setMsg('')
-    if (guarded) await checked(then as 'push' | 'pr', true)
-    else if (then === 'pr') await run('pr', () => codeApi.pr(repo.root), t('code.prOpened'))
+    // a pull request is not pushed from here: the server checks its base first (a default branch other than main /
+    // master, e.g. develop, is refused before anything is pushed to it), then pushes
+    if (guarded) await checked(then as 'push' | 'pr', then === 'push')
   }
   const newBranch = async () => {
     const name = branch.trim()
