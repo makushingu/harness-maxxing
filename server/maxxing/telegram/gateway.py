@@ -732,13 +732,15 @@ def _topic_dir(path: str) -> Path:
     return p
 
 
-def _models() -> list[tuple[str, str]]:
-    """(id, label) of selectable models: the active engine's list, as the chat's model picker (its own models and
-    the favourites of Settings -> Engine)."""
+def _models(sid: str = "") -> list[tuple[str, str]]:
+    """(id, label) of selectable models: the list of the session's engine (its own, else Harness's), as the chat's
+    model picker (its own models and the favourites of Settings -> Engine)."""
     try:
         from .. import config, engines
         from ..api.engines import chat_models
-        got = chat_models(engines.active(config.load_config()))
+        from ..sessions import store as session_store
+        meta = (session_store.read(sid) or {}) if sid else {}
+        got = chat_models(engines.of_session(meta, config.load_config()))
         out = [("", "Default")] + [(m["id"], m.get("label") or m["id"].split("/")[-1]) for m in got["models"]
                                    if m.get("id") and not m.get("missing")]
         fallback = [("", "Default")] + [tuple(m) for m in
@@ -2624,7 +2626,7 @@ class Gateway:
 
     async def _cmd_model(self, msg: dict, path: str, arg: str, sid: str) -> None:
         svc = _service()
-        models = _models()
+        models = await asyncio.to_thread(_models, sid)
         b = {"sid": sid}
         if arg:
             model = resolve_model(arg, models)

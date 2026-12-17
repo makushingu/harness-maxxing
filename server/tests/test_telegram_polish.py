@@ -291,3 +291,26 @@ async def test_thread_waits_for_the_short_title_and_renames_sparingly(api, tg, s
     monkeypatch.setattr(gateway, "_emoji", lambda project: "🛒")
     await api.post("/api/telegram/sync")
     assert len(tg.sent("editForumTopic")) == 2
+
+
+def test_model_picker_follows_the_engine_of_the_session(monkeypatch):
+    """A session on its own engine (engine_choice): /model lists that engine's models, not Harness's."""
+    from maxxing import config, engines
+    from maxxing.api import engines as api_engines
+    from maxxing.sessions import store as session_store
+    from maxxing.telegram import gateway
+    other = next((e for e in engines.registry() if e != engines.active(config.load_config()) and engines.usable(e)),
+                 None)
+    if other is None:
+        pytest.skip("no second usable engine")
+    seen = []
+
+    def fake(eid):
+        seen.append(eid)
+        return {"engine": eid, "models": [{"id": f"{eid}-model", "label": eid}]}
+
+    monkeypatch.setattr(api_engines, "chat_models", fake)
+    monkeypatch.setattr(session_store, "read", lambda sid: {"engine_choice": other} if sid == "s1" else None)
+    assert ("", "Default") in gateway._models("s1") and seen == [other]
+    gateway._models("s2")
+    assert seen[-1] == engines.active(config.load_config())
