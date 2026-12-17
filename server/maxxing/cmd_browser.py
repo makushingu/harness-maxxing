@@ -217,6 +217,11 @@ def _handler(a) -> int:
             return 0
         if cmd == "exit":
             import asyncio
+            e = exits.get(a.id) if a.id != browser.DIRECT else None
+            if e and e.get("type") == "device":       # its connection lives in the server's process, not in this one
+                print("a device exit is tested from Settings -> Browser (or POST /api/browser/exits/<id>/test): "
+                      "the CLI cannot reach the device's connection", file=sys.stderr)
+                return 2
             out = asyncio.run(exits.runtime().test(a.id))
             print(json.dumps(out, indent=2))
             return 0 if out.get("ok") else 1

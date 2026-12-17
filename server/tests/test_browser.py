@@ -3308,3 +3308,13 @@ def test_the_speed_test_counts_only_a_page_that_came(monkeypatch, status, speed)
     out = exits._test_sync(None, speed=True)
     assert out["ok"] and out["ip"] == "203.0.113.7"
     assert ("mbps" in out) is speed
+
+
+def test_cli_says_a_device_exit_is_tested_from_the_page(mx, monkeypatch, capsys):
+    """A device exit's connection lives in the server's process: the CLI says so instead of a false "down"."""
+    from maxxing import cli
+    from maxxing.browser import exits
+    monkeypatch.setattr(exits, "get", lambda eid, s=None: {"id": eid, "type": "device", "device": "d1"})
+    monkeypatch.setattr(exits, "runtime", lambda: pytest.fail("not tested from the CLI"))
+    assert cli.main(["browser", "exit", "test", "phone"]) == 2
+    assert "Settings -> Browser" in capsys.readouterr().err
