@@ -3466,15 +3466,12 @@ def test_a_stop_asks_chromium_to_quit_first_so_its_sign_ins_are_written(mx, monk
     assert calls == ["systemctl stop"]
 
 
-def test_the_vnc_link_and_page_of_a_navigator(mx):
+def test_the_vnc_link_of_a_navigator(mx):
     from maxxing import config
     from maxxing.browser import vnc
     assert vnc.link("main", "me") == ""                                       # no public address: no link to give
     config.update_config(public_url="https://h.example.com/")
     assert vnc.link("main", "session:abc123def") == "https://h.example.com/api/browser/vnc/main?nav=session:abc123def"
-    page = vnc.page_path("main", "session:abc123def")
-    assert page.startswith("/api/browser/novnc/vnc.html?path=")
-    assert "%2Fapi%2Fbrowser%2Fvnc%2Fmain%2Fws%3Fnav%3Dsession%253Aabc123def" in page
 
 
 def test_novnc_files_never_leave_their_folder(mx, monkeypatch):
@@ -3930,11 +3927,15 @@ def test_upload_file_through_pool_call_never_retries_with_paths_and_removes_unus
     assert [x for x in (b.run / "uploads").rglob("*") if x.is_file()] == left
 
 
-def test_the_vnc_stream_needs_a_one_use_token_the_cookie_and_the_same_origin(client, mx):
+def test_the_vnc_stream_needs_a_one_use_token_the_cookie_and_the_same_origin(client, mx, monkeypatch):
     """The noVNC stream drives a signed-in browser: like the live view and the terminal, it needs a fresh token of
     POST /live-token on top of the cookie and the page's own origin."""
     from starlette.websockets import WebSocketDisconnect
+
+    from maxxing import browser, security
+    from maxxing.api import browser as api_browser
     client.put("/api/settings", json={"browser_feature": True})
+    monkeypatch.setattr(browser, "display", lambda: "stream")          # past the keys: a server without the screen
     origin = {"origin": "http://testserver"}
 
     def code(url, headers):
@@ -3948,8 +3949,16 @@ def test_the_vnc_stream_needs_a_one_use_token_the_cookie_and_the_same_origin(cli
     tok = client.post("/api/browser/live-token").json()["token"]
     assert code(f"{url}&t={tok}", {"origin": "https://evil.example.com"}) == 4403
     tok = client.post("/api/browser/live-token").json()["token"]
-    assert code(f"{url}&t={tok}", origin) != 4403                            # past the keys (this profile is not noVNC)
+    assert code(f"{url}&t={tok}", origin) == 4409                            # past the keys: told the screen is missing
     assert code(f"{url}&t={tok}", origin) == 4403                            # used once
+    tok = client.post("/api/browser/live-token").json()["token"]
+    client.cookies.delete(security.COOKIE)
+    assert code(f"{url}&t={tok}", origin) == 4403                            # a token without the signed-in cookie
+    client.cookies.set(security.COOKIE, security.make_cookie())
+    tok = client.post("/api/browser/live-token").json()["token"]
+    later = time.time() + api_browser.LIVE_TOKEN_S + 1
+    monkeypatch.setattr(api_browser.time, "time", lambda: later)
+    assert code(f"{url}&t={tok}", origin) == 4403                            # expired
 
 
 def test_the_vnc_screen_is_opened_with_a_cookie_and_without_ac():

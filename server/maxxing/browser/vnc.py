@@ -43,12 +43,6 @@ DEFAULTS = {"autoconnect": True, "resize": "scale", "reconnect": True, "reconnec
             "shared": True}         # noVNC's defaults.json: the link needs only its path
 
 
-def page_path(pid: str, nav: str) -> str:
-    """The noVNC page on one navigator of a profile (a path of this server)."""
-    ws = f"/api/browser/vnc/{quote(pid, safe='')}/ws?nav={quote(nav, safe='')}"
-    return "/api/browser/novnc/vnc.html?path=" + quote(ws, safe="")
-
-
 def link(pid: str, nav: str) -> str:
     """The link to give to the person (chats, notifications): short, it redirects to the noVNC page. Empty without a
     public address (then the person opens it from the interface)."""
