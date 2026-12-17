@@ -64,13 +64,15 @@ export default function OnboardingPage() {
   const current: StepId = STEPS.some((s) => s.id === fromUrl) ? fromUrl! : STEPS.some((s) => s.id === stored) ? stored! : 'language'
   const idx = STEPS.findIndex((s) => s.id === current)
   const top = React.useRef<HTMLDivElement>(null)
+  // The page scrolls inside this box, not the document: on a touch screen html and body never scroll (globals.css)
+  const scroller = React.useRef<HTMLDivElement>(null)
 
   const go = React.useCallback(
     (id: StepId) => {
       lsStore.set(LS_KEY, id)
       setParams({ step: id })
       top.current?.focus({ preventScroll: true })
-      window.scrollTo({ top: 0 })
+      scroller.current?.scrollTo({ top: 0 })
     },
     [setParams],
   )
@@ -78,7 +80,7 @@ export default function OnboardingPage() {
   const back = () => go(STEPS[Math.max(idx - 1, 0)].id)
 
   return (
-    <div className="min-h-dvh bg-background pt-[var(--safe-top)] pb-[var(--safe-bottom)]">
+    <div ref={scroller} className="h-dvh overflow-y-auto overscroll-contain bg-background pt-[var(--safe-top)] pb-[var(--safe-bottom)]">
       <div aria-hidden className="pointer-events-none fixed inset-x-0 top-0 h-80 bg-[radial-gradient(50rem_20rem_at_30%_-20%,color-mix(in_oklch,var(--primary)_12%,transparent),transparent_70%)]" />
       <div className="relative mx-auto grid max-w-5xl gap-8 px-4 py-6 md:grid-cols-[220px_1fr] md:gap-12 md:px-8 md:py-12">
         {/* Stepper */}
