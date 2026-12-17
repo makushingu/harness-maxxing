@@ -138,3 +138,16 @@ def test_grok_version_never_changes_the_home_of_the_whole_server(mx, monkeypatch
         t.join()
     assert got == ["1.2.3", "1.2.3"] and os.environ.get("HOME") == home
     assert all(server == home and own and own != home for server, own in seen), seen
+
+
+def test_a_grok_error_without_data_is_said_and_a_lost_session_still_resumes(mx, monkeypatch):
+    """A JSON-RPC error without `data` (a lost session: "Path not found.") goes on as it came, no KeyError."""
+    seen: list = []
+    t = grok.Turn.__new__(grok.Turn)
+    t.model, t.thread, t.errors = "openrouter/x-ai/grok-4", "t", []
+    monkeypatch.setattr(acp.Turn, "_reply", lambda self, what, msg: seen.append((what, msg)))
+    lost = {"id": 2, "error": {"code": -32603, "message": "Path not found."}}
+    fail = {"id": 3, "error": {"code": -32603, "message": "Internal error"}}
+    t._reply("session", lost)
+    t._reply("prompt", fail)
+    assert seen == [("session", lost), ("prompt", fail)]

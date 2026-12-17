@@ -200,9 +200,9 @@ class Turn(acp.Turn):
         if what == "session" and isinstance(err, dict) and not self._missing(err):
             # "Path not found." for another reason than a missing session file is an error like any other
             msg = {**msg, "error": {**err, "message": f"{err.get('message') or 'error'} (code {err.get('code')})"}}
-        elif what in ("prompt", "session") and isinstance(err, dict) and isinstance((err.get("data") or {}), dict):
+        elif what in ("prompt", "session") and isinstance(err, dict) and isinstance(err.get("data"), dict):
             # its JSON-RPC message is "Internal error": what the provider said (a 401, an unknown model) is in data
-            said = str((err["data"] or {}).get("message") or "").split("\n\n")[0].strip()
+            said = str(err["data"].get("message") or "").split("\n\n")[0].strip()
             if said and not (what == "session" and self.LOST.search(str(err.get("message") or ""))):
                 msg = {**msg, "error": {**err, "message": said[:600]}}
         elif what == "session" and not err:
