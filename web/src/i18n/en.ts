@@ -836,7 +836,7 @@ export const en = {
   'updates.all': "See all updates →",
   'updates.search': "Search the updates…",
   'updates.none': "Nothing matches.",
-  'updates.loadError': 'The list of versions could not be loaded',
+  'system.updatesLoadError': 'The list of versions could not be loaded',
   'updates.installed': "Installed",
 
   // general
@@ -2185,7 +2185,7 @@ export const en = {
   'files.deleteDesc': 'It will be moved to the trash. You can restore it from the server trash folder.',
   'files.deleteFailed': 'Could not delete',
   'files.descending': 'Descending',
-  'files.mixedEol': 'This file mixes Windows and Unix line breaks: saving writes them all the same way.',
+  'doc.mixedEol': 'This file mixes Windows and Unix line breaks: saving writes them all the same way.',
   'files.discard': 'Discard changes',
   'files.diskChanged': 'This file changed on disk while you were editing it.',
   'files.goneUnsaved': 'This file was deleted on disk while you were editing it. Save puts it back with your text.',
@@ -5021,7 +5021,7 @@ export const en = {
   'themes.choose': "Choose in Appearance",
   'themes.new': "New theme",
   'themes.empty': "No theme installed",
-  'themes.loadError': 'The themes could not be loaded',
+  'appearance.themesLoadError': 'The themes could not be loaded',
   'themes.emptyDesc': "Ask Harness for one (\"a theme in the colors of my brand\") or to install one from Community.",
   'themes.inUse': "In use",
   'themes.cssOn': "on",

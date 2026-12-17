@@ -37,7 +37,7 @@ export function UpdatesSection() {
             </div>
           ) : isError && !data ? (
             <div className="flex flex-wrap items-center gap-3">
-              <p className="text-sm text-destructive">{t('updates.loadError')}</p>
+              <p className="text-sm text-destructive">{t('system.updatesLoadError')}</p>
               <Button variant="outline" size="sm" onClick={() => void refetch()}>
                 {t('common.retry')}
               </Button>

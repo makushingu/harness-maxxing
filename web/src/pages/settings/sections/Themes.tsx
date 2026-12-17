@@ -61,7 +61,7 @@ export function ThemesSection() {
             compact
             tone="error"
             icon={AlertTriangle}
-            title={t('themes.loadError')}
+            title={t('appearance.themesLoadError')}
             action={
               <Button variant="outline" size="sm" onClick={() => void refetch()}>
                 {t('common.retry')}

@@ -439,7 +439,7 @@ export function FileView({ path, siblings, folder, actions, entry, gone }: { pat
       )}
       {dirty && mixedEol && (
         <div className="shrink-0 border-b bg-warning/10 px-4 py-2 text-[13px]" role="status" data-testid="file-mixed-eol">
-          {t('files.mixedEol')}
+          {t('doc.mixedEol')}
         </div>
       )}
       {diskChanged && !gone && (
