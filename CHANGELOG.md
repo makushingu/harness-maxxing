@@ -5,6 +5,153 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+Fixed:
+- **Signal:** an unreadable signal.json no longer wipes the linked account.
+- **Signal:** two attachments without a name in one message no longer overwrite each other.
+- **Signal:** saving the settings of a registered number no longer asks Signal for a new SMS code.
+- **Signal:** a thumbs up on an older message no longer answers the pending choice.
+- **Signal:** a mention of Harness no longer flattens the line breaks and indentation of the message.
+- **Signal:** no longer shown connected when signal-cli does not answer or no longer knows the account.
+- **LINE:** a reply rich in emojis is sent whole (in a second message) instead of losing its end.
+- **LINE:** a mention of a bot whose name has an emoji no longer eats the first character of the command.
+- **Grok:** reading its version no longer changes HOME for the whole server.
+- **Grok:** an error without details is shown instead of crashing the turn.
+- **Grok:** a decompression that takes too long is a failed install with a message, not a crash.
+- **Grok:** a refused model switch fails the turn instead of answering with the old model, and the cost uses the model that answered.
+- **Vibe:** a reinstall that fails keeps the version that worked.
+- Other engines get the approved MCP servers of the folder's .mcp.json even before Claude Code ever ran.
+- **MCP auto-load:** a server whose name has punctuation (tools.prod) is loaded again in the topics that used it.
+- **Engine skills catalogue:** descriptions on several lines are read, and skills started only by /name are no longer offered to other engines.
+- **Copilot:** an MCP tool whose input has a command is shown as that tool, not as a shell command.
+- **Grok, Qwen and Vibe:** a web search is shown as a web search with its words, not as an empty web fetch.
+- **Mail server:** the SPF check applies the first matching term, so an exclusion of this server is no longer shown as OK.
+- **Mail server log:** a delivery the other server deferred with the word reject is shown as waiting, not refused.
+- **Mail server:** logs --tail above 200 shows every event asked for.
+- **Mail server CLI:** logs, uninstall, domain remove, box remove and password, and alias set and remove answer in JSON with --json.
+- **Mail server CLI:** a domain written with a final dot works with mailserver dns.
+- **Mail server:** uninstall puts back the configuration as it was before the latest install, not as it was before the first one.
+- **Mail server:** Exim or Sendmail installed after an earlier mail server of Harness is detected again before an install.
+- **Mail server:** uninstall starts again the mail services that were running before and enables only those that were enabled.
+- **Mail server:** a failed restart, reload or Postfix setting is reported instead of being ignored.
+- **Mail server:** uninstall --purge says which data could not be deleted instead of announcing it all deleted.
+- **Mail server:** the certificate links are updated one at a time, so two open tabs no longer cause a passing error.
+- **Engine fallback:** when an engine refuses a turn before it starts, the next engine gets the original message and its files.
+- **Engine fallback:** an entry with its own model is checked against that model's provider key, not the engine's default model.
+- **Engine fallback:** an entry whose model its engine does not run is refused, and never runs on that engine's default model instead.
+- **engines model / favorite CLI:** saving one engine's setting no longer puts back old settings of the other engines.
+- **engines favorite:** adding a favorite when the list is full is refused with a message instead of being dropped silently.
+- **Engine accounts:** a new account gets a name no other account has, and accounts use refuses a name shared by several accounts.
+- memory-review learn --write no longer overwrites a skill that already exists: it is skipped and listed.
+- **memory-review:** run --json, apply, undo and reject exit with an error code when they fail.
+- **devices add:** warns when the pairing address only works on the server itself, and takes --url for the address devices reach.
+- **Providers:** a key limited to some topics is no longer suggested, since it cannot be selected.
+- **telegram mode simple:** the CLI says how many threads Telegram really deleted, and which could not be.
+- **hub keys / hub claude:** an account that did not get the change is reported and the command fails.
+- maxxing hub without a sub-command shows the status instead of crashing.
+- **Accounts:** when Incus does not answer, the shared folder is reported as not removed instead of passing for already gone.
+- **Accounts:** a disk limit Incus failed to set is an error and is no longer recorded as applied.
+- **macOS:** cleaning the caches never removes the folder of a running program whose path has a space, nor anything when ps fails.
+- **macOS:** the server log shown keeps its long lines whole.
+- **Discord:** a slash command reaches Harness before a message sent right after it.
+- **WhatsApp:** a bridge install cut in the middle is tried again at the next start instead of being taken for done.
+- **team send:** a file that cannot be copied is reported with a message instead of a Python trace.
+- **Engines:** two installs of the same engine (page and CLI) no longer run at once and break each other's download.
+- **Doctor:** the Claude sign-in check uses Harness's own Claude folder and accepts Claude Code running through a connected provider.
+- **Browser:** removing a profile from the CLI also erases its journal.
+- **Browser:** testing a device exit from the CLI says to test it from the page instead of reporting it down.
+- **Community and themes:** the install command to run again is shell-quoted and keeps --force, --source and --kind.
+- **Accounts:** the name update is refused by the form, like the server does.
+- **Accounts:** the host bar warns when the memory given is over the real memory, not a rounded one.
+- **Accounts:** leaving the new account form before the answer no longer jumps to the account.
+- **Accounts:** two keys deleted from the vault can be unticked from the organization again.
+- **Accounts:** saving limits, name or domain sends only what was changed here and keeps what was typed during the save; limits wait for the account to be created.
+- **Windows layout:** closing the Files window, or a project that moves it to another folder, asks before unsaved edits are lost.
+- **Windows layout:** a session of another project opened from a link shows up even before the workspace is loaded.
+- **Windows layout:** adding a widget while the desktop's widgets could not be read no longer removes the others.
+- **Presentation mode:** the tooltip of a desktop folder and the project color preview no longer show a real project name.
+- **Windows layout:** a maximized window dragged down and dropped back at the top fills the desktop again.
+- **Windows layout:** a desktop widget resized with a quick move follows the pointer to the end.
+- **Browser:** the session line no longer offers to close the tabs of a profile that has stopped.
+- **Browser:** the x of an agent run's browser line only hides it, it no longer closes the tabs another run of the agent is using.
+- **Browser settings:** Add a profile opens from an already open page, a deleted connection says so instead of loading forever, and an agent's window stays on its browser after handing back.
+- **Browser:** an exit's old test result is no longer shown after its settings change.
+- **Browser:** a Proxy connection can be added again, its address is asked before it is created.
+- **Browser:** the live picture of a browser whose last tab was closed no longer shows the closed page.
+- **Browser:** pasting more than 100,000 characters into the live view says the text was cut.
+- **Files:** a video replaced at the same path shows its own sound, length and qualities, not the old file's.
+- **Files:** Auto plays a ready copy of a video instead of showing an error when the copy it would pick failed.
+- **Files:** a video copy refused because the conversion queue was full is asked again a little later.
+- **Files:** a spreadsheet with more sheets than can be shown says some sheets are missing.
+- **Files:** editing a file that mixes Windows and Unix line breaks says saving will write them all the same way.
+- **Changes:** Restore puts back only the files an undo or a revert changed, joins only undos of the same session, and a failed undo says so.
+- **Changes:** Commit and push always runs the repository's verification first, even one just added in another tab.
+- **Changes:** Commit, push and open a pull request no longer pushes to the default branch when it is not main or master.
+- **Changes:** a verification that fails after a commit from the Uncommitted view is shown, with Push anyway.
+- **Changes:** Ctrl+Enter during a commit no longer starts a second one, and a proposed message no longer replaces what was typed meanwhile.
+- **Changes:** the commit message being written is kept when a file is opened to read it.
+- **Changes:** the link to what a commit takes keeps This turn in the view selector.
+- **Changes:** a diff still too long once shown whole says so instead of keeping a Show all button that does nothing.
+- **Backup:** a nightly backup that could not be scheduled is shown with Retry, and the last run's result is cleared when the repository changes.
+- **Settings:** security, signed-in browsers, backup, project packs and import show the error with Retry when they cannot be read, instead of loading forever.
+- **Devices:** the terminal of a device takes the window's size even when it was resized while connecting.
+- **E-mail:** the security chosen for a port no longer depends on the ports typed before it.
+- **E-mail:** All mailboxes says when empty mailboxes were checked, or why a check failed, instead of never checked.
+- **Mail server:** a reverse DNS that could not be checked is shown as not checked, not as set.
+- **Mail server:** adding an alias that already exists asks before replacing its recipients, and deleting one asks first, listing the aliases that go with it.
+- **Mail server:** DNS records published only in part are reported as an error, not as added.
+- **Mail server:** removing a domain says when Cloudflare kept some of its DNS records.
+- **Mail server:** the journal keeps its filter chips when the chosen kind has no event left after a refresh.
+- **Import:** Cancel is disabled while an import is being applied, since it can no longer stop it.
+- **Import:** the session that finishes an import starts in the general inbox, not in another project's inbox.
+- **Agents:** importing an agent file names its folder after the last file picked, unless a name was typed.
+- **MCP:** the connection dialog no longer shows the sign-in of a server opened before under another server's name.
+- **MCP:** the Connect button in a chat signs in to the server of that session's folder when two topics have a server of the same name.
+- **Agents:** the MCP servers offered in an agent's settings are only those its runs can load.
+- **Local models:** Copy the key copies it in one click, and a key renewed or revoked elsewhere is no longer shown.
+- **welcome:** the page scrolls on phones, the Continue button of a long step is reachable.
+- **Voice settings:** switching between Groq and OpenAI clears the key typed for the other engine.
+- **App updates:** a tab no longer reloads in the middle of an upload when another tab switches version, and a tab opened on the first visit picks up later updates.
+- **Share to the app:** two shares made in a row both reach the app, the second no longer erases or mixes with the first.
+- **Update button:** 'Updated' only once the new version answered its health check, and an update that never reports back offers to try again instead of spinning forever.
+- **Session tree:** a plain click made while a multi-selection loads is no longer overridden, and archived sessions are left out of a multi-selection.
+- **Notifications:** 'Mark all as read' waits for the list of the chosen source, so an event not shown yet stays unread.
+- **Welcome:** a UTC time zone you chose is kept when you come back to the language step, not replaced by the browser's.
+- **Welcome:** a step whose data cannot be loaded says so with Retry (and Skip on the profile step), and Back during a slow save no longer jumps ahead.
+- **Welcome import:** Back and Skip wait while an import is applied, and Continue after an import goes straight to the next step.
+- **Welcome summary:** with another engine than Claude, the summary shows that engine's connection instead of 'Claude connection: to do'.
+- **Welcome:** linking Telegram marks the messaging step done at once.
+- **Messaging settings:** a failed refresh no longer wipes the forms and what you were typing.
+- **Screenshot tool:** 'Whole session' captures the session on screen (not a hidden tab), says when the start of a session could not be loaded, and Enter on Cancel cancels.
+- **Session options:** the menu scrolls in a low window and follows the window size, and presentation mode hides session titles, artifact file names and the topics of a key.
+- Text boxes grow again when they get narrower, so no line of a draft is hidden.
+- **Key fields:** pasting the rest of a multi-line key after its first line keeps the line break.
+- **Install on your phone:** the QR code uses the public address when the page is open on localhost, instead of an address the phone cannot reach.
+- **Infra mail:** Refresh is no longer overwritten by an older answer arriving after it.
+- **Themes and Updates settings:** a list that cannot be loaded says so with Retry instead of looking empty, and Reload in Themes also refreshes the 'changed' badge.
+- **Settings:** the active section is scrolled fully into view in a long list, and confirming a word typed with an input method no longer opens a section.
+- **Status line:** 'agents have news' counts agents, not their unread results, and a quota window past its reset is no longer reported as used up.
+- Closing a session just created no longer flashes the new-session form while it slides away.
+- Right-click menus stay open when another area of the page scrolls by itself (a conversation receiving output).
+- **Time zone list:** the UTC offsets follow a daylight saving change while the app stays open.
+- **App icons:** flags and keycap emoji (1️⃣, #️⃣) are accepted as an app's emoji.
+- **German, Spanish and Chinese:** the avatar choices that had the same name now have distinct names.
+- **Cloud voices:** saying 'stop' also drops the request not handed over yet, and a request is sent in the language just detected.
+- **Cloud voices:** a session's answer or a tool result arriving while the connection opens or renews is delivered once it is up, and Gemini no longer sends the microphone to a connection not set up yet.
+- **Gemini voice:** words transcribed just after the model hands a request over go with that request, not with the next one.
+- **Wake word:** it can always be switched off, even while the phrase field holds an invalid phrase.
+- **Voice mode:** voices still to download cannot be picked while another voice installs, so the chosen voice is never left uninstalled.
+- **Listen:** Japanese inside a code block no longer disables Listen.
+- **Listen:** a reading that stops partway now says so.
+- **Terminal:** a network cut no longer drops the tab of a terminal still running on the server, it reconnects.
+- **Terminal drawer:** 'Close all' asks first when it would close terminals of other sessions, the drawer closes when its last shell exits, and 'Send the selection' follows the active tab.
+- **Welcome projects step:** Continue waits for the list of packs (with Retry if it fails), Back waits while packs are added, and a retry does not add a pack twice.
+- **Feature switches:** two quick clicks can no longer save the opposite of what is shown.
+- **Messaging app setup:** changes typed while a save runs are kept.
+- **Phone:** the Sessions button of a task project opens a session of that project, not the last session seen elsewhere.
+- **Team chat:** links ending with a closing bracket of their own (http://[::1], .../items[1]) keep it.
+- **What's new:** after a big update it shows every version received, and a changelog that failed to load says so and is offered again.
+- **Themes:** the theme in use follows the changes Claude makes to it without a page reload.
+
 ## 2.2.0 - 2026-12-16
 
 Changed:
