@@ -6927,6 +6927,7 @@ export const zh: Record<keyof typeof en, string> = {
   "show.accounts.body": "在此开启账户：每个人都会在此服务器上获得自己的 Harness，运行在独立的容器中，你可以通过新的账户页面进行管理。",
   "browser.vnc.newTab": "在标签页中打开",
   "browser.vnc.copy": "复制链接",
+  "browser.vnc.dockIdle": "点击页面即可自行操作。",
   "browser.vnc.copied": "链接已复制",
   "browser.vnc.paste": "粘贴",
   "browser.vnc.pasteTitle": "将剪贴板内容粘贴到浏览器",

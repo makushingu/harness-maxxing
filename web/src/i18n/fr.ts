@@ -6966,6 +6966,7 @@ export const fr: Record<keyof typeof en, string> = {
   // noVNC display of the Harness Browser
   'browser.vnc.newTab': "Ouvrir dans un onglet",
   'browser.vnc.copy': "Copier le lien",
+  'browser.vnc.dockIdle': "Cliquez dans la page pour l'utiliser vous-même.",
   'browser.vnc.copied': "Lien copié",
   'browser.vnc.paste': "Coller",
   'browser.vnc.pasteTitle': "Coller votre presse-papiers dans le navigateur",

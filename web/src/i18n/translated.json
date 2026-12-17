@@ -1298,6 +1298,7 @@
 "browser.vnc.copiedText": "6f873f90d1",
 "browser.vnc.copy": "53132f0044",
 "browser.vnc.copyPending": "3b0b1ff4e9",
+"browser.vnc.dockIdle": "2c48933a33",
 "browser.vnc.fullscreen": "674fe2acd0",
 "browser.vnc.fullscreenOff": "b3b31f1888",
 "browser.vnc.loadFailed": "65af4071af",

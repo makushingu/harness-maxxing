@@ -96,37 +96,28 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
   // the window of the remote Chromium always takes the shape of the place this view has for it, so the page fills
   // that place up to its borders (no bands beside the picture). No choice: one way, the person's window.
   // A resize makes the page lay itself out again (it jumps, a menu closes): only a real change of the person's window
-  // does it. The bars that come and go above the screen (Claude's request, a file to give) are not counted: the
-  // picture is scaled a little while they show. A small change of height (a phone's address bar hiding while the
-  // person scrolls) is not either: the picture is scaled.
+  // does it. Nothing above or below the screen comes and goes (Claude's request and Hand back live in the dock, always
+  // there); a small change of height (a phone's address bar hiding while the person scrolls) keeps the size: scaled.
   const area = React.useRef<HTMLDivElement>(null)
-  const head = React.useRef<HTMLDivElement>(null)
   const [box, setBox] = React.useState<[number, number]>([0, 0])
-  const [room, setRoom] = React.useState<[number, number]>([0, 0])
   React.useEffect(() => {
     const el = area.current
-    const top = root.current
-    if (!el || !top) return
-    const read = () => {
-      setBox([el.clientWidth, el.clientHeight])
-      setRoom([top.clientWidth, top.clientHeight - (head.current?.offsetHeight ?? 0)])
-    }
-    const ro = new ResizeObserver(read)
+    if (!el) return
+    const ro = new ResizeObserver(() => setBox([el.clientWidth, el.clientHeight]))
     ro.observe(el)
-    ro.observe(top)
-    read()
+    setBox([el.clientWidth, el.clientHeight])
     return () => ro.disconnect()
   }, [])
   const tile = st?.tile ?? [1440, 900]
   const win = st?.win ?? tile
-  // the size asked for: the room under the window's own bar while it fits in the screen (one pixel of the page = one
+  // the size asked for: the screen's place while it fits in the screen (one pixel of the page = one
   // pixel here), scaled down when larger, and never narrower than a phone's page
   const want = React.useMemo<[number, number]>(() => {
-    const [cw, ch] = room
+    const [cw, ch] = box
     if (cw < 50 || ch < 50) return [0, 0]
     const z = Math.min(Math.max(1, cw / tile[0], ch / tile[1]), Math.max(cw / 480, 0.1))
     return [Math.round(cw / z), Math.round(ch / z)]
-  }, [room, tile[0], tile[1]]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [box, tile[0], tile[1]]) // eslint-disable-line react-hooks/exhaustive-deps
   const asked = React.useRef<[number, number] | null>(null)
   React.useEffect(() => {
     if (phase !== 'connected') {
@@ -157,6 +148,11 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
   const b = st?.browser
   const ask = st?.asks[0]
   const me = !!st?.me
+  const chooser = b?.state === 'running' ? b?.chooser : undefined
+  const [open, setOpen] = React.useState(false)
+  // the whole text of the dock, opened above it by a tap (a long request is cut to one line in the dock)
+  const dockText = chooser ? null : ask ? `${who ? t('browser.ask.whoNeeds', { name: who }) : t('browser.ask.title')} ${ask.reason}` : null
+  React.useEffect(() => setOpen(false), [ask?.reason, chooser])
   const link = vncLink(profile, nav)
 
   const say = React.useCallback((text: string | null) => {
@@ -351,7 +347,7 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
   const running = b?.state === 'running'
   return (
     <div ref={root} className={cn('flex min-h-0 flex-col bg-background', className)} data-testid="browser-vnc">
-      <div ref={head} className="flex shrink-0 items-center gap-1.5 border-b px-2.5 py-1.5">
+      <div className="flex shrink-0 items-center gap-1.5 border-b px-2.5 py-1.5">
         <MonitorPlay className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate text-[13px] font-medium">{who || t('browser.name')}</span>
         {running && !me && b?.busy && !ask && (
@@ -380,77 +376,6 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
           </Button>
         )}
       </div>
-
-      {/* what Claude asked, or "you have the hand" */}
-      {(ask || me) && (
-        <div className={cn('flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2 text-[13px]', ask ? 'bg-warning/10' : 'bg-primary/8')} data-testid="browser-vnc-ask">
-          <Hand className={cn('size-4 shrink-0', ask ? 'text-warning' : 'text-primary')} />
-          <span className="min-w-0 flex-1">
-            {ask ? (
-              <>
-                <span className="font-medium">{who ? t('browser.ask.whoNeeds', { name: who }) : t('browser.ask.title')}</span> {ask.reason}
-              </>
-            ) : (
-              <span className="font-medium">{t('browser.youHaveTab')}</span>
-            )}
-          </span>
-          {ask && (
-            <Button size="sm" variant="ghost" className="h-7" disabled={busy} onClick={() => handBack('skip')} data-testid="browser-ask-skip">
-              <SkipForward /> {t('browser.ask.skip')}
-            </Button>
-          )}
-          <div className="flex w-full items-center gap-2 sm:w-auto">
-            {ask && (
-              <Input
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handBack('done')}
-                placeholder={t('browser.ask.note')}
-                aria-label={t('browser.ask.note')}
-                maxLength={500}
-                className="h-8 min-w-0 flex-1 text-[13px] sm:w-64"
-                data-testid="browser-ask-note"
-              />
-            )}
-            <Button size="sm" className="h-8 shrink-0" loading={busy} onClick={() => handBack(ask ? 'done' : 'release')} data-testid="browser-handback">
-              {t('browser.handBackToHarness')}
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {/* a page asks for a file: picked on the person's device */}
-      {running && b?.chooser && (
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-primary/8 px-3 py-2 text-[13px]" data-testid="browser-vnc-chooser">
-          <Paperclip className="size-4 shrink-0 text-primary" />
-          <span className="min-w-0 flex-1">{t(b.chooser.multiple ? 'browser.chooser.many' : 'browser.chooser.one')}</span>
-          <input
-            ref={filePick}
-            type="file"
-            multiple={b.chooser.multiple}
-            className="hidden"
-            onChange={async (e) => {
-              const files = Array.from(e.target.files || [])
-              e.target.value = ''
-              if (!files.length) return
-              setSending(true)
-              try {
-                await giveBrowserFiles(profile, nav, files)
-              } catch (err) {
-                say((err as Error).message || t('browser.chooser.failed'))
-              } finally {
-                setSending(false)
-              }
-            }}
-          />
-          <Button size="sm" className="h-7" disabled={sending} onClick={() => filePick.current?.click()} data-testid="browser-chooser-pick">
-            {sending ? <Loader2 className="animate-spin" /> : <Paperclip />} {t('browser.chooser.pick')}
-          </Button>
-          <Button size="sm" variant="ghost" className="h-7" onClick={() => vncDo(profile, nav, 'chooser').catch(() => {})}>
-            {t('common.cancel')}
-          </Button>
-        </div>
-      )}
 
       {/* the screen */}
       <div ref={area} className="relative grid min-h-0 flex-1 place-items-center overflow-hidden bg-fill-1">
@@ -505,6 +430,101 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
             ↵
           </Button>
         </form>
+      )}
+
+      {/* the dock: what Claude asks (or a page's file window, or what the person can do) and Hand back, always at the
+          bottom, always the same height and the button always at the same place: nothing above the screen comes and
+          goes, so the remote window never changes size for it. On a phone: the text above, the controls below. */}
+      {running && (
+        <div
+          className={cn(
+            'relative flex h-[5.5rem] shrink-0 flex-col justify-center gap-1.5 border-t px-3 py-2 text-[13px] sm:h-12 sm:flex-row sm:items-center sm:gap-3 sm:py-0',
+            chooser ? 'bg-primary/8' : ask ? 'bg-warning/10' : me ? 'bg-primary/8' : 'bg-background',
+          )}
+          data-testid="browser-vnc-dock"
+        >
+          {open && dockText && (
+            <div className="absolute inset-x-2 bottom-full z-20 mb-2 max-h-60 overflow-auto rounded-lg border bg-background p-3 text-[13px] shadow-lg" onClick={() => setOpen(false)} data-testid="browser-vnc-dock-full">
+              {dockText}
+            </div>
+          )}
+          <button
+            type="button"
+            className="flex min-w-0 items-center gap-2 text-left sm:flex-1"
+            onClick={() => setOpen((v) => !v)}
+            title={typeof dockText === 'string' ? dockText : undefined}
+            data-testid="browser-vnc-ask"
+          >
+            {chooser ? <Paperclip className="size-4 shrink-0 text-primary" /> : <Hand className={cn('size-4 shrink-0', ask ? 'text-warning' : me ? 'text-primary' : 'text-muted-foreground')} />}
+            <span className={cn('min-w-0 truncate', !ask && !me && !chooser && 'text-muted-foreground')}>
+              {chooser ? (
+                t(chooser.multiple ? 'browser.chooser.many' : 'browser.chooser.one')
+              ) : ask ? (
+                <>
+                  <span className="font-medium">{who ? t('browser.ask.whoNeeds', { name: who }) : t('browser.ask.title')}</span> {ask.reason}
+                </>
+              ) : me ? (
+                <span className="font-medium">{t('browser.youHaveTab')}</span>
+              ) : b?.busy ? (
+                t('browser.claudeDriving')
+              ) : (
+                t('browser.vnc.dockIdle')
+              )}
+            </span>
+          </button>
+          <div className="flex min-w-0 items-center gap-2">
+            {chooser ? (
+              <>
+                <input
+                  ref={filePick}
+                  type="file"
+                  multiple={chooser.multiple}
+                  className="hidden"
+                  onChange={async (e) => {
+                    const files = Array.from(e.target.files || [])
+                    e.target.value = ''
+                    if (!files.length) return
+                    setSending(true)
+                    try {
+                      await giveBrowserFiles(profile, nav, files)
+                    } catch (err) {
+                      say((err as Error).message || t('browser.chooser.failed'))
+                    } finally {
+                      setSending(false)
+                    }
+                  }}
+                />
+                <Button size="sm" variant="outline" className="h-8 min-w-0 flex-1 sm:flex-none" disabled={sending} onClick={() => filePick.current?.click()} data-testid="browser-chooser-pick">
+                  {sending ? <Loader2 className="animate-spin" /> : <Paperclip />} {t('browser.chooser.pick')}
+                </Button>
+                <Button size="sm" variant="ghost" className="h-8 shrink-0" onClick={() => vncDo(profile, nav, 'chooser').catch(() => {})}>
+                  {t('common.cancel')}
+                </Button>
+              </>
+            ) : ask ? (
+              <>
+                <Input
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handBack('done')}
+                  placeholder={t('browser.ask.note')}
+                  aria-label={t('browser.ask.note')}
+                  maxLength={500}
+                  className="h-8 min-w-0 flex-1 text-[13px] sm:w-56 sm:flex-none"
+                  data-testid="browser-ask-note"
+                />
+                <Button size="sm" variant="ghost" className="h-8 shrink-0 max-sm:px-2" disabled={busy} onClick={() => handBack('skip')} title={t('browser.ask.skip')} aria-label={t('browser.ask.skip')} data-testid="browser-ask-skip">
+                  <SkipForward /> <span className="max-sm:hidden">{t('browser.ask.skip')}</span>
+                </Button>
+              </>
+            ) : (
+              <span className="flex-1 sm:hidden" />
+            )}
+            <Button size="sm" className="h-8 shrink-0" loading={busy} disabled={!ask && !me} onClick={() => handBack(ask ? 'done' : 'release')} data-testid="browser-handback">
+              {t('browser.handBackToHarness')}
+            </Button>
+          </div>
+        </div>
       )}
 
       {/* status bar: a word about what just happened, memory, Stop */}

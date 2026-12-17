@@ -6984,6 +6984,7 @@ export const en = {
   // noVNC display of the Harness Browser
   'browser.vnc.newTab': "Open in a tab",
   'browser.vnc.copy': "Copy the link",
+  'browser.vnc.dockIdle': 'Click in the page to use it yourself.',
   'browser.vnc.copied': "Link copied",
   'browser.vnc.paste': "Paste",
   'browser.vnc.pasteTitle': "Paste your clipboard into the browser",

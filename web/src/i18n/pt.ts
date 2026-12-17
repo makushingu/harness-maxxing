@@ -6927,6 +6927,7 @@ export const pt: Record<keyof typeof en, string> = {
   "show.accounts.body": "Ative Contas aqui: cada pessoa recebe seu próprio Harness neste servidor, em um contêiner separado que você gerencia pela nova página Contas.",
   "browser.vnc.newTab": "Abrir em uma aba",
   "browser.vnc.copy": "Copiar o link",
+  "browser.vnc.dockIdle": "Clique na página para usá-la você mesmo.",
   "browser.vnc.copied": "Link copiado",
   "browser.vnc.paste": "Colar",
   "browser.vnc.pasteTitle": "Colar a sua área de transferência no navegador",

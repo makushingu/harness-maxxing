@@ -6927,6 +6927,7 @@ export const ja: Record<keyof typeof en, string> = {
   "show.accounts.body": "ここでアカウントをオンにすると、このサーバー上で各自が専用の Harness を、別々のコンテナで利用できます。コンテナは新しいアカウントページから管理できます。",
   "browser.vnc.newTab": "タブで開く",
   "browser.vnc.copy": "リンクをコピー",
+  "browser.vnc.dockIdle": "ページ内をクリックすると、自分で操作できます。",
   "browser.vnc.copied": "リンクをコピーしました",
   "browser.vnc.paste": "貼り付け",
   "browser.vnc.pasteTitle": "クリップボードの内容をブラウザーに貼り付ける",
