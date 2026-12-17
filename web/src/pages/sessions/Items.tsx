@@ -747,7 +747,7 @@ function ToolCard({ item, live }: { item: Extract<Item, { kind: 'tool' }>; live:
   const stats = diff ? (kind === 'write' ? { add: writeLines, del: 0 } : diffStats(diff)) : null
   const authServer = authServerOf(use)
   const name = toolName(use.name, kind, use.server)
-  const { topicDir = null, wsRoot = null } = React.useContext(ItemContext)
+  const { topicDir = null, wsRoot = null, path: sessionPath } = React.useContext(ItemContext)
   const bases = { topicDir, wsRoot }
   const file = typeof input.file_path === 'string' ? input.file_path : typeof input.notebook_path === 'string' ? input.notebook_path : null
   // Full one-line description (server summaries are cut at 120 chars: rebuild file ones from the input).
@@ -798,7 +798,7 @@ function ToolCard({ item, live }: { item: Extract<Item, { kind: 'tool' }>; live:
         </span>
         <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} />
       </button>
-      {authServer && <McpAuthButton server={authServer} />}
+      {authServer && <McpAuthButton server={authServer} folder={sessionPath} />}
       {open && (
         <div className="grid gap-2 border-t bg-sunken p-2.5">
           <Sensitive block>

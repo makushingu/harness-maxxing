@@ -4,16 +4,22 @@ import { useMcp } from '@/lib/queries'
 import { useT } from '@/i18n'
 import { Button } from '@/components/ui'
 import { ConnectDialog } from './ConnectDialog'
+import { serversFor } from './visible'
 
 // a server's name as tool names carry it: every character outside [A-Za-z0-9_-] turned into "_"
 const norm = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, '_')
 
 /** In the chat: the agent asked to sign in to an MCP server -> one button opens the connection steps right here. */
-export function McpAuthButton({ server }: { server: string }) {
+/** `folder`: the session's (workspace-relative); two servers of one name in two topics: this folder's is the one. */
+export function McpAuthButton({ server, folder }: { server: string; folder?: string }) {
   const t = useT()
   const { data } = useMcp()
   const [open, setOpen] = React.useState(false)
-  const found = (data?.servers || []).filter((s) => (s.type === 'http' || s.type === 'sse') && norm(s.name) === norm(server))
+  const all = data?.servers || []
+  const named = (list: typeof all) => list.filter((s) => (s.type === 'http' || s.type === 'sse') && norm(s.name) === norm(server))
+  // the session's folder unknown, or none of its servers has that name: any server of the name, as before
+  const mine = folder ? named(serversFor(all, folder)) : []
+  const found = mine.length ? mine : named(all)
   const target = found.find((s) => s.state === 'needs_auth') || found[0]
   if (!target) return null
   return (
