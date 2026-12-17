@@ -1,4 +1,4 @@
-"""Saying hello to the authors (optional, fair source: nobody has to). See docs/user/23-license.md.
+"""Saying hello to the authors (optional: nobody has to). See docs/user/23-license.md.
 
 Two independent choices, kept in config.json "register":
 - count: an anonymous daily signal, so the authors know how many servers run, which versions (security alerts),

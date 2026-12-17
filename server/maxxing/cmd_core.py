@@ -1795,7 +1795,7 @@ def check_update_signature(always: bool = False) -> Check | None:
 def check_license() -> Check:
     from . import license
     st = license.status()
-    if not st["enabled"]:                              # no license needed (fair source): git or a local copy
+    if not st["enabled"]:                              # no license needed (AGPL): git or a local copy
         if update_source() == "git":
             return _c("license", INFO, "updates from the git repository (no license needed)")
         return _c("license", INFO, "no license needed (local copy: updates come from a newer copy)")
@@ -2298,7 +2298,7 @@ def _update_code(a) -> int:
              f"{config.CODE} rebase --abort)")
         return 1
     from . import license
-    if license.enabled():                              # fair source: an install still on archives moves to git first
+    if license.enabled():                              # open source: an install still on archives moves to git first
         dirty = [f for f in customs.dirty_files() if not f.startswith("web/dist/")]
         if dirty and not _autosave(dirty):             # the move needs a clean tree: keep them as a customization
             return 1

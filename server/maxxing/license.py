@@ -116,7 +116,7 @@ def _git(code: Path, *args: str, env: dict | None = None, timeout: float = 120) 
     return p.stdout.strip()
 
 
-# ---- move to git (fair source) -----------------------------------------------------------------
+# ---- move to git (public repo) -----------------------------------------------------------------
 GIT_URL = os.environ.get("MAXXING_GIT_URL", "https://github.com/makushingu/harness-maxxing.git")
 GIT_BRANCH = "stable"
 PRE_GIT_REF = "refs/maxxing/pre-git"          # HEAD before the move (to inspect or go back by hand)
@@ -133,7 +133,7 @@ _move_lock = threading.Lock()
 
 
 def move_to_git(code: Path | None = None) -> dict:
-    """Harness Maxxing is fair source: a licensed install leaves the signed archives for the public repository.
+    """Harness Maxxing is open source (AGPL-3.0): a licensed install leaves the signed archives for the public repository.
     The code directory gets `origin` = GIT_URL, its branch becomes `stable` at the same version (the GitHub commit
     with the same files, else the same version number) with the customizations rebased on top, and the activation
     token is forgotten. Then `maxxing update` works as on any git install.

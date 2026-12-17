@@ -45,9 +45,9 @@ Multi-user accounts and roles, Windows/macOS servers, Docker image (2.1 candidat
 (Voice messages were moved into 2.0: speech-to-text on the server - local Whisper, Groq or OpenAI.)
 
 ## 2. Distribution prerequisites
-1. **License:** fair source (`LICENSE`, Harness Maxxing Fair Source License 1.0): free use, modification, forks and
-   redistribution; one legal entity per organisation; selling, paid offers, paid hosting and the name / logo need
-   the owners' written consent. Contributions under `CLA.md`.
+1. **License:** GNU AGPL v3 only (`LICENSE`, notices in `NOTICE.md`): free use, modification, forks and
+   redistribution for everyone; a modified version offered over a network must publish its source. The name and
+   logo are trademarks, not covered by the license. Contributions under `CLA.md`.
 2. **Distribution:** the default install clones the public git repository (no key, no token) and updates from it.
    Installs made with a license key before 2.0.0a87 got signed release tarballs; their old code still downloads
    the newest one, and once it runs this code they move to the public repository by themselves

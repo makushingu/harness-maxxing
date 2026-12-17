@@ -477,7 +477,7 @@ async def _after_update() -> None:
     except Exception as e:  # noqa: BLE001
         log.warning("after-update checks failed: %s", e)
     from .. import license
-    if license.enabled():                              # fair source: leave the signed archives for git (a87)
+    if license.enabled():                              # open source: leave the signed archives for git (a87)
         await _move_to_git()
 
 

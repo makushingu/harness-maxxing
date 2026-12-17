@@ -1091,7 +1091,7 @@ def test_a_new_install_ends_jobs_background_programs(env):
 
 
 def test_no_license_is_never_a_warning(env, tmp_path, monkeypatch, capsys):
-    """Fair source: a server without a license key is normal - doctor says where the
+    """Open source: a server without a license key is normal - doctor says where the
     updates come from (git or a local copy), never a warning asking for a key."""
     code = tmp_path / "code"
     code.mkdir()
