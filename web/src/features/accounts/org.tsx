@@ -74,7 +74,9 @@ export function Organization({ st }: { st: HubStatus }) {
   const users = (st.accounts || []).filter((a) => a.claude === 'org').length
   const toggleKey = async (n: string, on: boolean) => {
     if (!on && !gone.includes(n) && !(await confirm({ title: t('accounts.keys.removeTitle', { name: n }), description: t('accounts.keys.removeDesc'), destructive: true, confirmText: t('accounts.keys.remove') }))) return
-    save.mutate({ keys: on ? [...org.keys, n] : org.keys.filter((k) => k !== n) }, done)
+    // the keys deleted from the vault go too: the server refuses the whole list while one of them is in it
+    const kept = org.keys.filter((k) => k !== n && !gone.includes(k))
+    save.mutate({ keys: on ? [...kept, n] : kept }, done)
   }
   const saveOrg = () => {
     const body: { name?: string; domain?: string } = {}
