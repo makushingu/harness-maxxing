@@ -318,11 +318,12 @@ function Workspace() {
   const defaultTopic = currentTopic ?? topics[0]?.path ?? null
   const newInCurrent = () => defaultTopic !== null && newSession(defaultTopic)
 
-  // shared=1: another app shared a text, a link or files to the installed one (service worker -> pwa/share.ts). A new
+  // shared=<id>: another app shared a text, a link or files to the installed one (service worker -> pwa/share.ts). A new
   // session of the current topic opens with them in its composer; nothing is sent before the user sends it.
   React.useEffect(() => {
-    if (params.get('shared') !== '1' || defaultTopic === null) return
-    void takeShare().then((s) => {
+    const shared = params.get('shared')
+    if (!shared || defaultTopic === null) return
+    void takeShare(shared).then((s) => {
       if (!s) return navigate('/sessions', { replace: true })    // read already (a reload): only the address is tidied
       if (s.text) prefillDraft(`new:${defaultTopic}`, s.text)
       giveFiles(`new:${defaultTopic}`, s.files)

@@ -293,7 +293,7 @@ def test_the_installed_app_is_a_share_target():
         assert (st["action"], st["method"], st["enctype"]) == ("/share", "POST", "multipart/form-data"), f.name
         assert st["params"]["files"][0]["name"] == "files" and {"title", "text", "url"} <= set(st["params"])
     src = SW.read_text()
-    assert "pathname === '/share'" in src and "Response.redirect('/sessions?shared=1', 303)" in src
+    assert "pathname === '/share'" in src and "Response.redirect(`/sessions?shared=${id}`, 303)" in src
     assert ".slice(0, 10)" in src
     take = (web / "src" / "pwa" / "share.ts").read_text()
     assert take.index("isStandalone()") < take.index("cache.match('/__share/meta')")

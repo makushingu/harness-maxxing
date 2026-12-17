@@ -54,18 +54,20 @@ const bypass = (url) => url.pathname.startsWith('/api/') || url.pathname === '/a
 // user sends the message.
 const SHARE = 'mx-share'
 const keepShare = async (req) => {
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
   try {
     const form = await req.formData()
     const files = form.getAll('files').filter((f) => f && typeof f === 'object' && 'name' in f).slice(0, 10)
     const words = ['title', 'text', 'url'].map((k) => String(form.get(k) || '').trim()).filter((v, i, a) => v && a.indexOf(v) === i)
-    await caches.delete(SHARE)
-    const cache = await caches.open(SHARE)
+    // One cache per share, named in the redirect: a second share arriving while the app reads the first one
+    // neither replaces nor deletes it (web/src/pwa/share.ts)
+    const cache = await caches.open(`${SHARE}-${id}`)
     for (let i = 0; i < files.length; i++) await cache.put(`/__share/${i}`, new Response(files[i]))
     await cache.put('/__share/meta', new Response(JSON.stringify({ text: words.join('\n'), files: files.map((f) => ({ name: f.name || 'file', type: f.type || '' })) })))
   } catch (e) {
     /* nothing kept: the app opens anyway */
   }
-  return Response.redirect('/sessions?shared=1', 303)
+  return Response.redirect(`/sessions?shared=${id}`, 303)
 }
 
 self.addEventListener('fetch', (event) => {
