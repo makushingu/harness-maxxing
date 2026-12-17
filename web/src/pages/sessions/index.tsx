@@ -220,14 +220,21 @@ function Workspace() {
     const f = useSessionsUI.getState().cols.find((c) => c.key === useSessionsUI.getState().focused)
     const show = params.get('show')
     const keep = show ? `&show=${show}` : ''
-    if (f?.kind === 'new') {
+    // a project or topic asked (path=, e.g. the Sessions button of a task project): what is shown is in it, its most
+    // recent session first
+    const want = params.get('path')
+    const within = (p: string) => !want || p === want || p.startsWith(`${want}/`)
+    if (f?.kind === 'new' && within(f.path)) {
       navigate(`/sessions?path=${encodeURIComponent(f.path)}&new=1${keep}`, { replace: true })
       return
     }
+    const pick = (s: Session | undefined | false) => (s && within(s.path) ? s : undefined)
+    const recent = [...sessions].sort((a, b) => b.updated - a.updated)
     const last =
-      (f?.kind === 'session' && sessions.find((s) => s.id === f.id)) ||
-      (shared?.front && sessions.find((s) => s.id === shared.front)) ||
-      [...sessions].sort((a, b) => b.updated - a.updated)[0]
+      pick(f?.kind === 'session' && sessions.find((s) => s.id === f.id)) ||
+      pick(shared?.front ? sessions.find((s) => s.id === shared.front) : undefined) ||
+      recent.find((s) => within(s.path)) ||
+      recent[0]
     if (last) navigate(`/sessions?path=${encodeURIComponent(last.path)}&session=${last.id}${keep}`, { replace: true })
   }, [mobile, location.search, !!sessions, sharedPending]) // eslint-disable-line react-hooks/exhaustive-deps
 
