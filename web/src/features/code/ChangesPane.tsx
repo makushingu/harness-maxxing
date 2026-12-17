@@ -340,6 +340,12 @@ function GitActions({ sid, scope, repo, st }: { sid: string; scope: ChangesScope
   /** The verification failed before this push / pull request: the user may send it anyway. */
   const [anyway, setAnyway] = React.useState<null | { what: 'push' | 'pr'; push: boolean }>(null)
   const [branching, setBranching] = React.useState(false)
+  // after a commit the repository may leave the list ("Uncommitted": nothing left to commit) and this block with it
+  const mounted = React.useRef(true)
+  React.useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const [branch, setBranch] = React.useState('')
   const box = React.useRef<HTMLTextAreaElement>(null)
   const { show } = useFileViewer()
@@ -389,7 +395,9 @@ function GitActions({ sid, scope, repo, st }: { sid: string; scope: ChangesScope
       setBusy(null)
     }
     if (ok) await deliver(what, push)
-    else setAnyway({ what, push })
+    else if (mounted.current) setAnyway({ what, push })
+    // this block is gone: the failure and "anyway" are said in a toast instead of being lost
+    else toast.action(t('code.verify.failedBefore'), undefined, { label: t(what === 'pr' ? 'code.verify.prAnyway' : 'code.verify.pushAnyway'), onClick: () => void deliver(what, push) }, 15_000)
   }
   const commit = async (then: Act) => {
     if (!msg.trim()) return void propose()
