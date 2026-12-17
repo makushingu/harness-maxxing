@@ -106,6 +106,8 @@ function DeskCard({ it, w, index, area, onChange, onRemove }: { it: DeskWidget; 
     if (!node) return
     if (mode === 'size') e.preventDefault()
     const handle = e.currentTarget
+    // taken at once: a pointer that leaves the small handle before the 5 px of a drag still sends its moves and its release here
+    handle.setPointerCapture(e.pointerId)
     const sx = e.clientX
     const sy = e.clientY
     let cur = { x, y, ...box }
@@ -121,7 +123,6 @@ function DeskCard({ it, w, index, area, onChange, onRemove }: { it: DeskWidget; 
       if (!moved) {
         if (Math.abs(dx) + Math.abs(dy) < 5) return
         moved = true
-        handle.setPointerCapture(ev.pointerId)
         node.dataset.drag = ''
       }
       cur =
