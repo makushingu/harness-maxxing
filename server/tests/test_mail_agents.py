@@ -403,6 +403,34 @@ def test_a_restart_after_a_send_from_the_page_never_lets_allow_send_it_again(cli
     assert after == ["sent"] and len(smtp.messages) == 1 and not outbox.pending()
 
 
+def test_the_same_draft_sent_from_two_tabs_at_once_goes_out_once(client, box, monkeypatch, capsys, smtp):
+    import json
+    import threading
+    from maxxing.mail import send as msend
+    _grant(client, rights=["read", "send"])
+    _as_agent(monkeypatch)
+    _cli(capsys, "write", "--to", "bob@x.org", "-s", "S", "--send", stdin="x", monkeypatch=monkeypatch)
+    [w] = outbox.pending()
+    real, entered, go = msend.send, threading.Event(), threading.Event()
+
+    def slow(*a, **kw):                                 # the first tab's send is still talking to the SMTP server
+        if not entered.is_set():
+            entered.set()
+            go.wait(10)
+        return real(*a, **kw)
+    monkeypatch.setattr(msend, "send", slow)
+    body = {"data": json.dumps({"to": ["bob@x.org"], "subject": "S", "text": "x", "draft": w["draft"]})}
+    out = []
+    first = threading.Thread(target=lambda: out.append(client.post("/api/mail/me-example/send", data=body).status_code))
+    first.start()
+    assert entered.wait(10)
+    second = client.post("/api/mail/me-example/send", data=body)
+    go.set()
+    first.join(30)
+    assert (out, second.status_code) == ([200], 409) and second.json()["error"] == "sending"
+    assert len(smtp.messages) == 1 and not outbox.pending()
+
+
 def test_a_draft_changed_by_the_owner_is_never_sent_twice(client, box, monkeypatch, capsys, smtp):
     import json
     _grant(client, rights=["read", "send"])

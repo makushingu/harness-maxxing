@@ -449,6 +449,11 @@ async def _draft_and_files(data: str, files: list[UploadFile]) -> tuple[dict, li
     return draft, out
 
 
+# drafts being sent from the page, (account, folder, uid): a second tab sending the same draft meanwhile gets a 409
+_sending_drafts: set[tuple[str, str, int]] = set()
+_sending_drafts_lock = threading.Lock()
+
+
 @router.post("/{acc_id}/send", **_FORM)
 async def post_send(acc_id: str, data: str = Form(...), files: list[UploadFile] = File(default=[])):
     """multipart: `data` = JSON {to, cc, bcc, subject, text, in_reply_to, references, reply: {folder, uid},
@@ -458,6 +463,24 @@ async def post_send(acc_id: str, data: str = Form(...), files: list[UploadFile] 
     d = draft.get("draft") or {}
     acc = _acc(acc_id)
     mine = isinstance(d, dict) and bool(d.get("uid"))  # a draft an agent wrote, sent by the owner from the page
+    try:
+        key = (acc_id, str(d.get("folder") or ""), int(d["uid"])) if mine else None
+    except (ValueError, TypeError, OverflowError):     # a badly typed draft: send.send refuses it (400)
+        key = None
+    if key is None:
+        return await _send(acc_id, acc, draft, d, fs, False)
+    with _sending_drafts_lock:
+        if key in _sending_drafts:
+            raise HTTPException(409, detail={"error": "sending", "message": "this draft is already being sent"})
+        _sending_drafts.add(key)
+    try:
+        return await _send(acc_id, acc, draft, d, fs, True)
+    finally:
+        with _sending_drafts_lock:
+            _sending_drafts.discard(key)
+
+
+async def _send(acc_id: str, acc: dict, draft: dict, d: dict, fs: list, mine: bool):
     held: list[dict] = []
     if mine:                                            # its request is held meanwhile: Allow never sends it again
         with contextlib.suppress(Exception):
