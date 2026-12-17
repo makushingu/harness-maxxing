@@ -35,6 +35,8 @@ def _configure(p) -> None:
     s.add_argument("--json", action="store_true")
     s = sub.add_parser("add", help="a one-time code to connect a device (15 min)")
     s.add_argument("--os", choices=["linux", "darwin", "windows", "android"], default="")
+    s.add_argument("--url", default="", help="the address the device reaches this server at (default: the public "
+                                              "address of Settings)")
     s = sub.add_parser("confirm", help="accept a device waiting (or --refuse it)")
     s.add_argument("id")
     s.add_argument("--refuse", action="store_true")
@@ -70,10 +72,23 @@ def _ago(t: float | None) -> str:
         f"{s // 86400} d ago"
 
 
-def _server_url() -> str:
+def _server_url(url: str = "") -> str:
     from . import config
-    base = (config.load_config().get("public_url") or "").rstrip("/")
+    base = (url or config.load_config().get("public_url") or "").strip().rstrip("/")
     return base or f"http://{config.local_host()}:{config.local_port()}"
+
+
+def _local_only(url: str) -> bool:
+    """An address that leads back to the device itself (127.0.0.1, localhost, ::1), not to this server."""
+    import ipaddress
+    from urllib.parse import urlsplit
+    host = (urlsplit(url).hostname or "").lower()
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def _handler(a) -> int:
@@ -124,7 +139,11 @@ def _handler(a) -> int:
                 print("Devices are off: maxxing devices enable", file=sys.stderr)
                 return 1
             inv = store.new_invite(a.os)
-            base, code = _server_url(), inv["code"]
+            base, code = _server_url(getattr(a, "url", "")), inv["code"]
+            if _local_only(base):
+                print(f"Warning: {base} only works on this server itself, not from another device. Give the address "
+                      "the device reaches this server at: maxxing devices add --url https://ui.example.com (or set the "
+                      "public address of Harness).", file=sys.stderr)
             cmds = dist.commands(base, code)
             print(f"Code {code} - valid 15 minutes, once. Do not share it.")
             if a.os in ("", "linux", "darwin"):

@@ -1290,3 +1290,14 @@ def test_a_secret_ask_never_replaces_a_key_created_while_it_waited(monkeypatch):
         asyncio.run(go())
     finally:
         vault.delete("API_TOKEN")
+
+
+def test_cli_add_warns_of_a_local_only_address_and_takes_url(dv, capsys):
+    from maxxing import cli, config
+    config.update_config(public_url="", bind="0.0.0.0")
+    assert cli.main(["devices", "add", "--os", "android"]) == 0
+    out = capsys.readouterr()
+    assert "only works on this server" in out.err
+    assert cli.main(["devices", "add", "--os", "android", "--url", "https://ui.example.com/"]) == 0
+    out = capsys.readouterr()
+    assert "https://ui.example.com/link/" in out.out and "only works" not in out.err
