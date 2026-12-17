@@ -311,6 +311,21 @@ class Pool:
         await asyncio.to_thread(b.tabs.save)
         log.info("Harness Browser profile %s stopped (%s)", pid, why or "asked")
 
+    async def stop_other_display(self, display: str) -> None:
+        """The screen was installed: the running profiles shown another way that nobody uses stop (their next use
+        starts them with it). Checked again under the start lock: one that got busy or started meanwhile stays."""
+        from . import asks
+
+        def idle(b: Browser) -> bool:
+            return b.state == "running" and b.display != display and not b.busy() \
+                and not asks.pending_for_profile(b.pid)
+        for b in [b for b in self.running() if idle(b)]:
+            async with self._start_lock:
+                if self.browsers.get(b.pid) is not b or not idle(b):
+                    continue
+                await self._stop_locked(b.pid, "its screen was installed")
+            self._changed()
+
     async def stop_all(self) -> None:
         """Every profile at once (the server gives them one deadline): a slow one never keeps the others running."""
         async with self._start_lock:

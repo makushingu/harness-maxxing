@@ -4047,3 +4047,39 @@ def test_the_server_stopping_stops_every_browser_at_once_and_kills_what_is_cut_s
     assert sorted(started) == ["a", "b", "c"] and set(killed) == {"a", "b", "c"}     # all asked, none left running
     assert took < 2 and not p.browsers
     assert all(not b.proxy.listening and b.turns["s"].child.proc.returncode == -9 for b in bs)
+
+
+def test_installing_the_screen_stops_only_profiles_still_idle_once_the_start_lock_is_taken(monkeypatch):
+    """After the screen install, a profile shown another way restarts at its next use - unless it is starting, busy,
+    asked something, or became busy while another profile's start held the lock."""
+    from types import SimpleNamespace
+
+    from maxxing.browser import asks, pool as pool_mod
+
+    stopped: list[str] = []
+    monkeypatch.setattr(asks, "pending_for_profile", lambda pid: pid == "asked")
+
+    def fake(pid, state="running", display="headless"):
+        b = SimpleNamespace(pid=pid, state=state, display=display, turns={}, watcher=None, control={})
+        b.busy = lambda: bool(b.turns or b.control)
+        return b
+
+    async def go():
+        p = pool_mod.Pool()
+
+        async def stop_locked(pid, why):
+            stopped.append(pid)
+            p.browsers.pop(pid, None)
+        p._stop_locked = stop_locked
+        for b in (fake("late"), fake("idle"), fake("starting", "starting"), fake("asked"), fake("shown", display="vnc")):
+            p.browsers[b.pid] = b
+        busy = fake("busy")
+        busy.turns = {"s": object()}
+        p.browsers["busy"] = busy
+        async with p._start_lock:                            # another profile is starting
+            task = asyncio.create_task(p.stop_other_display("vnc"))
+            await asyncio.sleep(0.05)
+            p.browsers["late"].turns = {"s2": object()}      # a turn took it meanwhile
+        await task
+    asyncio.run(go())
+    assert stopped == ["idle"]

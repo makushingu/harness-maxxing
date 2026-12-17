@@ -186,12 +186,9 @@ async def put_settings(body: dict) -> dict:
 async def _apply_display() -> None:
     """The screen was just installed (setup): a running profile nobody uses restarts with a real window at its next
     use (a busy one keeps the live view until it sleeps)."""
-    p = pool_mod.pool()
     now = await asyncio.to_thread(browser.display)
-    for b in list(p.running()):
-        if b.display != now and not b.busy():
-            with contextlib.suppress(Exception):
-                await p.stop(b.pid, "its screen was installed")
+    with contextlib.suppress(Exception):
+        await pool_mod.pool().stop_other_display(now)
 
 
 class SetupIn(BaseModel):
