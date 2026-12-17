@@ -95,6 +95,11 @@ function TestResult({ test, className }: { test: BrowserExitTest | null | undefi
 function TestBlock({ id, last }: { id: string; last: BrowserExitTest | null | undefined }) {
   const t = useT()
   const test = useTestExit()
+  // a change of the exit's settings makes the server forget its test: the result of this page's test goes with it
+  const reset = test.reset
+  React.useEffect(() => {
+    if (!last) reset()
+  }, [last, reset])
   return (
     <div className="grid gap-2">
       <div className="flex items-center gap-2">
