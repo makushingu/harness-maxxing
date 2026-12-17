@@ -1,0 +1,1 @@
+var e=1e5;function t(e,t=2e3){let n=[],r=``,i=0;for(let a of e){if(i+a.length>1e5)break;r.length+a.length>t&&(n.push(r),r=``),r+=a,i+=a.length}return r&&n.push(r),n}export{t as n,e as t};
