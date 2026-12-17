@@ -122,3 +122,16 @@ def test_front_matter_decodes_the_yaml_quote_escapes():
     from maxxing import skills
     assert skills._front("---\ndescription: 'it''s ok'\n---\n") == {"description": "it's ok"}
     assert skills._front('---\ndescription: "say \\"hi\\" \\\\ now"\n---\n') == {"description": 'say "hi" \\ now'}
+
+
+def test_the_engine_catalogue_reads_folded_values_and_leaves_manual_skills_out(mx, monkeypatch):
+    from maxxing import config
+    from maxxing.engines import skills as eskills
+    d = mx["ws"] / ".claude" / "skills"
+    for name, body in (("manual", "description: >-\n  Deploy the site\n  to prod\ndisable-model-invocation: true\n"),
+                       ("auto", "description: >-\n  Write the\n  weekly report\n")):
+        (d / name).mkdir(parents=True)
+        (d / name / "SKILL.md").write_text(f"---\nname: {name}\n{body}---\nbody\n")
+    monkeypatch.setattr(config, "claude_dir", lambda: mx["tmp"] / "no-claude")
+    text = eskills.catalogue(str(mx["ws"]))
+    assert "manual" not in text and "- auto: Write the weekly report (" in text

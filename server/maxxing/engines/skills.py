@@ -5,7 +5,6 @@ when a task matches, as Claude Code does (only the names and descriptions are se
 from __future__ import annotations
 
 import os
-import re
 import stat
 from pathlib import Path
 
@@ -16,13 +15,9 @@ INTRO = ("## Skills\nSkills are written procedures for specific tasks. When a ta
 
 
 def _front(text: str) -> dict:
-    m = re.match(r"^---\s*\n(.*?)\n---", text, re.S)
-    out: dict = {}
-    for line in (m.group(1) if m else "").splitlines():
-        k, _, v = line.partition(":")
-        if v and k.strip() in ("name", "description"):
-            out[k.strip()] = v.strip().strip("\"'")
-    return out
+    """The front matter as Settings -> Skills reads it (folded values, top-level keys only)."""
+    from maxxing.skills import _front as front
+    return front(text)
 
 
 def _head(f: Path, n: int = 4000) -> str:
@@ -61,6 +56,9 @@ def found(cwd: str) -> dict[str, dict]:
             try:
                 fm = _front(_head(f))
             except OSError:
+                continue
+            if fm.get("disable-model-invocation", "").lower() == "true":
+                out.pop(fm.get("name") or s.name, None)    # only started by /name: never offered to an engine
                 continue
             name = fm.get("name") or s.name
             out[name] = {"description": (fm.get("description") or "")[:MAX_DESC], "path": str(f)}
