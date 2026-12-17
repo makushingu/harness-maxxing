@@ -4799,6 +4799,7 @@ export const fr: Record<keyof typeof en, string> = {
   'shot.working': "Capture…",
   'shot.done': "Capture téléchargée",
   'shot.doneParts': "Session longue : {count} images téléchargées",
+  'shot.partial': "Le début de la session n'a pas pu être chargé : la capture ne montre que ce qui était affiché",
   'shot.failed': "La capture a échoué",
   'shot.ready': "Capture prête",
   'shot.save': "Enregistrer",

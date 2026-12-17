@@ -4768,6 +4768,7 @@ export const it: Record<keyof typeof en, string> = {
   "shot.working": "Cattura in corso…",
   "shot.done": "Schermata scaricata",
   "shot.doneParts": "Sessione lunga: {count} immagini scaricate",
+  "shot.partial": "The start of the session could not be loaded: the capture shows only what was displayed",
   "shot.failed": "Cattura non riuscita",
   "shot.ready": "Schermata pronta",
   "shot.save": "Salva",

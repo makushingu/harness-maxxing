@@ -4768,6 +4768,7 @@ export const pt: Record<keyof typeof en, string> = {
   "shot.working": "Capturando…",
   "shot.done": "Captura de tela baixada",
   "shot.doneParts": "Sessão longa: {count} imagens baixadas",
+  "shot.partial": "The start of the session could not be loaded: the capture shows only what was displayed",
   "shot.failed": "A captura de tela falhou",
   "shot.ready": "Captura de tela pronta",
   "shot.save": "Salvar",

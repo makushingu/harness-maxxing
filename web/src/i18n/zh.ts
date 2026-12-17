@@ -4768,6 +4768,7 @@ export const zh: Record<keyof typeof en, string> = {
   "shot.working": "正在截取…",
   "shot.done": "截图已下载",
   "shot.doneParts": "会话较长：已下载 {count} 张图片",
+  "shot.partial": "The start of the session could not be loaded: the capture shows only what was displayed",
   "shot.failed": "截图失败",
   "shot.ready": "截图已就绪",
   "shot.save": "保存",

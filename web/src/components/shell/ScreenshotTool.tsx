@@ -118,15 +118,20 @@ async function render(node: Element, w: number, h: number): Promise<Blob[]> {
 }
 
 /** The whole conversation of a thread (`[data-thread]`): its "Show earlier" row (Thread.tsx) is pressed until there is
- *  none (local pages, then the server's), then its content is drawn. */
-async function shootThread(thread: Element, loaded: () => void): Promise<Blob[]> {
+ *  none (local pages, then the server's), then its content is drawn. `partial`: the start could not be loaded
+ *  (the history is in error, or still has earlier messages after 2 minutes): what is shown is drawn anyway. */
+async function shootThread(thread: Element, loaded: () => void, partial: () => void): Promise<Blob[]> {
   const until = Date.now() + 120_000
-  for (let gone = 0; gone < 3 && Date.now() < until; ) {
+  let gone = 0
+  while (gone < 3 && Date.now() < until) {
     const btn = thread.querySelector<HTMLButtonElement>('[data-capture-earlier] button')
-    gone = btn ? 0 : gone + 1
+    // no button counts only once the history is loaded (it is absent too while it loads or after an error)
+    gone = btn || thread.getAttribute('data-status') !== 'ready' ? 0 : gone + 1
     if (btn && !btn.disabled) btn.click()
+    if (thread.getAttribute('data-status') === 'error') break
     await new Promise(requestAnimationFrame)
   }
+  if (gone < 3) partial()
   loaded()
   const content = thread.firstElementChild!
   return render(content, content.scrollWidth, content.scrollHeight)
@@ -161,11 +166,12 @@ export function ScreenshotTool() {
   const target = chain[Math.min(depth, chain.length - 1)]
   const box = React.useMemo(() => (target ? boxOf(target) : null), [target])
 
-  const run = async (job: () => Promise<Blob[]>, base: string) => {
+  const run = async (job: () => Promise<Blob[]>, base: string, partial?: { current: boolean }) => {
     if (busy) return
     setBusy('shot')
     try {
       const blobs = await job()
+      if (partial?.current) toast.info(t('shot.partial'))
       const names = blobs.map((_, i) => (blobs.length > 1 ? `${base}-${i + 1}.png` : `${base}.png`))
       const files = blobs.map((b, i) => new File([b], names[i], { type: 'image/png' }))
       close()
@@ -190,8 +196,19 @@ export function ScreenshotTool() {
   }
   const takeScreen = () => void run(() => render(document.body, innerWidth, innerHeight), `harness-${stamp()}`)
   const takeSession = () => {
-    const th = lastThread.current?.isConnected ? lastThread.current : document.querySelector('[data-thread]')
-    if (th) void run(() => { setBusy('loading'); return shootThread(th, () => setBusy('shot')) }, `harness-session-${(th.getAttribute('data-sid') || 'x').slice(0, 8)}-${stamp()}`)
+    // the thread last pointed at, else the first one shown (in tabs mode the other sessions stay mounted, hidden)
+    const shown = [...document.querySelectorAll('[data-thread]')].find((el) => !el.closest('.mx-tab-off') && el.getClientRects().length > 0)
+    const th = lastThread.current?.isConnected ? lastThread.current : shown
+    const partial = { current: false }
+    if (th)
+      void run(
+        () => {
+          setBusy('loading')
+          return shootThread(th, () => setBusy('shot'), () => (partial.current = true))
+        },
+        `harness-session-${(th.getAttribute('data-sid') || 'x').slice(0, 8)}-${stamp()}`,
+        partial,
+      )
   }
 
   const pointAt = (x: number, y: number) => {
@@ -219,7 +236,8 @@ export function ScreenshotTool() {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!busy) close() }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setDepth((d) => Math.min(d + 1, chain.length - 1)) }
       else if (e.key === 'ArrowDown') { e.preventDefault(); setDepth((d) => Math.max(d - 1, 0)) }
-      else if (e.key === 'Enter' && target) { e.preventDefault(); takeElement(target) }
+      // Enter on a button of the tool (Cancel, Whole screen...) presses that button, it does not take the target
+      else if (e.key === 'Enter' && target && !(e.target instanceof Element && e.target.closest('button, a, input, select, textarea'))) { e.preventDefault(); takeElement(target) }
     }
     const wheel = (e: WheelEvent) => {
       e.preventDefault()

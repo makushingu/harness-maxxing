@@ -4768,6 +4768,7 @@ export const ja: Record<keyof typeof en, string> = {
   "shot.working": "キャプチャ中…",
   "shot.done": "スクリーンショットをダウンロードしました",
   "shot.doneParts": "長いセッション：{count}枚の画像をダウンロードしました",
+  "shot.partial": "The start of the session could not be loaded: the capture shows only what was displayed",
   "shot.failed": "スクリーンショットに失敗しました",
   "shot.ready": "スクリーンショットの準備ができました",
   "shot.save": "保存",

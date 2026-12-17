@@ -4829,6 +4829,7 @@ export const en = {
   'shot.working': "Capturing…",
   'shot.done': "Screenshot downloaded",
   'shot.doneParts': "Long session: {count} images downloaded",
+  'shot.partial': 'The start of the session could not be loaded: the capture shows only what was displayed',
   'shot.failed': "The screenshot failed",
   'shot.ready': "Screenshot ready",
   'shot.save': "Save",
