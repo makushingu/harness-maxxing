@@ -1122,3 +1122,10 @@ def test_every_mailserver_command_says_json_when_asked(ms, capsys):
                  ["box", "remove", "ann@example.com"], ["logs"], ["uninstall", "--yes"]):
         assert cli.main(["mailserver", *argv, "--json"]) == 0, argv
         json.loads(capsys.readouterr().out)
+
+
+def test_a_domain_with_a_final_dot_is_the_same_domain_for_the_dns_command(ms, capsys):
+    from maxxing import cli, cmd_mailserver  # noqa: F401
+    assert cli.main(["mailserver", "install", "example.com."]) == 0
+    assert "mailserver dns example.com [--publish]" in capsys.readouterr().out
+    assert cli.main(["mailserver", "dns", "example.com.", "--json"]) == 0

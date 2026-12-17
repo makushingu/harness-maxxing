@@ -136,8 +136,9 @@ def _handler(a) -> int:
                 _json(st)
                 return 0
             _status(st)
-            print(f"Next: publish the DNS records (maxxing mailserver dns {a.domain} [--publish]), then "
-                  f"maxxing mailserver box add you@{a.domain}")
+            dom = store.clean_domain(a.domain)
+            print(f"Next: publish the DNS records (maxxing mailserver dns {dom} [--publish]), then "
+                  f"maxxing mailserver box add you@{dom}")
             return 0
         if a.action == "uninstall":
             if not a.yes:
@@ -181,10 +182,10 @@ def _handler(a) -> int:
             return 0
         if a.action == "dns":
             if a.publish:
-                _json(mailserver.publish_dns(a.domain))
+                _json(mailserver.publish_dns(store.clean_domain(a.domain)))
                 return 0
             st = mailserver.status()
-            d = next((d for d in st.get("domains", []) if d["name"] == a.domain.lower()), None)
+            d = next((d for d in st.get("domains", []) if d["name"] == store.clean_domain(a.domain)), None)
             if not d:
                 raise mailserver.MailServerError("not_found", f"{a.domain} is not a domain of this server")
             _json(d["records"]) if a.json else print(zone(d["records"]))
