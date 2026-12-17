@@ -3770,7 +3770,7 @@ def test_a_window_nobody_opened_goes_to_the_tab_claude_just_used(tmp_path, monke
     assert t.resolve({"type": "page", "targetId": "D", "url": "https://y.example/"})["nav"] != "session:s1"
 
 
-@pytest.mark.parametrize("case", ["picker", "hidden_field", "nothing"])
+@pytest.mark.parametrize("case", ["picker", "hidden_field", "nothing", "stale_uid", "snapshot"])
 def test_upload_file_is_done_by_harness_and_the_tools_child_never_gets_a_path(case):
     """upload_file: the tools child only gets a click on the uid (never a file path, so it keeps its own path checks);
     the picker that click opens is filled by Harness, else the page's only file field, else a clear error."""
@@ -3785,7 +3785,11 @@ def test_upload_file_is_done_by_harness_and_the_tools_child_never_gets_a_path(ca
     class _Child:
         async def call(self, method, params):
             child_calls.append(params)
-            if case == "picker":                         # the click opened the page's picker
+            if params["name"] == "take_snapshot":
+                return {"content": [{"type": "text", "text": "the snapshot"}]}
+            if case == "stale_uid":                      # the button is gone (the page changed)
+                return {"isError": True, "content": [{"type": "text", "text": "No such element 1_4"}]}
+            if case in ("picker", "snapshot"):           # the click opened the page's picker
                 w.choosers["t1"] = {"tid": "t1", "node": 7, "multiple": True}
             return {"content": [{"type": "text", "text": "clicked"}]}
 
@@ -3794,7 +3798,7 @@ def test_upload_file_is_done_by_harness_and_the_tools_child_never_gets_a_path(ca
             if method == "DOM.getDocument":
                 return {"root": {"nodeId": 1}}
             if method == "DOM.querySelectorAll":
-                return {"nodeIds": [5] if case == "hidden_field" else [5, 6]}
+                return {"nodeIds": [5] if case in ("hidden_field", "stale_uid") else [5, 6]}
             if method == "DOM.getAttributes":
                 return {"attributes": ["type", "file"]}
             if method == "DOM.setFileInputFiles":
@@ -3823,16 +3827,96 @@ def test_upload_file_is_done_by_harness_and_the_tools_child_never_gets_a_path(ca
     b = SimpleNamespace(watcher=w, pid="main")
     t = SimpleNamespace(child=_Child(), last_target="t1", nav="session:s")
     staged = ["/mxrun/uploads/a/one.png", "/mxrun/uploads/a/two.png"]
-    res = asyncio.run(p._upload(b, t, "1_4", staged, {}))
-    assert child_calls == [{"name": "click", "arguments": {"uid": "1_4"}}]      # no path ever reaches the child
-    if case == "picker":
+    handed: dict = {"files": False}
+    res = asyncio.run(p._upload(b, t, "1_4", staged, {}, snapshot=case == "snapshot", handed=handed))
+    click = {"name": "click", "arguments": {"uid": "1_4"}}
+    if case == "snapshot":                               # includeSnapshot: the page after the files
+        assert child_calls == [click, {"name": "take_snapshot", "arguments": {}}]
+        assert [c["text"] for c in res["content"]][-1] == "the snapshot"
+    else:
+        assert child_calls == [click]                    # no path ever reaches the child
+    assert handed["files"] is (case in ("picker", "hidden_field", "snapshot"))
+    if case in ("picker", "snapshot"):
         assert not res.get("isError") and given == [("picker", tuple(staged))]
     elif case == "hidden_field":
         assert not res.get("isError") and given == [("field", tuple(staged[:1]), 5)]   # not multiple: the first
         assert "only the first" in res["content"][0]["text"]
+    elif case == "stale_uid":                            # never the page's other field instead
+        assert res["isError"] and given == [] and "No such element" in res["content"][0]["text"]
     else:
         assert res["isError"] and given == [] and "No file picker" in res["content"][0]["text"]
     assert asyncio.run(p._upload(b, t, "", staged, {}))["isError"]
+
+
+@pytest.mark.parametrize("case", ["restart", "missing_file", "no_picker", "given"])
+def test_upload_file_through_pool_call_never_retries_with_paths_and_removes_unused_copies(mx, monkeypatch, tmp_path, case):
+    """A tools child that stopped before the click: no retry with the staged paths (its uid is gone), a clear answer.
+    Copies that no page got (a file missing, nothing opened, a restart) are removed at once; given ones stay."""
+    from types import SimpleNamespace
+
+    from maxxing import browser
+    from maxxing.browser import cdm, pool as pool_mod, replays
+    monkeypatch.setenv("MAXXING_BROWSER_LAUNCH", "direct")
+    sent: list[dict] = []
+
+    class _Child:
+        alive = True
+
+        async def call(self, method, params):
+            if case == "restart":
+                self.alive = False
+                raise cdm.NotSent("the browser tools stopped (broken pipe)")
+            sent.append(params)
+            return {"content": [{"type": "text", "text": "clicked"}]}
+
+    b = SimpleNamespace(trail={}, tabs=None, watcher=None, last_use=0, pid="main", run=tmp_path / "run")
+    t = pool_mod.Turn("sess01", f"topic:{T}")
+    t.child = _Child()
+
+    def claude_file(b_, owner_path, raw):
+        if raw == "missing.mp4":
+            raise browser.BrowserError(404, "upload", "No such file: missing.mp4")
+        return pool_mod.stage(b_, raw, data=b"x" * 10)
+
+    async def turn(*a):
+        return t
+
+    async def ensure(pid):
+        return b
+
+    async def nothing(*a, **k):
+        return None
+
+    async def upload(b_, t_, uid, staged, before, snapshot=False, handed=None):
+        await t_.child.call("tools/call", {"name": "click", "arguments": {"uid": uid}})
+        if case == "given":
+            handed["files"] = True
+            return {"content": [{"type": "text", "text": "File picker filled"}]}
+        return pool_mod._error("No file picker opened")
+    p = pool_mod.Pool()
+    monkeypatch.setattr(cdm, "shipped_tools", lambda: [])
+    monkeypatch.setattr(pool_mod, "read_turn", lambda sid: {"owner": f"topic:{T}", "profile": "main"})
+    monkeypatch.setattr(pool_mod, "claude_file", claude_file)
+    monkeypatch.setattr(browser, "active_for", lambda *a, **k: True)
+    monkeypatch.setattr(browser, "profile", lambda *a, **k: {"id": "main"})
+    monkeypatch.setattr(replays, "log_action", lambda *a, **k: None)
+    monkeypatch.setattr(p, "exit_ready", nothing)
+    monkeypatch.setattr(p, "ensure", ensure)
+    monkeypatch.setattr(p, "_turn", turn)
+    monkeypatch.setattr(p, "_level", nothing)
+    monkeypatch.setattr(p, "_upload", upload)
+    files = ["one.mp4", "missing.mp4"] if case == "missing_file" else ["one.mp4", "two.mp4"]
+    res = asyncio.run(p.call("sess01", cdm.UPLOAD_TOOL, {"uid": "1_4", "filePaths": files}))
+    left = [x for x in (b.run / "uploads").rglob("*") if x.is_file()]
+    assert not any("filePaths" in c.get("arguments", {}) for c in sent)        # never the child's own upload_file
+    if case == "given":
+        assert not res.get("isError") and len(left) == 2                       # the page may still read them
+    else:
+        assert res["isError"] and left == []
+    if case == "restart":
+        assert "take_snapshot" in res["content"][0]["text"]
+    assert asyncio.run(p.call("sess01", cdm.UPLOAD_TOOL, {"filePaths": ["one.mp4"]}))["isError"]   # no uid: no copy
+    assert [x for x in (b.run / "uploads").rglob("*") if x.is_file()] == left
 
 
 def test_the_vnc_stream_needs_a_one_use_token_the_cookie_and_the_same_origin(client, mx):

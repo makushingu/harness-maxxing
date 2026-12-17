@@ -515,11 +515,6 @@ class Pool:
             log.warning("the browser did not start for %s: %s", sid, e)
             return _error(f"The browser did not start: {e}")
         b.last_use = t.last_call = time.time()
-        if name == "upload_file" and isinstance(args.get("filePath"), str):
-            try:
-                args = {**args, "filePath": await asyncio.to_thread(claude_file, b, t.path, args["filePath"])}
-            except browser.BrowserError as e:
-                return _error(e.message)
         # the human-like driving (human.py), asked by the call itself (`human: true`, no setting): click / hover / drag
         # by the pointer's travel, fields typed key by key unless the call says "fast"
         human = args.get("human") is True and name in cdm.HUMAN_TOOLS
@@ -536,10 +531,18 @@ class Pool:
             raw = args["filePaths"]
             if not isinstance(raw, list) or not raw or len(raw) > 20 or not all(isinstance(x, str) for x in raw):
                 return _error("filePaths: give 1 to 20 file paths.")
+            if not str(args.get("uid") or ""):          # checked before any copy (a video is big)
+                return _error(UPLOAD_NO_UID)
+            staged = []
             try:
-                staged = [await asyncio.to_thread(claude_file, b, t.path, x) for x in raw]
+                for x in raw:
+                    staged.append(await asyncio.to_thread(claude_file, b, t.path, x))
             except browser.BrowserError as e:
+                unstage(b, staged)                      # the copies already made go: nothing was given
                 return _error(e.message)
+            except BaseException:
+                unstage(b, staged)
+                raise
             args = {**args, "filePaths": staged}
             asked_before = {k: dict(v) for k, v in b.watcher.choosers.items()} if b.watcher else {}
             # done by Harness, never by the tools child: it gets no file path at all (its own path checks stay on).
@@ -548,12 +551,14 @@ class Pool:
             return _error("upload_file: give filePaths, the files of your folder to give to the page.")
         told = trail_text(self._untold(b, t))
         ok = False
+        handed = {"files": False}                       # upload_file: the page may read the copies (kept)
         try:
             async with t.lock:
                 await self._level(b)
                 try:
                     if staged is not None:              # upload_file: by Harness (_upload), never by the child
-                        res = await self._upload(b, t, str(args.get("uid") or ""), staged, asked_before)
+                        res = await self._upload(b, t, str(args.get("uid") or ""), staged, asked_before,
+                                                 snapshot=args.get("includeSnapshot") is True, handed=handed)
                     elif keyed:                         # real key presses, sent by us (keys.py)
                         res = await self._keyed(b, t, name, args, human=human)
                     else:
@@ -565,6 +570,9 @@ class Pool:
                     if t.child and t.child.alive:
                         raise
                     await t.stop()
+                    if staged is not None:              # its uid belonged to the tools that stopped
+                        return _error("The browser tools restarted: take_snapshot, then upload_file again with the "
+                                      "new uid.")
                     if not isinstance(e, cdm.NotSent) and name not in RETRY_SAFE:
                         return _error(f"The browser tools stopped during {name}: it may have been done. "
                                       "Look at the page (take_snapshot) before doing it again.")
@@ -588,6 +596,8 @@ class Pool:
         except (asyncio.TimeoutError, RuntimeError) as e:
             return _error(f"Browser: {e or 'timed out'}")
         finally:
+            if staged and not handed["files"]:
+                unstage(b, staged)
             b.last_use = t.last_call = time.time()
             page = ""
             if t.last_target and b.watcher and t.last_target in b.watcher.pages:
@@ -803,36 +813,38 @@ class Pool:
         except (RuntimeError, asyncio.TimeoutError) as e:
             return _error(f"Typing stopped: {e or 'timed out'}. Take a snapshot to see what was typed.")
 
-    async def _upload(self, b: Browser, t: Turn, uid: str, staged: list[str], before: dict) -> dict:
+    async def _upload(self, b: Browser, t: Turn, uid: str, staged: list[str], before: dict, snapshot: bool = False,
+                      handed: dict | None = None) -> dict:
         """upload_file, done here so that the tools child never gets a file path (it keeps its own path checks, and
         the staged copies only exist inside the browser's unit): a click on `uid` (the <input type=file> or the
         button / zone that opens the picker) opens the page's file picker, which the watcher catches and fills with
-        the staged copies. A field the click cannot reach (a hidden <input>): the page's only file field gets them.
-        Called with t.lock held."""
+        the staged copies. A click that opens nothing (a styled zone over a hidden <input>): the page's only file
+        field gets them; a click that failed (a uid gone with the page) gives nothing. handed["files"]: the page was
+        given the copies (they stay). Called with t.lock held."""
+        handed = {} if handed is None else handed
         if not b.watcher or not b.watcher.cdp or t.child is None:
             return _error("The browser is not ready: try again.")
         if not uid:
-            return _error("upload_file: give the uid (take_snapshot) of the file field or of the button that opens "
-                          "the file picker.")
+            return _error(UPLOAD_NO_UID)
         tid = t.last_target or b.watcher.front(t.nav)
         if tid:
             with contextlib.suppress(Exception):
                 await b.watcher._session(tid)          # attached = its file pickers are caught
         res = await t.child.call("tools/call", {"name": "click", "arguments": {"uid": uid}})
-        clicked = not res.get("isError")
-        if clicked:
-            out = await self._chooser_upload(b, t, staged, before, None)
-            if out is not None:
-                return out
-        out = await self._only_file_field(b, t, staged)
-        if out is not None:
-            return out
-        if not clicked:
+        if res.get("isError"):                          # never another field than the one asked for
             return res
-        return _error("No file picker opened: give the uid of the file field itself, or of the button that opens "
-                      "the picker (take_snapshot to find it).")
+        out = await self._chooser_upload(b, t, staged, before, None, handed)
+        if out is None:
+            out = await self._only_file_field(b, t, staged, handed)
+        if out is None:
+            return _error("No file picker opened: give the uid of the file field itself, or of the button that opens "
+                          "the picker (take_snapshot to find it).")
+        if snapshot and not out.get("isError"):
+            snap = await t.child.call("tools/call", {"name": "take_snapshot", "arguments": {}})
+            out = {**out, "content": [*out["content"], *(snap.get("content") or [])]}
+        return out
 
-    async def _only_file_field(self, b: Browser, t: Turn, staged: list[str]) -> dict | None:
+    async def _only_file_field(self, b: Browser, t: Turn, staged: list[str], handed: dict | None = None) -> dict | None:
         """The files go to the page's only <input type=file> (hidden ones too, as many pages have), None when the
         page has none or several (then the uid of the right button is needed). The relay still checks the paths."""
         tid = t.last_target or (b.watcher.front(t.nav) if b.watcher else None)
@@ -850,6 +862,8 @@ class Pool:
             attrs = (await cdp.call("DOM.getAttributes", {"nodeId": nodes[0]}, session=s, timeout=5)).get("attributes") or []
             multiple = "multiple" in attrs[::2]
             kept = staged if multiple else staged[:1]
+            if handed is not None:
+                handed["files"] = True
             await cdp.call("DOM.setFileInputFiles", {"files": kept, "nodeId": nodes[0]}, session=s, timeout=15)
         except Exception as e:  # noqa: BLE001 - a page that changed meanwhile
             log.info("Harness Browser %s: upload to the file field failed: %s", b.pid, e)
@@ -858,7 +872,8 @@ class Pool:
         return {"content": [{"type": "text", "text": f"File field filled with {', '.join(kept)}.{note} "
                                                      "Take a snapshot to check the page shows it."}]}
 
-    async def _chooser_upload(self, b: Browser, t: Turn, staged: list[str], before: dict, res: dict | None) -> dict | None:
+    async def _chooser_upload(self, b: Browser, t: Turn, staged: list[str], before: dict, res: dict | None,
+                              handed: dict | None = None) -> dict | None:
         """upload_file on a button that opens the file picker: the live view intercepts every picker (for the person),
         so chrome-devtools-mcp never sees it. The picker this click opened (a new one in the watcher) gets the files."""
         if not b.watcher:
@@ -870,6 +885,8 @@ class Pool:
             await asyncio.sleep(0.2)
         else:
             return res
+        if handed is not None:
+            handed["files"] = True
         try:
             await b.watcher.give_files(t.nav, staged)
         except (RuntimeError, asyncio.TimeoutError) as e:
@@ -1448,6 +1465,29 @@ def stage(b: Browser, name: str, data: bytes | None = None, src: BinaryIO | None
     return str(f) if unit._direct() else f"/mxrun/uploads/{sub}/{safe}"
 
 
+def unstage(b: Browser, staged: list[str]) -> None:
+    """Remove copies made by stage() that no page was given (a failed or refused upload_file): a big video must not
+    wait for the next pruning. Through folders opened without following links, like stage()."""
+    subs = {x for x in (Path(p).parent.name for p in staged) if re.fullmatch(r"[0-9a-f]{12}", x)}
+    if not subs:
+        return
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fds: list[int] = []
+    try:
+        fds.append(os.open(b.run, flags))
+        fds.append(os.open("uploads", flags, dir_fd=fds[0]))
+        if os.fstat(fds[1]).st_uid != os.geteuid():
+            return
+        for sub in subs:
+            with contextlib.suppress(OSError):
+                shutil.rmtree(sub, dir_fd=fds[1])
+    except OSError:
+        pass
+    finally:
+        for x in fds:
+            os.close(x)
+
+
 def _prune_uploads(root: int) -> None:
     """Remove the staged copies older than UPLOAD_KEEP (`root` = the uploads folder, opened without following links):
     big videos must not pile up while a browser runs for days (the folder is also emptied at each start)."""
@@ -1493,6 +1533,10 @@ def claude_file(b: Browser, owner_path: str, raw: str) -> str:
         if shutil.disk_usage(b.run).free - st.st_size < UPLOAD_FREE_MIN:
             raise browser.BrowserError(507, "upload", f"Not enough disk space to give {p.name} to the browser.")
         return stage(b, p.name, src=f, limit=CLAUDE_UPLOAD_MAX)
+
+
+UPLOAD_NO_UID = ("upload_file: give the uid (take_snapshot) of the file field or of the button that opens the file "
+                 "picker.")
 
 
 def _error(text: str) -> dict:
