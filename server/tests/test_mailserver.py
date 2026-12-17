@@ -762,7 +762,8 @@ def test_the_spf_check_reads_records_as_receivers_do(monkeypatch):
                         ("v=spf1 A:mail.example.com ~all", None, True), ("v=spf1 mx:example.com ~all", None, True),
                         ("v=spf1 -mx ~all", "203.0.113.7", False), ("v=spf1 ~a:mail.example.com -all", None, False),
                         ("v=spf1 ip4:198.51.100.1 ~all", "203.0.113.7", False),
-                        ("v=spf1 ip4:None ~all", None, False), ("v=spf1 a ~all", "198.51.100.1", False)):
+                        ("v=spf1 ip4:None ~all", None, False), ("v=spf1 a ~all", "198.51.100.1", False),
+                        ("v=spf1 -ip4:203.0.113.7 mx ~all", "203.0.113.7", False)):      # the first match decides
         monkeypatch.setattr(checks, "_q", lambda c, name, rtype: ["203.0.113.7"] if rtype == "A" else [])
         monkeypatch.setattr(checks, "_txt", lambda c, name, spf=spf: [spf] if name == "example.com" else [])
         assert checks.dns("example.com", "mail.example.com", ip, "mx1")["spf"]["ok"] is ok, (spf, ip)
