@@ -71,7 +71,16 @@ function View({ id }: { id: string }) {
         else if (ev.code === 4404) say(tr.current('devices.terminal.offline'))
         else say(tr.current('devices.terminal.ended'))
       }
-      ws.onopen = () => term.focus()
+      ws.onopen = () => {
+        // a resize while it connected was not sent (only an open socket sends): the size now goes once it is open
+        try {
+          fit.fit()
+        } catch {
+          /* hidden */
+        }
+        send({ r: [term.cols, term.rows] })
+        term.focus()
+      }
     })()
     const d1 = term.onData((x) => send({ i: x }))
     const d2 = term.onResize(({ cols, rows }) => send({ r: [cols, rows] }))
