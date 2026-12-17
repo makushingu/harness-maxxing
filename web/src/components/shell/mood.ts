@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { useAgentsAttention, useFeed, useHealth, useTeam, useUsage, useWorkspace } from '@/lib/queries'
+import { useAgentsWithNews, useFeed, useHealth, useTeam, useUsage, useWorkspace } from '@/lib/queries'
 import { fmtDate } from '@/lib/format'
 import { loadGroups, useLang, useT, type TKey, type TVars } from '@/i18n'
 import type { Health, UsagePayload, UsageWindow } from '@/lib/types'
@@ -41,7 +41,9 @@ const WEEK = 7 * 86400
 function forecast(w: UsageWindow | null | undefined, len: number, now: number): { pct: number; reset: number | null; hit: number | null } | null {
   if (!w || typeof w.pct !== 'number' || !Number.isFinite(w.pct)) return null
   const pct = w.pct
-  const reset = w.resets_at && w.resets_at > now ? w.resets_at : null
+  // a window whose reset has passed (figures kept from before, the server could not read new ones): nothing used
+  if (w.resets_at && w.resets_at <= now) return null
+  const reset = w.resets_at ? w.resets_at : null
   if (!reset) return { pct, reset, hit: null }
   const elapsed = len - (reset - now)
   if (elapsed < len * 0.15 || pct < 20 || pct >= 100) return { pct, reset, hit: null }
@@ -125,7 +127,7 @@ export function useMood(): Mood & { text: string } {
   const { data: feed } = useFeed()
   const { data: ws } = useWorkspace()
   const { data: team } = useTeam(has('/team'))
-  const agents = useAgentsAttention(has('/agents'))
+  const agents = useAgentsWithNews(has('/agents'))
   // the sentences are a dictionary group of their own (the first page does not wait for them)
   useEffect(() => void loadGroups(['mood']), [])
   let sessionsUnread = 0

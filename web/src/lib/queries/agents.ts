@@ -62,6 +62,11 @@ export function useAgentsAttention(enabled = true): number {
   const { data } = useAgents(enabled)
   return (data?.agents || []).reduce((n, a) => n + (a.thread_unread || 0) + (a.waiting || 0), 0)
 }
+/** How many agents have something new (an unread result or a question waiting), each counted once. */
+export function useAgentsWithNews(enabled = true): number {
+  const { data } = useAgents(enabled)
+  return (data?.agents || []).filter((a) => (a.thread_unread || 0) + (a.waiting || 0) > 0).length
+}
 /** What the sandbox of agents needs on this server (GET /api/agents/sandbox). */
 export function useAgentSandbox(enabled = true) {
   return useQuery({ queryKey: agentKeys.sandbox, queryFn: () => api.get<AgentSandboxStatus>('/api/agents/sandbox'), enabled, staleTime: 60_000 })
