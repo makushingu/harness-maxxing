@@ -54,7 +54,10 @@ EXIT_POLL = 10.0                       # a tool waiting for its exit checks it t
 TRAIL_MAX = 30                         # pages a person went to in a tab of a turn (told to Claude after)
 PICTURE_MAX = 400_000                  # bytes of the picture given back to Claude with a hand-back
 MEM_WARN, MEM_CRITICAL = 0.85, 0.92    # share of the server's memory (or of a browser's cap)
-UPLOAD_MAX = 50 * 1024 * 1024          # one file given to a page (by Claude or by the person)
+UPLOAD_MAX = 50 * 1024 * 1024          # one file the person gives to a page from the live view (read in memory)
+CLAUDE_UPLOAD_MAX = 2 * 1024 * 1024 * 1024   # one file Claude gives to a page (upload_file: copied on disk, videos)
+UPLOAD_KEEP = 6 * 3600                 # a staged copy older than this is removed at the next upload (pages read it at once)
+UPLOAD_FREE_MIN = 1024 * 1024 * 1024   # disk left free after a copy
 RETRY_SAFE = {"take_snapshot", "take_screenshot", "list_pages", "select_page", "wait_for", "get_console_message",
               "list_console_messages", "get_css_styles"}   # sent again on a new tools child if the old one died
 
@@ -488,7 +491,7 @@ class Pool:
         p = browser.profile(pid)
         if p is None:
             return _error("The browser profile of this turn was deleted.")
-        args = cdm.clean_args(args)
+        args = cdm.clean_args(args, name)
         sites = sites_of(turn)
         why = rules.page_refusal(args.get("url"), sites) if isinstance(args.get("url"), str) else None
         if why:
@@ -522,6 +525,18 @@ class Pool:
         handed = human and name in human_mod.TOOLS
         if not keyed:
             args = cdm.child_args(name, args)
+        if name == cdm.UPLOAD_TOOL and "filePaths" in args:
+            # every file is copied into the profile's uploads folder (the only files the relay lets reach a page):
+            # the page gets the copy, by path, never the bytes through the DevTools protocol
+            raw = args["filePaths"]
+            if not isinstance(raw, list) or not raw or len(raw) > 20 or not all(isinstance(x, str) for x in raw):
+                return _error("filePaths: give 1 to 20 file paths.")
+            try:
+                staged = [await asyncio.to_thread(claude_file, b, t.path, x) for x in raw]
+            except browser.BrowserError as e:
+                return _error(e.message)
+            args = {**args, "filePaths": staged}
+            asked_before = {k: dict(v) for k, v in b.watcher.choosers.items()} if b.watcher else {}
         told = trail_text(self._untold(b, t))
         ok = False
         try:
@@ -544,6 +559,19 @@ class Pool:
                                       "Look at the page (take_snapshot) before doing it again.")
                     t = await self._turn(b, sid, owner, sites)
                     res = await t.child.call("tools/call", {"name": name, "arguments": args})  # type: ignore[union-attr]
+            if name == cdm.UPLOAD_TOOL and res.get("isError") and "filePaths" in args:
+                if len(args["filePaths"]) > 1 and "Multiple file uploads" in str(res.get("content")):
+                    # chrome-devtools-mcp refuses several files on anything but an <input multiple>, a button that
+                    # opens the picker too: a plain click, the live view catches the picker, filled below with all
+                    tid = t.last_target or (b.watcher.front(t.nav) if b.watcher else None)
+                    if b.watcher and tid:
+                        with contextlib.suppress(Exception):
+                            await b.watcher._session(tid)      # attached = its file pickers are intercepted
+                        async with t.lock:
+                            await t.child.call("tools/call", {"name": "click",  # type: ignore[union-attr]
+                                                              "arguments": {"uid": args.get("uid", "")}})
+                if res.get("isError"):
+                    res = await self._chooser_upload(b, t, args["filePaths"], asked_before, res)
             ok = not res.get("isError")
             res = _explain(res, b, sites)
             if ok and name == "new_page":
@@ -776,6 +804,27 @@ class Pool:
                                                          "Take a snapshot to check."}]}
         except (RuntimeError, asyncio.TimeoutError) as e:
             return _error(f"Typing stopped: {e or 'timed out'}. Take a snapshot to see what was typed.")
+
+    async def _chooser_upload(self, b: Browser, t: Turn, staged: list[str], before: dict, res: dict) -> dict:
+        """upload_file on a button that opens the file picker: the live view intercepts every picker (for the person),
+        so chrome-devtools-mcp never sees it. The picker this click opened (a new one in the watcher) gets the files."""
+        if not b.watcher:
+            return res
+        for _ in range(10):                             # the event may land just after the tool gave up
+            c = b.watcher.chooser_of(t.nav)
+            if c and before.get(c["tid"]) != {"node": c["node"], "multiple": c["multiple"]}:
+                break
+            await asyncio.sleep(0.2)
+        else:
+            return res
+        try:
+            await b.watcher.give_files(t.nav, staged)
+        except (RuntimeError, asyncio.TimeoutError) as e:
+            return _error(f"The page opened its file picker but did not take the files: {e}")
+        kept = staged if c["multiple"] else staged[:1]
+        note = "" if len(kept) == len(staged) else " This picker takes one file: only the first was given."
+        return {"content": [{"type": "text", "text": f"File picker filled with {', '.join(kept)}.{note} "
+                                                     "Take a snapshot to check the page shows it."}]}
 
     async def _keep_to(self, b: Browser, t: Turn, sites: list[str]) -> list[str]:
         """A sandboxed agent's tabs stay on its domains: a page it reached another way (a link, a redirect, a script)
@@ -1287,7 +1336,8 @@ def trail_text(trail: list[dict]) -> str:
 
 
 # ---- files given to a page ---------------------------------------------------------------------------------------
-def stage(b: Browser, name: str, data: bytes | None = None, src: BinaryIO | None = None) -> str:
+def stage(b: Browser, name: str, data: bytes | None = None, src: BinaryIO | None = None,
+          limit: int | None = None) -> str:
     """Copy a file into the profile's uploads folder (emptied at each start); returns its path as Chromium sees it.
     `src` is a file already opened and checked by the caller: at most UPLOAD_MAX bytes of it are copied (413 above).
     run/<profile> belongs to the browser's user, who could put a link in place of `uploads`: every step goes through
@@ -1312,6 +1362,7 @@ def stage(b: Browser, name: str, data: bytes | None = None, src: BinaryIO | None
         fds.append(root)
         if os.fstat(root).st_uid != os.geteuid():         # swapped in between: never written into
             raise browser.BrowserError(409, "upload", "The uploads folder of this browser changed: try again.")
+        _prune_uploads(root)
         sub = secrets.token_hex(6)
         os.mkdir(sub, 0o750, dir_fd=root)
         d = os.open(sub, flags, dir_fd=root)
@@ -1320,13 +1371,14 @@ def stage(b: Browser, name: str, data: bytes | None = None, src: BinaryIO | None
         fd = os.open(safe, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640, dir_fd=d)
         with os.fdopen(fd, "wb") as out:
             if src is not None:
-                left = UPLOAD_MAX + 1                           # the file may grow after the caller's check
+                limit = UPLOAD_MAX if limit is None else limit  # read at call time (CLAUDE_UPLOAD_MAX for upload_file)
+                left = limit + 1                                # the file may grow after the caller's check
                 while left and (chunk := src.read(min(left, 1 << 20))):
                     out.write(chunk)
                     left -= len(chunk)
                 if not left:
                     os.unlink(safe, dir_fd=d)
-                    raise browser.BrowserError(413, "upload", f"{safe} is larger than {UPLOAD_MAX // 1024 // 1024} MB.")
+                    raise browser.BrowserError(413, "upload", f"{safe} is larger than {limit // 1024 // 1024} MB.")
             else:
                 out.write(data or b"")
             os.fchmod(out.fileno(), 0o640)
@@ -1343,8 +1395,22 @@ def stage(b: Browser, name: str, data: bytes | None = None, src: BinaryIO | None
     return str(f) if unit._direct() else f"/mxrun/uploads/{sub}/{safe}"
 
 
+def _prune_uploads(root: int) -> None:
+    """Remove the staged copies older than UPLOAD_KEEP (`root` = the uploads folder, opened without following links):
+    big videos must not pile up while a browser runs for days (the folder is also emptied at each start)."""
+    now = time.time()
+    for sub in os.listdir(root):
+        try:
+            st = os.lstat(sub, dir_fd=root)
+            if stat.S_ISDIR(st.st_mode) and now - st.st_mtime > UPLOAD_KEEP:
+                shutil.rmtree(sub, dir_fd=root)
+        except OSError:
+            pass
+
+
 def claude_file(b: Browser, owner_path: str, raw: str) -> str:
-    """A file Claude gives to a page (upload_file): one of its folder (the topic, or the project), at most UPLOAD_MAX."""
+    """A file Claude gives to a page (upload_file): one of its folder (the topic, or the project), at most
+    CLAUDE_UPLOAD_MAX (copied on disk, never read in memory). Returns the staged copy as Chromium sees it."""
     rel = browser.topic_of(owner_path) or browser.project_of(owner_path)
     if not rel:
         raise browser.BrowserError(403, "upload", "Files can only be given to a page from a project or topic folder.")
@@ -1368,9 +1434,12 @@ def claude_file(b: Browser, owner_path: str, raw: str) -> str:
                                                       "the file there first.")
         if not stat.S_ISREG(st.st_mode):
             raise browser.BrowserError(404, "upload", f"No such file: {p}")
-        if st.st_size > UPLOAD_MAX:
-            raise browser.BrowserError(413, "upload", f"{p.name} is larger than {UPLOAD_MAX // 1024 // 1024} MB.")
-        return stage(b, p.name, src=f)
+        if st.st_size > CLAUDE_UPLOAD_MAX:
+            raise browser.BrowserError(413, "upload", f"{p.name} is larger than {CLAUDE_UPLOAD_MAX // 1024 ** 3} GB.")
+        b.run.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(b.run).free - st.st_size < UPLOAD_FREE_MIN:
+            raise browser.BrowserError(507, "upload", f"Not enough disk space to give {p.name} to the browser.")
+        return stage(b, p.name, src=f, limit=CLAUDE_UPLOAD_MAX)
 
 
 def _error(text: str) -> dict:

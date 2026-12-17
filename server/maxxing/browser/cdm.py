@@ -19,10 +19,26 @@ CALL_TIMEOUT = 120.0
 MAX_FRAME = 16 * 1024 * 1024
 ARGS = ("--usageStatistics=false", "--performanceCrux=false", "--screenshotMaxWidth=1280",
         "--categoryPerformance=false", "--categoryEmulation=false", "--categoryMemory=false",
-        "--categoryNetwork=false", "--no-page-id-routing")    # pageId optional: the page in front
-BLOCKED_TOOLS = frozenset({"upload_file", "screencast_start", "screencast_stop", "lighthouse_audit",
+        "--categoryNetwork=false", "--no-page-id-routing",    # pageId optional: the page in front
+        # upload_file: the staged paths (/mxrun/uploads/...) exist only inside the browser's unit, so chrome-devtools-mcp
+        # must not check them against its own roots; every other server file argument is stripped (clean_args) and the
+        # relay only lets files of /mxrun/uploads reach a page (rules.UPLOAD_ROOTS)
+        "--allow-unrestricted-paths")
+BLOCKED_TOOLS = frozenset({"screencast_start", "screencast_stop", "lighthouse_audit",
                            "get_network_request", "list_network_requests"})
 SERVER_FILE_ARGS = ("filePath", "sourcePath", "filePaths", "outputDirPath")
+# upload_file keeps filePaths: pool.call copies each file into the profile's uploads folder and passes those copies
+UPLOAD_TOOL = "upload_file"
+UPLOAD_DESCRIPTION = (
+    "Gives one or more files of this server to a page (photos, videos, documents: an image or a video for a post, "
+    "a CV, an invoice). `uid` (from take_snapshot) is either the <input type=file> itself or the button / zone that "
+    "opens the file picker (\"Add a photo\", \"Upload\", a drop zone): the picker is caught and filled, no window "
+    "opens. `filePaths`: files of your folder (the topic, or the project), absolute paths or paths "
+    "relative to it; several files only when the page takes several (input `multiple`), at most 20, "
+    "2 GB each. The files are copied for the browser, nothing is sent until the page uploads them. Afterwards, "
+    "take_snapshot (or includeSnapshot) to check the page shows the file, and wait for its upload to finish before "
+    "going on.")
+UPLOAD_PATHS_DESCRIPTION = "Files to give, from your folder (the topic, or the project): absolute or relative paths."
 WHEN = ("Use the browser only when a page needs JavaScript, a sign-in or clicks; to read a page or call an API, "
         "WebFetch / curl / the API is faster and cheaper. ")
 LEAD_TOOLS = ("navigate_page", "new_page")
@@ -93,12 +109,16 @@ def offered(tools: list[dict]) -> list[dict]:
         if t.get("name") in BLOCKED_TOOLS:
             continue
         schema = dict(t.get("inputSchema") or {})
+        keep = ("filePaths",) if t.get("name") == UPLOAD_TOOL else ()
         if "properties" in schema:
             schema["properties"] = {k: v for k, v in (schema.get("properties") or {}).items()
-                                    if k not in SERVER_FILE_ARGS}
+                                    if k not in SERVER_FILE_ARGS or k in keep}
+            if keep and isinstance(schema["properties"].get("filePaths"), dict):
+                schema["properties"]["filePaths"] = {**schema["properties"]["filePaths"],
+                                                     "description": UPLOAD_PATHS_DESCRIPTION, "maxItems": 20}
         if "required" in schema:
-            schema["required"] = [k for k in schema["required"] if k not in SERVER_FILE_ARGS]
-        d = str(t.get("description") or "")
+            schema["required"] = [k for k in schema["required"] if k not in SERVER_FILE_ARGS or k in keep]
+        d = UPLOAD_DESCRIPTION if keep else str(t.get("description") or "")
         if t.get("name") in KEY_TOOLS:
             schema = _keyed_schema(t["name"], schema)
             if t["name"] == "type_text":
@@ -109,8 +129,10 @@ def offered(tools: list[dict]) -> list[dict]:
     return out
 
 
-def clean_args(args: dict) -> dict:
-    return {k: v for k, v in (args or {}).items() if k not in SERVER_FILE_ARGS}
+def clean_args(args: dict, name: str = "") -> dict:
+    """The arguments without any server file; upload_file keeps filePaths (pool.call replaces them by staged copies)."""
+    keep = ("filePaths",) if name == UPLOAD_TOOL else ()
+    return {k: v for k, v in (args or {}).items() if k not in SERVER_FILE_ARGS or k in keep}
 
 
 class NotSent(RuntimeError):
