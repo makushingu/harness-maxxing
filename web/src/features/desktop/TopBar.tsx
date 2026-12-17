@@ -16,7 +16,8 @@ import { Logo } from '@/components/shell/Logo'
 import { MeterBar, MeterIcon, MeterValue, RingArc } from '@/components/shell/Meter'
 import { useClaudeRing } from '@/components/shell/UsageIndicator'
 import { UpdateIndicator } from '@/components/shell/UpdateIndicator'
-import { setFocusProject, useFocusProject } from './focus'
+import { useFocusProject } from './focus'
+import { chooseFocusProject } from './unsaved'
 
 const item = 'flex h-8 shrink-0 items-center gap-2 rounded-md px-2 outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-accent'
 const dot = { ok: 'bg-success', warn: 'bg-warning', error: 'bg-destructive', idle: 'bg-muted-foreground/40' } as const
@@ -57,14 +58,14 @@ function Spaces() {
   const chip = (on: boolean) => cn('mx-desk-space', on && 'bg-accent text-foreground shadow-xs')
   return (
     <div ref={strip} role="toolbar" aria-label={t('desktop.spaces')} data-testid="desk-spaces" className="mx-desk-spaces" onWheel={(e) => e.deltaY && (e.currentTarget.scrollLeft += e.deltaY)}>
-      <button type="button" className={chip(!focus)} aria-pressed={!focus} onClick={() => setFocusProject(null)}>
+      <button type="button" className={chip(!focus)} aria-pressed={!focus} onClick={() => void chooseFocusProject(null, ws, t)}>
         <LayoutGrid className="size-3.5" strokeWidth={1.7} />
         {t('desktop.all')}
       </button>
       {projects.map((p) => {
         const mark = marks.get(p.name)
         return (
-          <button key={p.name} type="button" className={chip(focus === p.name)} aria-pressed={focus === p.name} data-space={p.name} style={pcVars(p.color)} data-pc-chip={p.color ? '' : undefined} onClick={() => setFocusProject(p.name, ws)}>
+          <button key={p.name} type="button" className={chip(focus === p.name)} aria-pressed={focus === p.name} data-space={p.name} style={pcVars(p.color)} data-pc-chip={p.color ? '' : undefined} onClick={() => void chooseFocusProject(p.name, ws, t)}>
             {p.emoji ? <span aria-hidden>{p.emoji}</span> : <i aria-hidden className="mx-desk-space-dot" />}
             <Sensitive length={8}>{p.name}</Sensitive>
             {mark && <i className={cn('size-1.5 shrink-0 rounded-full', mark === 'unread' ? 'bg-primary' : 'animate-pulse bg-success')} aria-hidden />}

@@ -12,7 +12,8 @@ import { useDashboard, useDesk, useFillPendingWidgets, useSaveDesk, useWorkspace
 import type { DeskWidget, Widget } from '@/lib/types'
 import { pcVars } from '@/features/pcolor'
 import { WidgetCard } from '@/pages/dashboard/WidgetCard'
-import { setFocusProject, useFocusProject } from './focus'
+import { useFocusProject } from './focus'
+import { chooseFocusProject } from './unsaved'
 
 type Area = { w: number; h: number }
 /** Room kept for the dock under what sits on the desktop. */
@@ -44,7 +45,7 @@ function FolderIcon({ f }: { f: FolderItem }) {
           </DropdownMenuItem>
         </>
       ) : (
-        <DropdownMenuItem onSelect={() => setFocusProject(f.project, ws)}>
+        <DropdownMenuItem onSelect={() => void chooseFocusProject(f.project, ws, t)}>
           <Target /> {t('desktop.focus')}
         </DropdownMenuItem>
       )}

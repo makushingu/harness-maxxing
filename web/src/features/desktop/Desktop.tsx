@@ -37,6 +37,7 @@ import { appOf } from './paths'
 import { InFront } from './on'
 import { filesAt, Surface } from './Surface'
 import { TopBar } from './TopBar'
+import { closeWindow } from './unsaved'
 import { useAppsPanel } from '@/components/shell/dialog-stores'
 import { subGroups } from '@/components/shell/appsLayout'
 import { focused, MIN_H, MIN_W, useDesktop, type Rect, type Win } from './store'
@@ -251,7 +252,7 @@ function WindowView({ win, app, area, front, z, root, ghost, enter }: { win: Win
           <button type="button" className={btn} aria-label={t(fills ? 'desktop.restore' : 'desktop.maximize')} data-testid="win-max" onClick={() => d.getState().toggleMax(win.id)}>
             {fills ? <Minimize2 /> : <Maximize2 />}
           </button>
-          <button type="button" className={cn(btn, 'hover:bg-destructive hover:text-white')} aria-label={t('common.close')} data-testid="win-close" onClick={() => d.getState().close(win.id)}>
+          <button type="button" className={cn(btn, 'hover:bg-destructive hover:text-white')} aria-label={t('common.close')} data-testid="win-close" onClick={() => void closeWindow(win.id, t)}>
             <X />
           </button>
         </span>
