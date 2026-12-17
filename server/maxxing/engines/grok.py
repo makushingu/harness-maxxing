@@ -212,6 +212,10 @@ class Turn(acp.Turn):
         elif what == "session" and not err:
             if self._wrong_model(res):
                 return
+        elif what == "before session/set_model" and err:
+            # the answer would come from the session's old model (and be priced as the new one)
+            return self._fail(f"{LABEL} refused to switch to the model {priced(self.model)}: "
+                              f"{str((err or {}).get('message') or 'error')[:200]}")
         super()._reply(what, msg)
 
     def _wrong_model(self, res: dict) -> bool:
@@ -265,7 +269,7 @@ class Turn(acp.Turn):
         self.total(contract.usage(max(int(u.get("inputTokens") or 0) - cached, 0), u.get("outputTokens"), cached))
 
     def price(self) -> float | None:
-        return pricelist.cost_of(self.model, self.usage)
+        return pricelist.cost_of(self.real_model or self.model, self.usage)
 
 
 class Driver(helper.HelperEngine):

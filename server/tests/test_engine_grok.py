@@ -176,3 +176,17 @@ def test_a_grok_decompression_past_its_time_is_a_failed_install(mx, monkeypatch)
     out = grok.home() / grok.BIN_PATH
     assert not ok and "decompress" in msg, msg
     assert not out.exists() and not out.with_name(out.name + ".tmp").exists()
+
+
+def test_grok_refusing_the_model_switch_fails_the_turn(mx):
+    seen: list = []
+    t = grok.Turn.__new__(grok.Turn)
+    t.model, t.thread, t.errors = "xai/grok-4", "t", []
+    t._fail = lambda text, close=True: seen.append(("fail", text))
+    orig = acp.Turn._reply
+    acp.Turn._reply = lambda self, what, msg: seen.append(("next", what))
+    try:
+        t._reply("before session/set_model", {"id": 4, "error": {"code": -32602, "message": "no"}})
+    finally:
+        acp.Turn._reply = orig
+    assert seen == [("fail", "Grok Build refused to switch to the model grok-4: no")]
