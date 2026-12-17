@@ -1,0 +1,15 @@
+"""`maxxing hub` CLI (cmd_hub.py) with a stand-in hub module: no Incus, no account."""
+from __future__ import annotations
+
+import argparse
+import types
+
+from maxxing import cmd_hub
+
+
+def test_keys_and_claude_say_when_an_account_did_not_get_them(mx, capsys):
+    hub = types.SimpleNamespace(enabled=lambda: True, set_org=lambda ch: None, set_org_claude=lambda *a: None,
+                                sync_all=lambda: {"acc1": "boom", "acc2": ""})
+    assert cmd_hub._run(argparse.Namespace(names=["ACME_KEY"]), "keys", None, hub) == 1
+    assert cmd_hub._run(argparse.Namespace(kind="none"), "claude", None, hub) == 1
+    assert capsys.readouterr().err.count("acc1: boom") == 2

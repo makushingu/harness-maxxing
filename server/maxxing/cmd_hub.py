@@ -167,9 +167,11 @@ def _run(a, cmd, config, hub) -> int:   # noqa: C901 - one branch per sub-comman
         return 1 if failed else 0
     if cmd == "keys":
         hub.set_org({"keys": a.names})
-        hub.sync_all()
+        failed = {k: v for k, v in hub.sync_all().items() if v}
         print("Keys given to accounts: " + (", ".join(a.names) or "none"))
-        return 0
+        for k, v in failed.items():
+            print(f"  ! {k}: {v}", file=sys.stderr)
+        return 1 if failed else 0
     if cmd == "claude":
         if a.kind == "none":
             hub.set_org_claude(None)
@@ -178,9 +180,11 @@ def _run(a, cmd, config, hub) -> int:   # noqa: C901 - one branch per sub-comman
                 print("Note: a Claude subscription is personal. Giving yours to other people is your own "
                       "responsibility; an API key is made for an organization.", file=sys.stderr)
             hub.set_org_claude("api_key" if a.kind == "api-key" else "token", _stdin_secret("Value"))
-        hub.sync_all()
+        failed = {k: v for k, v in hub.sync_all().items() if v}
         print("Claude connection of the organization: " + a.kind)
-        return 0
+        for k, v in failed.items():
+            print(f"  ! {k}: {v}", file=sys.stderr)
+        return 1 if failed else 0
     if cmd == "status":
         st = hub.status()
         if a.json:
