@@ -22,6 +22,7 @@ export class GeminiVoice implements Voice {
   private ready = false
   private closed = false
   private heard = ''
+  private heardAt = 0 // when the last part of the user's transcription came
   private said = ''
   private pending: string[] = []
   private idleTimer = 0
@@ -155,7 +156,10 @@ export class GeminiVoice implements Voice {
     const sc = msg.serverContent
     if (sc && this.muted) {
       // the reply the user cut by a tap: dropped to its end
-      if (sc.inputTranscription?.text) this.heard += sc.inputTranscription.text
+      if (sc.inputTranscription?.text) {
+        this.heard += sc.inputTranscription.text
+        this.heardAt = Date.now()
+      }
       if (sc.turnComplete || sc.interrupted) {
         this.muted = false
         this.said = ''
@@ -164,6 +168,7 @@ export class GeminiVoice implements Voice {
     } else if (sc) {
       if (sc.inputTranscription?.text) {
         this.heard += sc.inputTranscription.text
+        this.heardAt = Date.now()
         this.ev.phase('hearing')
       }
       if (sc.outputTranscription?.text) this.said += sc.outputTranscription.text
@@ -197,6 +202,7 @@ export class GeminiVoice implements Voice {
     for (const fc of calls) {
       let result: string
       try {
+        if (fc.name === 'ask_session') await this.collectHeard()
         result = fc.name === 'ask_session' ? await this.relay.handOver() : await runTool(this.brain, fc.name, fc.args || {})
       } catch (e) {
         result = `Failed: ${(e as Error)?.message || e}`
@@ -206,6 +212,20 @@ export class GeminiVoice implements Voice {
     if (this.ws === ws) this.send({ toolResponse: { functionResponses } })
     // asked by a connection that is gone: the new one never knew these calls, it gets their results as text
     else this.send(userText(`[Tool results]\n${functionResponses.map((r) => `${r.name}: ${r.response.result}`).join('\n')}`))
+  }
+
+  /** Gemini often sends the transcription of the user's words just after its ask_session call: wait for it (1.5 s at
+   *  most) and give it to the relay once it has been quiet for 300 ms, instead of keeping it for the next request. */
+  private async collectHeard() {
+    for (let i = 0; i < 15 && !this.relay.hasPending(); i++) {
+      if (this.heard.trim() && Date.now() - this.heardAt >= 300) {
+        this.ev.caption('you', this.heard.trim())
+        void this.relay.heard(this.heard)
+        this.heard = ''
+        break
+      }
+      await new Promise((r) => setTimeout(r, 100))
+    }
   }
 
   /** Sent now on a set-up connection, else kept for the next one (reconnecting): never on a socket that is not open

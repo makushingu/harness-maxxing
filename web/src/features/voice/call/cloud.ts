@@ -61,6 +61,11 @@ export class Relay {
     }
   }
 
+  /** Something the user said waits to be handed over. */
+  hasPending() {
+    return this.pending.length > 0
+  }
+
   /** ask_session(): the user's own words go to the session. */
   async handOver(): Promise<string> {
     // the provider's transcription of the user may come just after its tool call
