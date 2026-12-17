@@ -583,8 +583,7 @@ function ClaudeArtifact({ item }: { item: Extract<Item, { kind: 'tool' }> }) {
   const { filesRoot, scope, topicDir = null } = React.useContext(ItemContext)
   const open = useOpenPreview()
   const input = (item.use.input && typeof item.use.input === 'object' ? item.use.input : {}) as Record<string, unknown>
-  const file = claudeArtifactFile(item.use.name, input, topicDir)
-  const path = React.useMemo(() => (file && !scope ? (artifactPaths(file, filesRoot, 1)[0] ?? null) : null), [file, scope, filesRoot])
+  const path = scope ? null : claudeArtifactFile(item.use.name, input, topicDir, filesRoot)
   if (!path || item.result?.is_error) return null
   return (
     <React.Suspense fallback={<div className="h-[26rem] max-w-3xl rounded-lg border bg-muted" />}>

@@ -280,6 +280,23 @@ def test_durations_and_tokens_are_rounded_before_they_are_split(tmp_path):
     assert out == ["2 min 0 s", "1 min 0 s", "1 min 5 s", "1.0M", "999k"]
 
 
+def test_a_claude_artifact_is_embedded_whatever_its_name_and_only_inside_the_files_root(tmp_path):
+    util = (WEB / "pages" / "sessions" / "util.ts").read_text(encoding="utf-8")   # (runtime imports: cut out the helpers)
+    mod = tmp_path / "artifact.ts"
+    mod.write_text(util[util.index("const HTML = "):util.index("function pathsOf")], encoding="utf-8")
+    run = tmp_path / "run"
+    run.mkdir()
+    out = _run_ts(run, mod, """const t = '/root/maxxing/projects/p/topics/t'
+        return ['rapport (v2).html', "l'offre.html", './my report.html', '/root/out/a b.html', 'sub/../x.html',
+                '~/x.html', '../../../../../../etc/x.html', '../../../../../../../../x.html', '/etc/x.html', 'x.txt'].map((f) => m.claudeArtifactFile('Artifact', { file_path: f }, t, '/root'))""")
+    assert out == ["/root/maxxing/projects/p/topics/t/rapport (v2).html", "/root/maxxing/projects/p/topics/t/l'offre.html",
+                   "/root/maxxing/projects/p/topics/t/my report.html", "/root/out/a b.html", "/root/maxxing/projects/p/topics/t/x.html",
+                   None, None, None, None, None]
+    items = (WEB / "pages" / "sessions" / "Items.tsx").read_text(encoding="utf-8")
+    body = items[items.index("function ClaudeArtifact("):items.index("export function MessageMedia")]
+    assert "artifactPaths(" not in body   # the path is not parsed again (a space or a parenthesis cut it)
+
+
 def test_a_name_glued_to_a_word_is_not_a_mention():
     src = (WEB / "pages" / "sessions" / "mentions.tsx").read_text(encoding="utf-8")
     assert "(?<!\\\\S)@${label" in src                    # an "@Name" glued to a word (bob@Lea.fr) is no mention
