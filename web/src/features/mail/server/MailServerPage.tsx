@@ -421,6 +421,24 @@ function BoxSettings({ address, host, password, onPassword, onGone }: { address:
   )
 }
 
+/** The aliases that only lead to `gone` (directly or down a chain): the server removes them with it. */
+function dependents(aliases: Alias[], gone: string): string[] {
+  const base = (a: string) => a.replace(/\+[^@]*@/, '@')
+  const removed = new Set([gone])
+  for (let changed = true; changed; ) {
+    changed = false
+    for (const a of aliases) {
+      if (removed.has(a.source) || !a.targets.length) continue
+      if (a.targets.every((x) => removed.has(x) || removed.has(base(x)))) {
+        removed.add(a.source)
+        changed = true
+      }
+    }
+  }
+  removed.delete(gone)
+  return [...removed]
+}
+
 function Aliases({ domain }: { domain: string }) {
   const t = useT()
   const qc = useQueryClient()
@@ -438,6 +456,20 @@ function Aliases({ domain }: { domain: string }) {
     onSuccess: () => qc.invalidateQueries({ queryKey: AK }),
     onError: (e) => toast.error(errorMessage(e)),
   })
+  // the server replaces the targets of an address that already has some: said first
+  const add = async () => {
+    const norm = src.trim().toLowerCase()
+    const old = list.data?.find((a) => a.source === norm)
+    if (old && !(await confirm({ title: t('mail.srv.alias.replaceQ', { source: old.source }), description: t('mail.srv.alias.replaceDesc', { targets: old.targets.join(', ') }), confirmText: t('mail.srv.alias.replace') }))) return
+    save.mutate()
+  }
+  // the server also removes the aliases that only led to this one (b@ -> a@ -> it): listed before
+  const remove = async (source: string) => {
+    const chain = dependents(list.data || [], source)
+    const desc = chain.length ? t('mail.srv.alias.removeChain', { list: chain.join(', ') }) : t('mail.srv.alias.removeDesc')
+    if (!(await confirm({ title: t('mail.srv.alias.removeQ', { source }), description: desc, destructive: true, confirmText: t('common.delete') }))) return
+    del.mutate(source)
+  }
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <Head title={t('mail.srv.nav.aliases')} desc={t('mail.srv.alias.desc', { domain })} />
@@ -453,12 +485,12 @@ function Aliases({ domain }: { domain: string }) {
                 <span className="font-medium">{a.source.startsWith('@') ? t('mail.srv.alias.catchAll', { domain: a.source.slice(1) }) : a.source}</span>
                 <span className="text-muted-foreground"> → {a.targets.join(', ')}</span>
               </span>
-              <Button variant="ghost" size="icon" onClick={() => del.mutate(a.source)} aria-label={t('common.delete')}><Trash2 /></Button>
+              <Button variant="ghost" size="icon" onClick={() => void remove(a.source)} aria-label={t('common.delete')}><Trash2 /></Button>
             </div>
           ))}
         </Card>
       )}
-      <form className="grid gap-3 rounded-lg border bg-card p-4" onSubmit={(e) => { e.preventDefault(); if (src.trim() && to.trim()) save.mutate() }}>
+      <form className="grid gap-3 rounded-lg border bg-card p-4" onSubmit={(e) => { e.preventDefault(); if (src.trim() && to.trim()) void add() }}>
         <div className="grid gap-3 sm:grid-cols-2">
           <FormField label={t('mail.srv.alias.source')} hint={t('mail.srv.alias.sourceHint', { domain })}><Input value={src} onChange={(e) => setSrc(e.target.value)} placeholder={`contact@${domain}`} data-testid="mailsrv-alias-source" /></FormField>
           <FormField label={t('mail.srv.alias.targets')} hint={t('mail.srv.alias.targetsHint')}><Input value={to} onChange={(e) => setTo(e.target.value)} placeholder={`you@${domain}`} data-testid="mailsrv-alias-targets" /></FormField>
