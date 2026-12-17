@@ -581,14 +581,14 @@ class Pool:
             return _error("upload_file: give filePaths, the files of your folder to give to the page.")
         told = trail_text(self._untold(b, t))
         ok = False
-        handed = {"files": False}                       # upload_file: the page may read the copies (kept)
+        given = {"files": False}                        # upload_file: the page may read the copies (kept)
         try:
             async with t.lock:
                 await self._level(b)
                 try:
                     if staged is not None:              # upload_file: by Harness (_upload), never by the child
                         res = await self._upload(b, t, str(args.get("uid") or ""), staged, asked_before,
-                                                 snapshot=args.get("includeSnapshot") is True, handed=handed)
+                                                 snapshot=args.get("includeSnapshot") is True, handed=given)
                     elif keyed:                         # real key presses, sent by us (keys.py)
                         res = await self._keyed(b, t, name, args, human=human)
                     else:
@@ -626,7 +626,7 @@ class Pool:
         except (asyncio.TimeoutError, RuntimeError) as e:
             return _error(f"Browser: {e or 'timed out'}")
         finally:
-            if staged and not handed["files"]:
+            if staged and not given["files"]:
                 unstage(b, staged)
             b.last_use = t.last_call = time.time()
             page = ""
