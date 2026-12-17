@@ -102,7 +102,9 @@ def check_switch(eid: str, force: bool = False, cfg: dict | None = None) -> None
         raise ValueError("bad_engine", f"Unknown engine: {eid}")
     st = _engine(eid, cfg if cfg is not None else config.load_config(), _keys())
     if not st["ready"] and not (force and "install" not in st["needs"] and st["status"] != "planned"):
-        raise ValueError("not_ready", f"{st['label']} is not ready: " + ", ".join(NEEDS.get(n, n) for n in st["needs"]))
+        fix = " (`maxxing deps update claude` installs it)" if eid == engines.DEFAULT and "install" in st["needs"] else ""
+        raise ValueError("not_ready", f"{st['label']} is not ready: "
+                         + ", ".join(NEEDS.get(n, n) for n in st["needs"]) + fix)
 
 
 def switch(eid: str, force: bool = False) -> dict:

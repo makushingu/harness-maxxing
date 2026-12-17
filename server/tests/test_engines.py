@@ -355,6 +355,15 @@ def test_engines_api_and_cli(client, oc, capsys, tmp_path, monkeypatch):
     assert cli.main(["engines", "provider", "openrouter", "NOPE"]) == 2
 
 
+def test_claude_code_without_its_executable_is_not_ready(client, oc, mx, monkeypatch):
+    from maxxing.api import engines as api_engines
+    monkeypatch.setenv("MAXXING_CLAUDE_BIN", str(mx["tmp"] / "no-claude"))   # the installer went on without it
+    cc = next(e for e in client.get("/api/engines").json()["engines"] if e["id"] == "claude-code")
+    assert cc["installed"] is False and "install" in cc["needs"] and not cc["ready"]
+    with pytest.raises(ValueError, match="maxxing deps update claude"):
+        api_engines.check_switch("claude-code")
+
+
 def test_providers_api_lists_the_vault_and_selects_a_key(client):
     vault.put("OPENROUTER_API_KEY", "sk-or-1")
     vault.put("OTHER", "x")

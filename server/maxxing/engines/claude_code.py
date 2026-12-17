@@ -25,7 +25,17 @@ def info(cfg: dict, keys: set[str]) -> dict:
     via = engines.provider_of(engines.settings_of(cfg, "claude-code")["model"])
     if not method and via and providers.connected(cfg, via):
         method = via                         # no Claude account: its default model goes through another provider
-    return {"installed": True, "pinned": PIN, "signed_in": signed, "needs": [] if method else ["signin"]}
+    there = installed()
+    return {"installed": there, "pinned": PIN, "signed_in": signed,
+            "needs": [n for n, missing in (("install", not there), ("signin", not method)) if missing]}
+
+
+def installed() -> bool:
+    """Is there a `claude` to start? The installer may have gone on without it (another engine, a refused download):
+    `maxxing deps update claude` adds it."""
+    import shutil
+    from maxxing.sessions import spawn
+    return shutil.which(claude_bin(), path=spawn.base_env()["PATH"]) is not None
 
 
 # ==== accounts (engines/accounts.py, docs/dev/ENGINES.md "Accounts") =================================================
