@@ -18,8 +18,15 @@ export function useRevert(sid: string | undefined) {
       try {
         const out = await codeApi.revert(sid, n)
         refresh()
-        const back = out.repos.map((r) => ({ root: r.root, undo: r.undo }))
+        // Restore puts back only the files the revert changed (without `paths` the server puts the whole repository
+        // back to its photo, and would undo what changed meanwhile); a repository where nothing changed is skipped
+        // ([] would mean every file)
+        const back = out.repos
+          .map((r) => ({ root: r.root, undo: r.undo, paths: [...new Set([...(r.restored ?? []), ...(r.removed ?? [])])] }))
+          .filter((r) => r.paths.length > 0)
         const left = [...(out.missing ?? []), ...(out.failed ?? []).map((f) => f.root)].map((r) => r.split('/').pop() || r)
+        for (const r of out.repos) if (r.error) toast.error(t('code.revertFailed'), `${r.name}: ${r.error}`)
+        if (!back.length) return void toast.success(left.length ? t('code.revertPartial', { names: left.join(', ') }) : t('code.revertDone'))
         toast.action(left.length ? t('code.revertPartial', { names: left.join(', ') }) : t('code.revertDone'), out.repos.some((r) => r.commits_kept) ? t('code.revertCommits') : undefined, {
           label: t('code.revertRestore'),
           onClick: () => void codeApi.undo(back).then(refresh, (e) => toast.error(t('code.revertFailed'), errorMessage(e))),

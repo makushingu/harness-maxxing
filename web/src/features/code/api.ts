@@ -127,14 +127,14 @@ export const codeApi = {
   verifyRun: (repo: string) => api.post<Verify>('/api/code/verify', { repo }),
   verifyStop: (repo: string) => api.post<Verify>('/api/code/verify/stop', { repo }),
   verifyFix: (repo: string, session: string) => api.post<{ session: string }>('/api/code/verify/fix', { repo, session }),
-  restore: (repo: string, source: string, paths?: string[]) => api.post<{ undo: string; restored: string[]; removed: string[] }>('/api/code/restore', { repo, source, paths }),
+  restore: (repo: string, source: string, paths?: string[]) => api.post<{ undo: string; restored: string[]; removed: string[]; error?: string }>('/api/code/restore', { repo, source, paths }),
   undo: async (repos: Undo[]) => {
     const done: unknown[] = []
     for (const part of undoBatches(repos)) done.push(...(await api.post<{ repos: unknown[] }>('/api/code/undo', { repos: part })).repos)
     return { repos: done }
   },
   /** `missing` (repositories gone) and `failed` did not go back: the others did. */
-  revert: (sid: string, n: number) => api.post<{ n: number; repos: (Undo & { name: string; commits_kept: boolean })[]; missing?: string[]; failed?: { root: string; error: string; message: string }[] }>(`/api/sessions/${encodeURIComponent(sid)}/revert`, { n }),
+  revert: (sid: string, n: number) => api.post<{ n: number; repos: (Undo & { name: string; commits_kept: boolean; restored: string[]; removed: string[]; error?: string })[]; missing?: string[]; failed?: { root: string; error: string; message: string }[] }>(`/api/sessions/${encodeURIComponent(sid)}/revert`, { n }),
   commit: (repo: string, message: string, push: boolean) => api.post<RepoStatus & { sha: string; pushed?: boolean }>('/api/code/commit', { repo, message, push }),
   push: (repo: string) => api.post<RepoStatus>('/api/code/push', { repo }),
   branch: (repo: string, name: string) => api.post<RepoStatus>('/api/code/branch', { repo, name }),

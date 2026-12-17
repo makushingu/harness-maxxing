@@ -154,7 +154,7 @@ function useRefresh() {
 const useUndoBar = create<{ bar: UndoBar | null; set: (b: UndoBar | null) => void }>((set) => ({ bar: null, set: (bar) => set({ bar }) }))
 
 /** Puts files back, then offers the bar. */
-function useRestore() {
+function useRestore(sid: string) {
   const t = useT()
   const refresh = useRefresh()
   return React.useCallback(
@@ -162,14 +162,18 @@ function useRestore() {
       try {
         const out = await codeApi.restore(repo.root, repo.pre, paths)
         refresh()
-        const files = Math.max(1, out.restored.length + out.removed.length)
+        // git restore failed after the added files were deleted: said, and Restore still puts those back
+        if (out.error) toast.error(t('code.failed'), out.error)
+        // Restore puts back what was changed here only (asked but left as it was: never touched again)
+        const done = [...new Set([...out.restored, ...out.removed])]
+        if (!done.length) return
         const { bar, set } = useUndoBar.getState()
-        set(stackUndo(bar, { id: Date.now(), label, files, back: [{ root: repo.root, undo: out.undo, paths }], expires: Date.now() + UNDO_MS }))
+        set(stackUndo(bar, { id: Date.now(), sid, label, files: done.length, back: [{ root: repo.root, undo: out.undo, paths: done }], expires: Date.now() + UNDO_MS }))
       } catch (e) {
         toast.error(t('code.failed'), errorMessage(e))
       }
     },
-    [t, refresh],
+    [t, refresh, sid],
   )
 }
 
@@ -207,7 +211,7 @@ function UndoBarView() {
 
 function RepoBlock({ sid, scope, repo, onOpen }: { sid: string; scope: ChangesScope; repo: RepoChanges; onOpen: (f: ChangedFile) => void }) {
   const t = useT()
-  const restore = useRestore()
+  const restore = useRestore(sid)
   const st = useRepoStatus(repo.root, !repo.error)
   const paths = (fs: ChangedFile[]) => fs.flatMap((f) => (f.old ? [f.path, f.old] : [f.path]))
   return (
@@ -534,7 +538,7 @@ function FileBody({ sid, repo, file }: { sid: string; repo: RepoChanges; file: C
   const t = useT()
   const [full, setFull] = React.useState(false)
   const d = useFileDiff(repo.root, repo.pre, repo.post, file.path, file.old, full)
-  const restore = useRestore()
+  const restore = useRestore(sid)
   const { close } = useFileViewer()
   // Selected lines (index in the flat list of rows): click a line number, shift-click to extend.
   const { sel, pick } = useLineSelection()
