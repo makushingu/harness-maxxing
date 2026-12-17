@@ -59,7 +59,7 @@ export function VoiceSection() {
       )}
       {(engine === 'groq' || engine === 'openai') && (
         <SettingsCard title={t(`voice.engine.${engine}`)} description={t('voice.apiDesc')}>
-          <ApiEngine status={s} engine={engine} />
+          <ApiEngine key={engine} status={s} engine={engine} />
         </SettingsCard>
       )}
       <SettingsCard title={t('vmode.card')} description={t('vmode.cardDesc')}>
