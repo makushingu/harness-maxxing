@@ -1562,6 +1562,15 @@ def test_one_kana_in_an_answer_does_not_disable_listen(tmp_path):
     assert out == [False, True, False, False, False, False, True]   # a short answer quoting a word stays readable
 
 
+def test_japanese_in_a_code_block_does_not_disable_listen(tmp_path):
+    """The server skips code blocks when it reads an answer: Japanese inside one says nothing of the answer's language."""
+    out = _run_ts(tmp_path, LISTEN_AUDIO, """return [
+        m.isJapanese('Here is the file:\\n```\\nラーメンの作り方を説明します。お湯を沸かしてください。\\n```\\nRun it.'),
+        m.isJapanese('Unclosed:\\n```\\nラーメンの作り方を説明します。'),
+        m.isJapanese('ラーメンの作り方を説明します。\\n```\\nprint(1)\\n```')]""")
+    assert out == [False, False, True]
+
+
 def test_a_listen_part_the_browser_refuses_to_play_is_said(tmp_path):
     """play() rejected by the autoplay rules used to end each part silently: it now says why, and listen.tsx shows
     an error when no part could be heard. The element is made in the click and reused for every part."""

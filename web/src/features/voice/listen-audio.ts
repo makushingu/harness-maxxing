@@ -4,6 +4,7 @@
  *  kana in another language ("ramen (ラーメン)", "I like すし") do not make it Japanese: Japanese (kana and kanji)
  *  must be the main script, more than half of its letters, with at least one kana (kanji alone is Chinese). */
 export function isJapanese(text: string): boolean {
+  text = text.replace(/```[\s\S]*?(?:```|$)/g, '') // code blocks are not read (tts.py skips them too)
   const kana = text.match(/[぀-ヿ]/g)?.length ?? 0
   if (!kana) return false
   const han = text.match(/[㐀-鿿]/g)?.length ?? 0
