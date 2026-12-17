@@ -54,9 +54,8 @@ maxxing browser show <p>/<t>      # what this folder gets, and where it comes fr
 - The link opens the browser in its Harness window: the person sees your `ask_human` request above the screen and
   answers with **Hand back to Harness** (with a word for you) or **Skip**; a page asking for a file gets a bar to
   pick one; Ctrl/Cmd+V and the **Paste** button type their clipboard (any character), Ctrl/Cmd+C copies the selection.
-- Several sessions of a profile are watched at once (three places on its screen). **Fit** (bar of the window) makes
-  the remote Chromium fill the window; its size then follows the person's window, so a page may change layout while
-  they watch.
+- Several sessions of a profile are watched at once (three places on its screen). The remote Chromium always
+  takes the size of the person's window (no setting), so a page may change layout when they resize it.
 - No picture: `journalctl -u maxxing-br-<install>-<profile>` (Xvfb / x11vnc run in that unit), then stop the
   profile (its page -> Sleep) and open it again.
 

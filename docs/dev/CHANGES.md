@@ -34,7 +34,7 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   `take_screenshot` of a `vnc` profile take the page as it is (`--screenshotMaxWidth=1440`, no clip): two scaled
   captures at once left Chromium drawing the page at the reduced size. Policy: `URLAllowlist` lets
   `chrome://omnibox-popup.top-chrome` through. Web: `features/browser/VncView.tsx` (noVNC's `rfb.js` loaded from
-  `/api/browser/novnc/`, bars for Claude's request, paste / copy, files, Fit, full screen), `Display.tsx`
+  `/api/browser/novnc/`, bars for Claude's request, paste / copy, files, the window always at the size of the view (no Fit choice), full screen), `Display.tsx`
   (`ScreenSetup`), `BrowserWindow.tsx` shows `VncView` for a `vnc` profile (`ProfileRow.shown`; state `max`: the
   window over the whole page), `useVncState`, `vncDo`; texts `browser.screen.*`, `browser.vnc.*`. Tests in
   `test_browser.py` (one browser, unit command, layout and tiles, resize, routes and token, the turn's link).

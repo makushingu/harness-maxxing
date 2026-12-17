@@ -6935,8 +6935,6 @@ export const ja: Record<keyof typeof en, string> = {
   "browser.vnc.loadFailed": "noVNC の画面を読み込めませんでした",
   "browser.vnc.pasteDenied": "ブラウザーがクリップボードへのアクセスを拒否しました。画面内で Ctrl+V（Mac は Cmd+V）を使ってください。",
   "browser.vnc.copyPending": "ブラウザーでコピーしたテキスト：クリックでクリップボードに入れます",
-  "browser.vnc.fit": "ブラウザをこのウィンドウに合わせる",
-  "browser.vnc.fitOff": "固定画面 (1440 x 900) に戻す",
   "browser.vnc.fullscreen": "全画面表示",
   "browser.vnc.fullscreenOff": "全画面表示を終了",
   "browser.vnc.taken": "このプロファイルの別のセッションが画面のこの場所を使用しています。",

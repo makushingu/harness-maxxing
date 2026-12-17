@@ -6935,8 +6935,6 @@ export const it: Record<keyof typeof en, string> = {
   "browser.vnc.loadFailed": "Impossibile caricare lo schermo noVNC",
   "browser.vnc.pasteDenied": "Il browser ha rifiutato l'accesso agli appunti. Usi Ctrl+V (Cmd+V su Mac) nello schermo.",
   "browser.vnc.copyPending": "Testo copiato nel browser: clicchi per metterlo negli appunti",
-  "browser.vnc.fit": "Adatta il browser a questa finestra",
-  "browser.vnc.fitOff": "Torna allo schermo fisso (1440 x 900)",
   "browser.vnc.fullscreen": "Schermo intero",
   "browser.vnc.fullscreenOff": "Esci dallo schermo intero",
   "browser.vnc.taken": "Un'altra sessione di questo profilo ha preso questo posto sullo schermo.",

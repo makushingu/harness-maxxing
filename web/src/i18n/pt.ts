@@ -6935,8 +6935,6 @@ export const pt: Record<keyof typeof en, string> = {
   "browser.vnc.loadFailed": "Não foi possível carregar a tela noVNC",
   "browser.vnc.pasteDenied": "O seu navegador recusou o acesso à área de transferência. Use Ctrl+V (Cmd+V no Mac) na tela.",
   "browser.vnc.copyPending": "Texto copiado no navegador: clique para colocá-lo na sua área de transferência",
-  "browser.vnc.fit": "Ajustar o navegador a esta janela",
-  "browser.vnc.fitOff": "Voltar ao ecrã fixo (1440 x 900)",
   "browser.vnc.fullscreen": "Ecrã inteiro",
   "browser.vnc.fullscreenOff": "Sair do ecrã inteiro",
   "browser.vnc.taken": "Outra sessão deste perfil ocupou este lugar no ecrã.",

@@ -6935,8 +6935,6 @@ export const es: Record<keyof typeof en, string> = {
   "browser.vnc.loadFailed": "No se pudo cargar la pantalla noVNC",
   "browser.vnc.pasteDenied": "Su navegador rechazó el acceso al portapapeles. Use Ctrl+V (Cmd+V en Mac) en la pantalla.",
   "browser.vnc.copyPending": "Texto copiado en el navegador: haga clic para ponerlo en su portapapeles",
-  "browser.vnc.fit": "Ajustar el navegador a esta ventana",
-  "browser.vnc.fitOff": "Volver a la pantalla fija (1440 x 900)",
   "browser.vnc.fullscreen": "Pantalla completa",
   "browser.vnc.fullscreenOff": "Salir de pantalla completa",
   "browser.vnc.taken": "Otra sesión de este perfil ha ocupado este lugar en la pantalla.",

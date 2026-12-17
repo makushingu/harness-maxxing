@@ -6935,8 +6935,6 @@ export const zh: Record<keyof typeof en, string> = {
   "browser.vnc.loadFailed": "无法加载 noVNC 屏幕",
   "browser.vnc.pasteDenied": "您的浏览器拒绝访问剪贴板。请在屏幕中使用 Ctrl+V（Mac 上为 Cmd+V）。",
   "browser.vnc.copyPending": "浏览器中复制的文本：点击放入您的剪贴板",
-  "browser.vnc.fit": "让浏览器适应此窗口",
-  "browser.vnc.fitOff": "恢复固定屏幕 (1440 x 900)",
   "browser.vnc.fullscreen": "全屏",
   "browser.vnc.fullscreenOff": "退出全屏",
   "browser.vnc.taken": "此配置文件的另一个会话占用了屏幕上的这个位置。",

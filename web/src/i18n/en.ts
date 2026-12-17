@@ -6992,8 +6992,6 @@ export const en = {
   'browser.vnc.loadFailed': "The noVNC screen could not be loaded",
   'browser.vnc.pasteDenied': "Your browser refused access to the clipboard. Use Ctrl+V (Cmd+V on a Mac) in the screen.",
   'browser.vnc.copyPending': "Text copied in the browser: click to put it in your clipboard",
-  'browser.vnc.fit': "Fit the browser to this window",
-  'browser.vnc.fitOff': "Back to the fixed screen (1440 x 900)",
   'browser.vnc.fullscreen': "Full screen",
   'browser.vnc.fullscreenOff': "Leave full screen",
   'browser.vnc.taken': "Another session of this profile took this place on the screen.",

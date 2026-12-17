@@ -12,7 +12,7 @@
 //   - the link of this screen (the one Claude writes in chats), the Harness live view of the same browser, minimize.
 // Opening it starts the profile. The screen is lost when the profile sleeps or restarts: it connects again.
 import * as React from 'react'
-import { Check, ClipboardPaste, Copy, ExternalLink, Hand, Keyboard, Loader2, Maximize, Minimize, Minus, Scaling, MonitorPlay, Paperclip, SkipForward, Square } from 'lucide-react'
+import { Check, ClipboardPaste, Copy, ExternalLink, Hand, Keyboard, Loader2, Maximize, Minimize, Minus, MonitorPlay, Paperclip, SkipForward, Square } from 'lucide-react'
 import { useT } from '@/i18n'
 import { browserLiveToken, giveBrowserFiles, useProfileAction, useVncState, vncDo, vncState } from '@/lib/queries'
 import { fmtBytes } from '@/lib/format'
@@ -90,17 +90,10 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
     document.addEventListener('fullscreenchange', on)
     return () => document.removeEventListener('fullscreenchange', on)
   }, [])
-  // "Fit": the window of the remote Chromium takes the shape of the place this view has for it, so the page fills
-  // that place up to its borders (no bands beside the picture); off = the fixed screen, scaled. Kept on this device.
+  // the window of the remote Chromium always takes the shape of the place this view has for it, so the page fills
+  // that place up to its borders (no bands beside the picture). No choice: one way, the person's window.
   const area = React.useRef<HTMLDivElement>(null)
   const [box, setBox] = React.useState<[number, number]>([0, 0])
-  const [fit, setFit] = React.useState(() => {
-    try {
-      return window.localStorage.getItem('mx-vnc-fit') !== '0'
-    } catch {
-      return true
-    }
-  })
   React.useEffect(() => {
     const el = area.current
     if (!el) return
@@ -115,29 +108,19 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
   // scaled down when larger, and never narrower than a phone's page
   const want = React.useMemo<[number, number]>(() => {
     const [cw, ch] = box
-    if (!fit || cw < 50 || ch < 50) return [0, 0]
+    if (cw < 50 || ch < 50) return [0, 0]
     const z = Math.min(Math.max(1, cw / tile[0], ch / tile[1]), Math.max(cw / 480, 0.1))
     return [Math.round(cw / z), Math.round(ch / z)]
-  }, [box, fit, tile[0], tile[1]]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [box, tile[0], tile[1]]) // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => {
     if (phase !== 'connected') return
     // after the resizing stops (a window being dragged larger sends one request, not fifty)
     const timer = window.setTimeout(() => void vncDo(profile, nav, 'size', { w: want[0], h: want[1] }).catch(() => {}), 250)
     return () => window.clearTimeout(timer)
   }, [phase, profile, nav, want[0], want[1]]) // eslint-disable-line react-hooks/exhaustive-deps
-  const toggleFit = () =>
-    setFit((v) => {
-      try {
-        window.localStorage.setItem('mx-vnc-fit', v ? '0' : '1')
-      } catch {
-        /* private mode */
-      }
-      return !v
-    })
   // the picture noVNC receives is the whole tile: it is scaled so that the window's part fills this place, and the
   // rest of the tile (empty) is cut off
-  const pad = fit ? 0 : 12
-  const scale = box[0] > 50 ? Math.min((box[0] - 2 * pad) / win[0], (box[1] - 2 * pad) / win[1]) : 1
+  const scale = box[0] > 50 ? Math.min(box[0] / win[0], box[1] / win[1]) : 1
   const toggleFull = () => {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
     else void root.current?.requestFullscreen?.().catch(() => {})
@@ -363,9 +346,6 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
             <ExternalLink />
           </a>
         </Button>
-        <Button variant={fit ? 'secondary' : 'ghost'} size="icon-sm" className="shrink-0" onClick={toggleFit} title={t(fit ? 'browser.vnc.fitOff' : 'browser.vnc.fit')} aria-label={t('browser.vnc.fit')} aria-pressed={fit} data-testid="browser-vnc-fit">
-          <Scaling />
-        </Button>
         <Button variant="ghost" size="icon-sm" className="shrink-0 max-sm:hidden" onClick={onMaximize || toggleFull} title={t((onMaximize ? maximized : full) ? 'browser.vnc.fullscreenOff' : 'browser.vnc.fullscreen')} aria-label={t('browser.vnc.fullscreen')} aria-pressed={onMaximize ? !!maximized : full} data-testid="browser-vnc-full">
           {(onMaximize ? maximized : full) ? <Minimize /> : <Maximize />}
         </Button>
@@ -449,7 +429,7 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
 
       {/* the screen */}
       <div ref={area} className="relative grid min-h-0 flex-1 place-items-center overflow-hidden bg-fill-1">
-        <div className={cn('relative overflow-hidden', !fit && 'rounded-lg shadow-lg ring-1 ring-border')} style={{ width: Math.floor(win[0] * scale), height: Math.floor(win[1] * scale) }} data-testid="browser-vnc-crop">
+        <div className="relative overflow-hidden" style={{ width: Math.floor(win[0] * scale), height: Math.floor(win[1] * scale) }} data-testid="browser-vnc-crop">
           <div ref={screen} className="absolute top-0 left-0 [&_canvas]:outline-none" style={{ width: tile[0] * scale, height: tile[1] * scale }} data-testid="browser-vnc-screen" />
         </div>
         {phase === 'taken' && (

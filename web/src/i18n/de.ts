@@ -6935,8 +6935,6 @@ export const de: Record<keyof typeof en, string> = {
   "browser.vnc.loadFailed": "Der noVNC-Bildschirm konnte nicht geladen werden",
   "browser.vnc.pasteDenied": "Ihr Browser hat den Zugriff auf die Zwischenablage verweigert. Verwenden Sie Strg+V (Cmd+V auf dem Mac) im Bildschirm.",
   "browser.vnc.copyPending": "Im Browser kopierter Text: Klicken Sie, um ihn in Ihre Zwischenablage zu legen",
-  "browser.vnc.fit": "Browser an dieses Fenster anpassen",
-  "browser.vnc.fitOff": "Zurück zum festen Bildschirm (1440 x 900)",
   "browser.vnc.fullscreen": "Vollbild",
   "browser.vnc.fullscreenOff": "Vollbild verlassen",
   "browser.vnc.taken": "Eine andere Sitzung dieses Profils hat diesen Platz auf dem Bildschirm übernommen.",

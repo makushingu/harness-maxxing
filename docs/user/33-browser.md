@@ -237,9 +237,9 @@ profile still sleeps when unused, tabs too, and no more profiles run at once.
   window of the browser you opened; the others keep working beside it, and what Claude does in another session never
   comes in front. Up to three browsers of a profile are watched at once (three places on its screen); a fourth
   takes the place nobody looks at, else the oldest one, whose window then says so and offers to show it again.
-- **Fit** (button of the window's bar, on by default, kept per device): the remote Chromium takes the shape of the
-  place the window has for it, so the page fills it up to its borders, one pixel for one pixel when it fits. Off: the
-  fixed 1440 x 900 screen, scaled. **Full screen** (next button) shows the window alone on your screen.
+- The remote Chromium always takes the size of your window (nothing to set): the page fills it up to its borders,
+  one pixel for one pixel when it fits, and follows when you resize it. **Full screen** (button of the window's bar)
+  shows the window alone on your screen.
 - **The link in chats.** Claude knows the address of its screen and writes it in its messages when it needs you (a
   sign-in, a code, a captcha it could not solve): `https://<your Harness>/api/browser/vnc/<profile>?nav=<browser>`.
   It opens that session's browser in its Harness window, behind your Harness sign-in (not signed in: you sign in
@@ -252,7 +252,7 @@ profile still sleeps when unused, tabs too, and no more profiles run at once.
   emojis included; Ctrl+C / Ctrl+X bring the page's selection to your clipboard (a button appears when the browser
   wants a click first). On a Mac, Cmd+A/C/X/Z/Y/F/R/L act as Ctrl in the remote Chromium. On a phone a field under
   the screen types text in the page.
-- The screen is 1440 x 900 at most. On a phone, Fit gives the page a phone's width.
+- The screen is 1440 x 900 at most. On a phone, the page gets a phone's width.
 
 The screen needs Xvfb, x11vnc and noVNC on the server: `maxxing browser setup` (or **Set up** in Settings ->
 Features) installs them with the browser. A server that lacks them (installed before, or a package that failed) runs

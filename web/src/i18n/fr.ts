@@ -6974,8 +6974,6 @@ export const fr: Record<keyof typeof en, string> = {
   'browser.vnc.loadFailed': "L'écran noVNC n'a pas pu être chargé",
   'browser.vnc.pasteDenied': "Votre navigateur a refusé l'accès au presse-papiers. Utilisez Ctrl+V (Cmd+V sur Mac) dans l'écran.",
   'browser.vnc.copyPending': "Texte copié dans le navigateur : cliquez pour le mettre dans votre presse-papiers",
-  'browser.vnc.fit': "Ajuster le navigateur à cette fenêtre",
-  'browser.vnc.fitOff': "Revenir à l'écran fixe (1440 x 900)",
   'browser.vnc.fullscreen': "Plein écran",
   'browser.vnc.fullscreenOff': "Quitter le plein écran",
   'browser.vnc.taken': "Une autre session de ce profil a pris cette place à l'écran.",

@@ -1010,7 +1010,7 @@ Modules:
   `chrome://omnibox-popup.top-chrome` through (the suggestions under the address bar).
   Tiles: the Xvfb screen is `unit.VNC_TILES` x `VNC_SCREEN` wide, one x11vnc `-clip` per tile (host.sh: vnc.sock,
   vnc1.sock...; `MX_TILES` unset = one). `Layout.join` gives a tile (its own, a free one, an unwatched one, else the
-  oldest: its viewers' relays end through `Layout.kicks`, `vnc-state.evicted`). Fit: `vnc-do` `size` ->
+  oldest: its viewers' relays end through `Layout.kicks`, `vnc-state.evicted`). Size (always, no choice): the view sends its place as `vnc-do` `size` ->
   `Layout.resize` (window bounds inside the tile, never wider than 1440: a scaled capture would bring the corner bug
   back); the view crops the tile's picture to `vnc-state.win`.
 - `human` the human-like driving (human.py), asked per call: `human: true` on click / hover / drag / fill /
