@@ -6939,6 +6939,8 @@ export const es: Record<keyof typeof en, string> = {
   "browser.vnc.fullscreen": "Pantalla completa",
   "browser.vnc.fullscreenOff": "Salir de pantalla completa",
   "browser.vnc.taken": "Otra sesión de este perfil ha ocupado este lugar en la pantalla.",
+  "browser.vnc.stopped": "Este navegador está detenido.",
+  "browser.vnc.closed": "La pantalla de este navegador no está disponible.",
   "browser.vnc.retake": "Mostrar este navegador de nuevo",
   "browser.screen.title": "La pantalla del navegador no está instalada",
   "browser.screen.desc": "Hasta que lo esté, el navegador funciona sin ventana y lo ves en una vista más sencilla. Con su pantalla, es una ventana de navegador real que ves y de la que puedes tomar el control desde Harness, con los mismos perfiles e inicios de sesión. Para instalar: {list}.",

@@ -6978,6 +6978,8 @@ export const fr: Record<keyof typeof en, string> = {
   'browser.vnc.fullscreen': "Plein écran",
   'browser.vnc.fullscreenOff': "Quitter le plein écran",
   'browser.vnc.taken': "Une autre session de ce profil a pris cette place à l'écran.",
+  'browser.vnc.stopped': "Ce navigateur est arrêté.",
+  'browser.vnc.closed': "L'écran de ce navigateur n'est pas disponible.",
   'browser.vnc.retake': "Réafficher ce navigateur",
   'browser.screen.title': "L'écran du navigateur n'est pas installé",
   'browser.screen.desc': "En attendant, le navigateur tourne sans fenêtre et vous le regardez dans une vue plus simple. Avec son écran, c'est une vraie fenêtre de navigateur que vous regardez et reprenez depuis Harness, avec les mêmes profils et connexions. À installer : {list}.",

@@ -2376,3 +2376,44 @@ def test_closed_pull_requests_stay_reachable_on_a_narrow_screen():
 def test_refresh_on_the_git_page_reloads_the_pull_requests():
     body = _fn(_src("features", "git", "GitPage.tsx"), "const doRefresh = async", "} finally {")
     assert "queryKey: ['git', 'pulls']" in body
+
+
+VNC_LOOP = WEB / "features" / "browser" / "vncReconnect.ts"
+# a fake noVNC client and the clock of vncLoop: `live` = the clients whose stream is still open, `waits` = the
+# delays of the new tries it planned, `prepared` = view tokens asked
+_VNC_FAKES = """
+const live = new Set(); let made = 0, prepared = 0, asked = 0; const waits = [], phases = []; let st = { state: 'running' }
+class Fake extends EventTarget { constructor() { super(); this.id = ++made; live.add(this) }
+  open() { this.dispatchEvent(new Event('connect')) }
+  drop(code = 1006) { this.code = code; if (live.delete(this)) this.dispatchEvent(new Event('disconnect')) }
+  disconnect() { this.drop(1000) } }
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms))
+const loop = m.vncLoop({
+  prepare: async () => { prepared++; await tick(20); return () => { const c = new Fake(); return { client: c, code: () => c.code || 0 } } },
+  state: async () => { asked++; return st },
+  phase: (p) => phases.push(p),
+  wait: (fn, ms) => { waits.push(ms); return setTimeout(fn, 0) },
+  cancel: (t) => clearTimeout(t),
+})
+"""
+
+
+def test_a_vnc_window_does_not_restart_a_stopped_browser_nor_retry_a_refused_screen(tmp_path):
+    out = _run_ts(tmp_path, VNC_LOOP, _VNC_FAKES + """
+        loop.connect(); await tick(40); loop.current().open()
+        // the person clicks Stop: the profile stops, its stream drops
+        st = { state: 'stopped' }; loop.current().drop(); await tick(60)
+        const stop = [prepared, waits.length, live.size, phases.at(-1)]
+        // the server refuses the screen (not installed): no new try, the state is not even asked
+        loop.connect(); await tick(40); const a = asked; loop.current().drop(4409); await tick(60)
+        const refused = [prepared, waits.length, asked - a, phases.at(-1)]
+        // a running profile whose stream drops: new tries, a longer wait each time, 2 s again once connected
+        st = { state: 'running' }; loop.connect(); await tick(40)
+        for (let i = 0; i < 3; i++) { loop.current().drop(); await tick(60) }
+        loop.current().open(); loop.current().drop(); await tick(60)
+        loop.close()
+        return { stop, refused, waits, phase: phases.at(-1) }""")
+    assert out["stop"] == [1, 0, 0, "stopped"]
+    assert out["refused"] == [2, 0, 0, "closed"]
+    assert out["waits"] == [2000, 4000, 8000, 2000]
+

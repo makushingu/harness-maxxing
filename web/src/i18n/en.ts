@@ -6996,6 +6996,8 @@ export const en = {
   'browser.vnc.fullscreen': "Full screen",
   'browser.vnc.fullscreenOff': "Leave full screen",
   'browser.vnc.taken': "Another session of this profile took this place on the screen.",
+  'browser.vnc.stopped': "This browser is stopped.",
+  'browser.vnc.closed': "The screen of this browser is not available.",
   'browser.vnc.retake': "Show this browser again",
   'browser.screen.title': "The browser's screen is not installed",
   'browser.screen.desc': "Until it is, the browser runs without a window and you watch it in a simpler view. With its screen, it is a real browser window you watch and take over from Harness, with the same profiles and sign-ins. To install: {list}.",

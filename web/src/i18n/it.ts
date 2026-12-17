@@ -6939,6 +6939,8 @@ export const it: Record<keyof typeof en, string> = {
   "browser.vnc.fullscreen": "Schermo intero",
   "browser.vnc.fullscreenOff": "Esci dallo schermo intero",
   "browser.vnc.taken": "Un'altra sessione di questo profilo ha preso questo posto sullo schermo.",
+  "browser.vnc.stopped": "Questo browser è fermo.",
+  "browser.vnc.closed": "Lo schermo di questo browser non è disponibile.",
   "browser.vnc.retake": "Mostra di nuovo questo browser",
   "browser.screen.title": "Lo schermo del browser non è installato",
   "browser.screen.desc": "Finché non lo installi, il browser gira senza finestra e lo guardi in una vista più semplice. Con il suo schermo, è una vera finestra di browser che guardi e di cui prendi il controllo da Harness, con gli stessi profili e accessi. Da installare: {list}.",

@@ -20,6 +20,7 @@ import { fmtBytes } from '@/lib/format'
 import { cn, copyText } from '@/lib/utils'
 import { Button, Input } from '@/components/ui'
 import { pasteChunks } from './paste'
+import { vncLoop, type VncPhase } from './vncReconnect'
 import { ProfileTag, useProfileLook } from './where'
 
 /** a change of height under this share of the window keeps its size (a phone's address bar, a bar shown): scaled */
@@ -41,7 +42,7 @@ type Rfb = EventTarget & {
   focus: (o?: { preventScroll?: boolean }) => void
   disconnect: () => void
 }
-type RfbClass = new (target: HTMLElement, url: string, options?: Record<string, unknown>) => Rfb
+type RfbClass = new (target: HTMLElement, urlOrChannel: string | WebSocket, options?: Record<string, unknown>) => Rfb
 
 // X keysyms (a Latin-1 character's keysym is its code)
 const XK_CONTROL = 0xffe3
@@ -74,7 +75,7 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
   const look = useProfileLook(profile)
   const action = useProfileAction()
   const [copied, setCopied] = React.useState(false)
-  const [phase, setPhase] = React.useState<'loading' | 'connecting' | 'connected' | 'lost' | 'failed' | 'taken'>('loading')
+  const [phase, setPhase] = React.useState<'loading' | VncPhase>('loading')
   const [note, setNote] = React.useState('')
   const [busy, setBusy] = React.useState(false)
   const [typing, setTyping] = React.useState('')
@@ -236,69 +237,52 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
     }, 200)
   }, [nav, profile, toClipboard])
 
-  // the screen: noVNC's client on this navigator's stream, connected again when it is lost
+  // the screen: noVNC's client on this navigator's stream, connected again when it is lost (vncReconnect.ts: not
+  // after a Stop nor a refusal of the server, a longer wait after each failed try)
   React.useEffect(() => {
     const el = screen.current
     if (!el) return
-    let alive = true
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let cur: Rfb | null = null
     const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
     const base = `${proto}://${window.location.host}/api/browser/vnc/${encodeURIComponent(profile)}/ws?nav=${encodeURIComponent(nav)}`
-    const connect = async () => {
-      let Cls: RfbClass
-      // a one-use token for each connection, as the live view (the stream drives a signed-in browser)
-      let url: string
-      try {
-        Cls = await loadRfb()
-        url = `${base}&t=${encodeURIComponent((await browserLiveToken()).token)}`
-      } catch {
-        if (alive) setPhase('failed')
-        return
-      }
-      if (!alive) return
-      setPhase((p) => (p === 'lost' ? 'lost' : 'connecting'))
-      el.replaceChildren()
-      const r = new Cls(el, url, { wsProtocols: ['binary'] })
-      cur = rfb.current = r
-      r.scaleViewport = true
-      r.resizeSession = false
-      r.focusOnClick = true
-      r.background = 'transparent'
-      r.qualityLevel = 6
-      r.compressionLevel = 2
-      r.addEventListener('connect', () => alive && setPhase('connected'))
-      r.addEventListener('disconnect', () => {
-        if (rfb.current === r) rfb.current = null
-        if (!alive) return
-        setPhase('lost')
-        // its place on the screen was taken by another session (more sessions watched than places): no new
-        // connection by itself, it would take the place back from the person watching the other one
-        vncState(profile, nav)
-          .then((s) => s.evicted)
-          .catch(() => false)
-          .then((evicted) => {
-            if (!alive) return
-            if (evicted) setPhase('taken')
-            else timer = setTimeout(connect, 2000)
+    const loop = vncLoop<Rfb>({
+      prepare: async () => {
+        // a one-use token for each connection, as the live view (the stream drives a signed-in browser)
+        const Cls = await loadRfb()
+        const url = `${base}&t=${encodeURIComponent((await browserLiveToken()).token)}`
+        return () => {
+          el.replaceChildren()
+          // our own socket, given to noVNC: its close code tells a refusal of the server (noVNC does not pass it on)
+          const ws = new WebSocket(url, ['binary'])
+          let code = 0
+          ws.addEventListener('close', (e) => (code = e.code))
+          const r = new Cls(el, ws)
+          rfb.current = r
+          r.scaleViewport = true
+          r.resizeSession = false
+          r.focusOnClick = true
+          r.background = 'transparent'
+          r.qualityLevel = 6
+          r.compressionLevel = 2
+          r.addEventListener('disconnect', () => {
+            if (rfb.current === r) rfb.current = null
           })
-      })
-      r.addEventListener('clipboard', (e) => {
-        const text = String((e as CustomEvent<{ text?: string }>).detail?.text || '')
-        if (text && Date.now() - copiedAt.current > 1500) void toClipboard(text)
-      })
-    }
-    again.current = () => void connect()
-    void connect()
+          r.addEventListener('clipboard', (e) => {
+            const text = String((e as CustomEvent<{ text?: string }>).detail?.text || '')
+            if (text && Date.now() - copiedAt.current > 1500) void toClipboard(text)
+          })
+          return { client: r, code: () => code }
+        }
+      },
+      // its place on the screen may have been taken by another session (more sessions watched than places): no
+      // new connection by itself, it would take the place back from the person watching the other one
+      state: () => vncState(profile, nav).then((s) => ({ state: s.browser?.state, evicted: s.evicted })),
+      phase: (next) => setPhase((p) => (next === 'connecting' && p === 'lost' ? 'lost' : next)),
+    })
+    again.current = loop.connect
+    loop.connect()
     return () => {
-      alive = false
-      clearTimeout(timer)
+      loop.close()
       rfb.current = null
-      try {
-        cur?.disconnect()
-      } catch {
-        /* already closed */
-      }
     }
   }, [profile, nav, toClipboard])
 
@@ -366,6 +350,8 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
     }
   }
   const running = b?.state === 'running'
+  // no new connection by itself: the window waits for the person's click
+  const held = phase === 'taken' || phase === 'stopped' || phase === 'closed'
   return (
     <div ref={root} className={cn('flex min-h-0 flex-col bg-background', className)} data-testid="browser-vnc">
       <div className="flex shrink-0 items-center gap-1.5 border-b px-2.5 py-1.5">
@@ -403,17 +389,17 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
         <div className="relative overflow-hidden" style={{ width: Math.floor(win[0] * scale), height: Math.floor(win[1] * scale) }} data-testid="browser-vnc-crop">
           <div ref={screen} className="absolute top-0 left-0 [&_canvas]:outline-none" style={{ width: tile[0] * scale, height: tile[1] * scale }} data-testid="browser-vnc-screen" />
         </div>
-        {phase === 'taken' && (
-          <div className="absolute inset-0 z-10 grid place-items-center bg-background/80 p-6 text-center text-[13px]" data-testid="browser-vnc-taken">
+        {held && (
+          <div className="absolute inset-0 z-10 grid place-items-center bg-background/80 p-6 text-center text-[13px]" data-testid={`browser-vnc-${phase}`}>
             <div className="flex max-w-sm flex-col items-center gap-3">
-              <span className="text-muted-foreground">{t('browser.vnc.taken')}</span>
+              <span className="text-muted-foreground">{t(phase === 'stopped' ? 'browser.vnc.stopped' : phase === 'closed' ? 'browser.vnc.closed' : 'browser.vnc.taken')}</span>
               <Button size="sm" onClick={() => again.current()} data-testid="browser-vnc-retake">
                 <MonitorPlay /> {t('browser.vnc.retake')}
               </Button>
             </div>
           </div>
         )}
-        {(phase === 'connected' ? !ready : phase !== 'taken') && (
+        {(phase === 'connected' ? !ready : !held) && (
           <div className={cn('pointer-events-none absolute inset-0 grid place-items-center text-[13px] text-muted-foreground', phase === 'connected' || phase === 'loading' || phase === 'connecting' ? 'bg-fill-1' : 'bg-background/70')} data-testid="browser-vnc-wait">
             <span className="inline-flex items-center gap-2">
               {phase !== 'failed' && <Loader2 className="size-4 animate-spin" />}
