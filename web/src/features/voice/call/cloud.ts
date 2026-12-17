@@ -9,7 +9,8 @@ const MAX_PENDING = 4
 export class Relay {
   private expecting = false
   private muteNext = false
-  private pending: string[] = [] // what the user said since the last hand-over
+  private pending: { text: string; seq: number }[] = [] // what the user said since the last hand-over
+  private sorting = new Map<number, Promise<unknown>>() // sentences whose sorting (stop, noise, language) is under way
   private recent: string[] = [] // the last lines of the call, given back to a new connection
   private heardSeq = 0 // sentences heard, in order
   private languageSeq = 0 // the sentence whose sorting set the language: an older one sorted later never undoes it
@@ -41,15 +42,19 @@ export class Relay {
     text = text.trim()
     if (!text) return
     this.remember('User', text)
-    this.pending.push(text) // at once: the model may call ask_session before the sorting comes back
-    this.pending = this.pending.slice(-MAX_PENDING)
     const seq = ++this.heardSeq
-    const s = await sortSentence(text, this.language, this.expecting).catch(() => ({ kind: 'ask' as const, language: this.language }))
+    this.pending.push({ text, seq }) // at once: the model may call ask_session before the sorting comes back
+    this.pending = this.pending.slice(-MAX_PENDING)
+    const sort = sortSentence(text, this.language, this.expecting).catch(() => ({ kind: 'ask' as const, language: this.language }))
+    this.sorting.set(seq, sort)
+    const s = await sort.finally(() => this.sorting.delete(seq))
     if (seq > this.languageSeq) {
       this.languageSeq = seq
       this.language = s.language
     }
-    if (s.kind === 'empty' || s.kind === 'stop') this.pending = this.pending.filter((t) => t !== text)
+    if (s.kind === 'empty') this.pending = this.pending.filter((p) => p.seq !== seq)
+    // "stop" drops it and everything said before it that was not handed over yet (as the local voice does)
+    if (s.kind === 'stop') this.pending = this.pending.filter((p) => p.seq > seq)
     if (s.kind === 'stop') {
       if (this.brain.busy()) this.muteNext = true
       await this.brain.stop()
@@ -60,7 +65,9 @@ export class Relay {
   async handOver(): Promise<string> {
     // the provider's transcription of the user may come just after its tool call
     for (let i = 0; i < 15 && !this.pending.length; i++) await new Promise((r) => setTimeout(r, 100))
-    const words = this.pending.join('\n')
+    // the sorting of what was said tells its language (and drops a "stop" or noise): wait for it, a few seconds at most
+    if (this.sorting.size) await Promise.race([Promise.allSettled([...this.sorting.values()]), new Promise((r) => setTimeout(r, 3000))])
+    const words = this.pending.map((p) => p.text).join('\n')
     this.pending = []
     if (!words) return 'Nothing new was said to hand over.'
     return this.brain.ask(words, this.language)
