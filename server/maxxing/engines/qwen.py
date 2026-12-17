@@ -69,7 +69,7 @@ TOOLS: dict[str, tuple[str, dict[str, str]]] = {
     "edit": ("edit", {}),
     "notebook_edit": ("edit", {}),
     "grep_search": ("search", {}), "glob": ("search", {}), "list_directory": ("search", {}),
-    "web_fetch": ("fetch", {}), "web_search": ("fetch", {}),
+    "web_fetch": ("fetch", {}), "web_search": ("web_search", {}),
     "agent": ("subagent", {}),
     "todo_write": ("todo", {}),
     "skill": ("skill", {}),

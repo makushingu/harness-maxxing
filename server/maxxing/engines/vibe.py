@@ -75,7 +75,7 @@ TOOLS: dict[str, tuple[str, dict[str, str]]] = {
     "edit": ("edit", {"filePath": "file_path", "oldString": "old_string", "newString": "new_string",
                       "replaceAll": "replace_all"}),
     "grep": ("search", {}),
-    "web_fetch": ("fetch", {}), "web_search": ("fetch", {}),
+    "web_fetch": ("fetch", {}), "web_search": ("web_search", {}),
     "task": ("subagent", {}),
     "todo": ("todo", {}),
     "skill": ("skill", {}),

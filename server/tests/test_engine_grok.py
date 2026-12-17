@@ -190,3 +190,8 @@ def test_grok_refusing_the_model_switch_fails_the_turn(mx):
     finally:
         acp.Turn._reply = orig
     assert seen == [("fail", "Grok Build refused to switch to the model grok-4: no")]
+
+
+def test_a_web_search_is_a_web_search_for_grok_qwen_and_vibe():
+    from maxxing.engines import qwen, vibe
+    assert all(m.TOOLS["web_search"][0] == "web_search" for m in (grok, qwen, vibe))
