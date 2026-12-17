@@ -119,6 +119,7 @@ function SettingsSearch({ value, onChange, onEnter, className }: { value: string
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return // Enter / Escape confirm a word being composed (IME), nothing else
           if (e.key === 'Enter') { e.preventDefault(); onEnter() }
           else if (e.key === 'Escape' && value) { e.preventDefault(); e.stopPropagation(); onChange('') }
         }}
@@ -223,7 +224,8 @@ function SettingsPage({ section }: { section: string }) {
     const nav = side.current
     const item = nav?.querySelector<HTMLElement>('[aria-current=page]')
     if (nav && item && nav.scrollHeight > nav.clientHeight) {
-      const top = item.offsetTop, bottom = top + item.offsetHeight
+      // where the item is in the list's scrolled content (offsetTop is relative to the box under the search field)
+      const top = item.getBoundingClientRect().top - nav.getBoundingClientRect().top + nav.scrollTop, bottom = top + item.offsetHeight
       if (top < nav.scrollTop) nav.scrollTop = top
       else if (bottom > nav.scrollTop + nav.clientHeight) nav.scrollTop = bottom - nav.clientHeight
     }
