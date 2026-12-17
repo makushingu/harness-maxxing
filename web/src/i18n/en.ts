@@ -4677,6 +4677,8 @@ export const en = {
   'mail.check.failed': 'Last check failed: {error}',
   'mail.all.title': 'All mailboxes',
   'mail.all.empty': 'Nothing yet',
+  'mail.all.emptyChecked': 'The mailboxes were checked: no mail in them.',
+  'mail.all.emptyFailed': 'A mailbox could not be checked: {errors}',
   'mail.all.emptyDesc': 'The mailboxes have not been checked yet: use Refresh.',
   'mail.seen.by': '{name}: {what}',
   'mail.seen.verified': 'Sender checked by the mail provider',

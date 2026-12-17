@@ -31,7 +31,13 @@ export function AllMailboxes({ accounts, onOpen }: { accounts: MailAccount[]; on
   if (error) {
     return <EmptyState className="mx-fade" compact tone="error" title={t('mail.listError')} description={errorMessage(error)} action={<Button variant="outline" size="sm" onClick={() => refetch()}>{t('common.retry')}</Button>} />
   }
-  if (!rows.length) return <EmptyState className="mx-fade" compact icon={Mail} title={t('mail.all.empty')} description={t('mail.all.emptyDesc')} />
+  if (!rows.length) {
+    // not checked yet, checked and empty, or a check that failed: each said as it is
+    const checks = Object.entries(data?.checks || {})
+    const failed = checks.filter(([, c]) => c && !c.ok).map(([id, c]) => `${label.get(id) || id}: ${c!.error}`)
+    const desc = failed.length ? t('mail.all.emptyFailed', { errors: failed.join(' · ') }) : checks.some(([, c]) => c?.ok) ? t('mail.all.emptyChecked') : t('mail.all.emptyDesc')
+    return <EmptyState className="mx-fade" compact icon={Mail} title={t('mail.all.empty')} description={desc} />
+  }
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <ul className="mx-auto max-w-4xl" data-testid="mail-all">

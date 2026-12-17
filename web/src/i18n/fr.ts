@@ -4647,6 +4647,8 @@ export const fr: Record<keyof typeof en, string> = {
   'mail.check.failed': 'Dernier relevé en échec : {error}',
   'mail.all.title': 'Toutes les boîtes',
   'mail.all.empty': 'Rien pour l\'instant',
+  'mail.all.emptyChecked': 'Les boîtes ont été relevées : aucun message.',
+  'mail.all.emptyFailed': 'Une boîte n’a pas pu être relevée : {errors}',
   'mail.all.emptyDesc': 'Les boîtes n\'ont pas encore été relevées : utilisez Actualiser.',
   'mail.seen.by': '{name} : {what}',
   'mail.seen.verified': 'Expéditeur vérifié par le fournisseur de messagerie',
