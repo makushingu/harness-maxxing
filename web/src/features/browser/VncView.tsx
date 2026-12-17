@@ -20,6 +20,9 @@ import { cn, copyText } from '@/lib/utils'
 import { Button, Input } from '@/components/ui'
 import { pasteChunks } from './paste'
 
+/** a change of height under this share of the window keeps its size (a phone's address bar, a bar shown): scaled */
+const VNC_KEEP_H = 0.2
+
 /** The link of a navigator's screen (the server sends it to this window, after the sign-in when needed). */
 export const vncLink = (profile: string, nav: string) => `/api/browser/vnc/${encodeURIComponent(profile)}?nav=${encodeURIComponent(nav)}`
 
@@ -92,30 +95,52 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
   }, [])
   // the window of the remote Chromium always takes the shape of the place this view has for it, so the page fills
   // that place up to its borders (no bands beside the picture). No choice: one way, the person's window.
+  // A resize makes the page lay itself out again (it jumps, a menu closes): only a real change of the person's window
+  // does it. The bars that come and go above the screen (Claude's request, a file to give) are not counted: the
+  // picture is scaled a little while they show. A small change of height (a phone's address bar hiding while the
+  // person scrolls) is not either: the picture is scaled.
   const area = React.useRef<HTMLDivElement>(null)
+  const head = React.useRef<HTMLDivElement>(null)
   const [box, setBox] = React.useState<[number, number]>([0, 0])
+  const [room, setRoom] = React.useState<[number, number]>([0, 0])
   React.useEffect(() => {
     const el = area.current
-    if (!el) return
-    const ro = new ResizeObserver(() => setBox([el.clientWidth, el.clientHeight]))
+    const top = root.current
+    if (!el || !top) return
+    const read = () => {
+      setBox([el.clientWidth, el.clientHeight])
+      setRoom([top.clientWidth, top.clientHeight - (head.current?.offsetHeight ?? 0)])
+    }
+    const ro = new ResizeObserver(read)
     ro.observe(el)
-    setBox([el.clientWidth, el.clientHeight])
+    ro.observe(top)
+    read()
     return () => ro.disconnect()
   }, [])
   const tile = st?.tile ?? [1440, 900]
   const win = st?.win ?? tile
-  // the size asked for: this place as it is while it fits in the screen (one pixel of the page = one pixel here),
-  // scaled down when larger, and never narrower than a phone's page
+  // the size asked for: the room under the window's own bar while it fits in the screen (one pixel of the page = one
+  // pixel here), scaled down when larger, and never narrower than a phone's page
   const want = React.useMemo<[number, number]>(() => {
-    const [cw, ch] = box
+    const [cw, ch] = room
     if (cw < 50 || ch < 50) return [0, 0]
     const z = Math.min(Math.max(1, cw / tile[0], ch / tile[1]), Math.max(cw / 480, 0.1))
     return [Math.round(cw / z), Math.round(ch / z)]
-  }, [box, tile[0], tile[1]]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [room, tile[0], tile[1]]) // eslint-disable-line react-hooks/exhaustive-deps
+  const asked = React.useRef<[number, number] | null>(null)
   React.useEffect(() => {
-    if (phase !== 'connected') return
+    if (phase !== 'connected') {
+      asked.current = null                       // a new connection asks again
+      return
+    }
+    if (!want[0]) return
+    const last = asked.current
+    if (last && Math.abs(want[0] - last[0]) <= 8 && Math.abs(want[1] - last[1]) <= last[1] * VNC_KEEP_H) return
     // after the resizing stops (a window being dragged larger sends one request, not fifty)
-    const timer = window.setTimeout(() => void vncDo(profile, nav, 'size', { w: want[0], h: want[1] }).catch(() => {}), 250)
+    const timer = window.setTimeout(() => {
+      asked.current = want
+      void vncDo(profile, nav, 'size', { w: want[0], h: want[1] }).catch(() => {})
+    }, 300)
     return () => window.clearTimeout(timer)
   }, [phase, profile, nav, want[0], want[1]]) // eslint-disable-line react-hooks/exhaustive-deps
   // the picture noVNC receives is the whole tile: it is scaled so that the window's part fills this place, and the
@@ -326,7 +351,7 @@ export function VncView({ profile, nav, who, onMinimize, maximized, onMaximize, 
   const running = b?.state === 'running'
   return (
     <div ref={root} className={cn('flex min-h-0 flex-col bg-background', className)} data-testid="browser-vnc">
-      <div className="flex shrink-0 items-center gap-1.5 border-b px-2.5 py-1.5">
+      <div ref={head} className="flex shrink-0 items-center gap-1.5 border-b px-2.5 py-1.5">
         <MonitorPlay className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate text-[13px] font-medium">{who || t('browser.name')}</span>
         {running && !me && b?.busy && !ask && (
