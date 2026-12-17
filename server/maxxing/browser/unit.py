@@ -412,7 +412,30 @@ async def start(slug: str, profile: Path, run: Path, policy: dict, downloads: Pa
     _, err = await asyncio.wait_for(proc.communicate(), 30)
     if proc.returncode != 0:
         raise RuntimeError("the browser did not start: " + (err or b"").decode(errors="replace")[-300:].strip())
+    await _online(slug)
     return None
+
+
+ONLINE_SH = "ip link add mx0 type dummy && ip addr add 10.254.254.2/24 dev mx0 && ip link set mx0 up"
+
+
+async def _online(slug: str) -> None:
+    """Chromium says "offline" (navigator.onLine false) in a network with the loopback alone, as PrivateNetwork gives:
+    sites then refuse to work ("You are offline", sign-in buttons that do nothing) although the proxy carries
+    everything. An interface of no use, with an address, makes it say "online"; nothing is routed through it. Done
+    from here, as root, in the network of the unit (which has no right to do it). Best effort."""
+    try:
+        show = await asyncio.create_subprocess_exec("systemctl", "show", "-p", "MainPID", "--value", unit_name(slug),
+                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        out, _ = await asyncio.wait_for(show.communicate(), 10)
+        pid = out.decode().strip()
+        if not pid.isdigit() or pid == "0":
+            return
+        proc = await asyncio.create_subprocess_exec("nsenter", "-t", pid, "-n", "sh", "-c", ONLINE_SH,
+                                                    stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        await asyncio.wait_for(proc.wait(), 10)
+    except Exception:  # noqa: BLE001  (no ip, no dummy module, not root: the browser works as before)
+        pass
 
 
 def set_level(slug: str, level: str, proc: asyncio.subprocess.Process | None = None) -> None:

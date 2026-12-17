@@ -132,8 +132,14 @@ class Tabs:
             t = self.items[claim["key"]]
             t.update(target=target, asleep=False, used=now)
         else:
-            by = opener["by"] if opener else claim["by"] if claim else {"kind": "you"}
-            nav = opener["nav"] if opener else claim["nav"] if claim else ME
+            # neither opened by a page nor asked for: a window Chromium itself opens for the page Claude just acted on
+            # (the Google sign-in of a "Continue with Google" button, FedCM) says no opener; left to the person's
+            # navigator, it stayed off the screen of the session and out of Claude's tabs
+            recent = getattr(self, "recent", None) if not (opener or claim) else None
+            near = recent() if recent else None
+            src = opener or claim or near
+            by = src["by"] if src else {"kind": "you"}
+            nav = src["nav"] if src else ME
             t = {"key": secrets.token_hex(5), "target": target, "url": str(info.get("url") or "")[:URL_MAX],
                  "title": str(info.get("title") or "")[:200], "by": by, "nav": nav, "at": now, "used": now,
                  "asleep": False}

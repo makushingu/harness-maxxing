@@ -1013,6 +1013,12 @@ Modules:
   until in sight, `human.Hand` = `Input.dispatchMouseEvent` on the watcher's session; None = the tools child does
   it: frame, covered, no size), fill / fill_form typed by keys unless mode "fast", `Typist(human=True)`. No tool
   schema changes.
+  Sign-in windows: a popup a page opens is a page of its navigator (its opener). A window Chromium opens by itself
+  (the Google sign-in of a FedCM "Continue with Google" button) names no opener: `tabs.resolve` gives it to the tab
+  Claude acted on in the last `pool.POPUP_S` seconds (`Browser._recent`), else to the person. The account chooser of
+  FedCM itself is drawn by Chromium in its window: Claude's tools do not see it.
+  `unit._online`: PrivateNetwork leaves the loopback alone and Chromium then says `navigator.onLine` false (sites
+  answer "You are offline"); an unused dummy interface `mx0` with an address, added from the server, makes it true.
 - `tabs` the tabs of a profile, `rules` (pages never opened, a list of sites, Chromium policy, `rules.json` DevTools command rules), `relay`
   (DevTools between a client and `cdp.sock`, filtered), `view` (what a turn's tools see: only the tabs and pages of their navigator - other navigators' events dropped,
   auto-attached foreign tabs detached at once, `Target.getTargets` filtered, commands naming a foreign target refused,
