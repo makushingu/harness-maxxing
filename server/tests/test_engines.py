@@ -1445,3 +1445,11 @@ def test_the_engines_cli_never_writes_back_an_old_state_of_the_other_engines(mx,
     assert cli.main(["engines", "model", "codex", "gpt-5"]) == 0
     cfg = config.load_config()
     assert cfg["engines"]["opencode"]["model"] == "openrouter/acme/new" and cfg["engines"]["codex"]["model"] == "gpt-5"
+
+
+def test_a_favorite_over_the_limit_is_refused_not_dropped(mx):
+    from maxxing import cli, cmd_engines  # noqa: F401
+    full = [f"gpt-5.{k}" for k in range(engines.FAVORITES_MAX)]
+    config.update_config(engines={"codex": {"favorites": full}})
+    assert cli.main(["engines", "favorite", "codex", "gpt-6"]) == 2
+    assert engines.settings_of(config.load_config(), "codex")["favorites"] == full

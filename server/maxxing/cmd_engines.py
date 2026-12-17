@@ -202,7 +202,12 @@ def _handler(a) -> int:
         if c == "model":
             patch = {"small_model" if a.small else "model": a.model}
         else:
-            favs = [f for f in engines.settings_of(cfg, a.engine)["favorites"] if f != a.model]
+            have = engines.settings_of(cfg, a.engine)["favorites"]
+            favs = [f for f in have if f != a.model]
+            if not a.remove and a.model not in have and len(have) >= engines.FAVORITES_MAX:
+                print(f"{engines.caps(a.engine)['label']}: already {engines.FAVORITES_MAX} favorites, the most there "
+                      "can be: remove one first (--remove)", file=sys.stderr)
+                return 2
             patch = {"favorites": favs if a.remove else favs + [a.model]}
         try:
             changes = engines.settings_changes(cfg, a.engine, patch)
