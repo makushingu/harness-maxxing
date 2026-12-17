@@ -50,6 +50,8 @@ export function useContextMenu({ disabled = false, links = false, touch = true, 
   const last = React.useRef({ x: 0, y: 0 })
   const pressed = React.useRef(0)
   const content = React.useRef<HTMLDivElement | null>(null)
+  // the element the menu was opened on: a scroll moves it only when it happens in one of its ancestors
+  const trigger = React.useRef<Element | null>(null)
   const onOpenRef = React.useRef(onOpen)
   onOpenRef.current = onOpen
   const openAt = React.useCallback((x: number, y: number) => (onOpenRef.current ? onOpenRef.current() : setAt({ x, y, n: ++opened })), [])
@@ -64,6 +66,9 @@ export function useContextMenu({ disabled = false, links = false, touch = true, 
     if (!open) return
     const close = (e: Event) => {
       if (e.target instanceof Node && content.current?.contains(e.target)) return
+      // another area scrolling (a conversation that follows its output, a list elsewhere) leaves the menu open
+      const t = trigger.current
+      if (t?.isConnected && e.target instanceof Node && e.target !== document && !e.target.contains(t)) return
       setAt(null)
     }
     window.addEventListener('scroll', close, true)
@@ -83,6 +88,7 @@ export function useContextMenu({ disabled = false, links = false, touch = true, 
           if (!touch && (e.nativeEvent as PointerEvent).pointerType === 'touch') return
           // Android: the long press already opened it; its own contextmenu event follows.
           if (Date.now() - pressed.current < 1500) return
+          trigger.current = e.currentTarget as Element
           openAt(e.clientX, e.clientY)
         },
         ...(touch && press),
@@ -93,6 +99,7 @@ export function useContextMenu({ disabled = false, links = false, touch = true, 
           ev.mxContextMenu = true
           const p = e.touches[0]
           if (p) last.current = { x: p.clientX, y: p.clientY }
+          trigger.current = e.currentTarget as Element
           press.onTouchStart?.(e)
         } : undefined,
       }
