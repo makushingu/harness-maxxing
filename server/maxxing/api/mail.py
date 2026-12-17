@@ -462,8 +462,11 @@ async def post_send(acc_id: str, data: str = Form(...), files: list[UploadFile] 
     if mine:                                            # its request is held meanwhile: Allow never sends it again
         with contextlib.suppress(Exception):
             held = await asyncio.to_thread(outbox.draft_hold, acc_id, str(d.get("folder") or ""), int(d["uid"]))
+    def on_sent(status: str) -> None:                   # the held requests are marked as soon as the SMTP server has
+        for row in held:                                # it: a restart before draft_done never offers them again
+            outbox._mark(row["id"], status)
     try:
-        res = await _run(send.send, acc, draft, fs)
+        res = await _run(send.send, acc, draft, fs, on_sent=on_sent if held else None)
     except Exception as e:
         # probably sent (the connection broke after the message): an agent's request for this draft ends too, its
         # Send button would send it a second time

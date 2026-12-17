@@ -379,6 +379,30 @@ def test_allow_during_a_send_from_the_page_never_sends_twice(client, box, monkey
     assert allowed == ["sending"] and len(smtp.messages) == 1 and not outbox.pending()
 
 
+def test_a_restart_after_a_send_from_the_page_never_lets_allow_send_it_again(client, box, monkeypatch, capsys, smtp):
+    import json
+    from maxxing.mail import send as msend
+    _grant(client, rights=["read", "send"])
+    _as_agent(monkeypatch)
+    _cli(capsys, "write", "--to", "bob@x.org", "-s", "S", "--send", stdin="x", monkeypatch=monkeypatch)
+    [w] = outbox.pending()
+    real, after = msend.send, []
+
+    def then_restart(*a, **kw):                         # the SMTP server has it, then the server restarts
+        res = real(*a, **kw)
+        outbox._sending.clear()
+        with store.conn() as c:
+            c.execute("UPDATE outbox SET done_at=? WHERE id=?", (time.time() - outbox.STUCK_S - 100, w["id"]))
+        outbox.unstick()
+        after.append(outbox.approve(w["id"])["status"])
+        return res
+    monkeypatch.setattr(msend, "send", then_restart)
+    r = client.post("/api/mail/me-example/send", data={"data": json.dumps(
+        {"to": ["bob@x.org"], "subject": "S", "text": "x", "draft": w["draft"]})})
+    assert r.status_code == 200, r.text
+    assert after == ["sent"] and len(smtp.messages) == 1 and not outbox.pending()
+
+
 def test_a_draft_changed_by_the_owner_is_never_sent_twice(client, box, monkeypatch, capsys, smtp):
     import json
     _grant(client, rights=["read", "send"])
