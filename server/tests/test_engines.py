@@ -1453,3 +1453,9 @@ def test_a_favorite_over_the_limit_is_refused_not_dropped(mx):
     config.update_config(engines={"codex": {"favorites": full}})
     assert cli.main(["engines", "favorite", "codex", "gpt-6"]) == 2
     assert engines.settings_of(config.load_config(), "codex")["favorites"] == full
+
+
+def test_a_key_limited_to_some_topics_is_not_suggested(client):
+    vault.put("OPENROUTER_API_KEY", "sk-or-1", topics=["projects/acme"])
+    o = next(p for p in client.get("/api/providers").json()["providers"] if p["id"] == "openrouter")
+    assert o["suggested"] == ""

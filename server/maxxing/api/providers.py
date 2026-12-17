@@ -29,7 +29,8 @@ def _state(with_usage: bool = False) -> dict:
         if p["kind"] == "key":
             row["key"] = providers.chosen_key(cfg, p["id"])
             row["connected"] = providers.connected(cfg, p["id"])
-            row["suggested"] = p["env"] if p["env"] in names and not row["key"] else ""
+            row["suggested"] = p["env"] if p["env"] in names and not row["key"] \
+                and vault.get_in_scope(p["env"], "") is not None else ""   # one limited to some topics is refused
             if with_usage and row["connected"] and p.get("quota") == "openrouter":
                 row["usage"] = providers.openrouter_usage(providers.key_value(cfg, p["id"]))
         out.append(row)
