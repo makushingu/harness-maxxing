@@ -180,8 +180,11 @@ browser driven by Claude to prove it is not a robot, the other two do not). A ne
 - **Copy and paste**: Ctrl+C (⌘C) on the page copies its selected text to your clipboard; Ctrl+V pastes yours into
   the page (up to 100,000 characters).
 - **A file for the page** (a photo, a PDF to send): click its file button on the page, then **Choose a file** in the
-  bar that shows; the file goes from your device to that page only. Claude can give a page a file of its own project
-  or topic folder (never one elsewhere on the server).
+  bar that shows; the file goes from your device to that page only. Claude gives a page files with its
+  `upload_file` tool (a photo or a video for a post, a PDF): files of its own project or topic folder (never one
+  elsewhere on the server), up to 20 at once and 2 GB each, on a file input or on the button that opens the file
+  window (that window never opens: it is filled). The files are copied for the browser, never elsewhere on the
+  server.
 - **Typing like a person**: Claude types with real key presses (one per character, a short human pause, accents
   and emojis included), so forms that watch the keys (suggestions, codes, chats, editors) see the text; a quick fill
   stays available for simple forms.

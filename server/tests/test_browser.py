@@ -541,9 +541,21 @@ def test_the_tools_offered_never_name_a_server_file():
     names = {t["name"] for t in tools}
     assert "navigate_page" in names and "click" in names and not names & cdm.BLOCKED_TOOLS
     for t in tools:
-        assert not set((t.get("inputSchema") or {}).get("properties") or {}) & set(cdm.SERVER_FILE_ARGS), t["name"]
+        keep = {"filePaths"} if t["name"] == cdm.UPLOAD_TOOL else set()   # staged copies only (pool.claude_file)
+        assert not set((t.get("inputSchema") or {}).get("properties") or {}) & (set(cdm.SERVER_FILE_ARGS) - keep), t["name"]
     nav = next(t for t in tools if t["name"] == "navigate_page")
     assert nav["description"].startswith(cdm.WHEN)
+
+
+def test_upload_file_is_offered_with_its_files_and_nothing_else_keeps_a_server_path():
+    from maxxing.browser import cdm
+    up = next(t for t in cdm.offered(cdm.shipped_tools()) if t["name"] == cdm.UPLOAD_TOOL)
+    assert up["description"] == cdm.UPLOAD_DESCRIPTION
+    assert up["inputSchema"]["properties"]["filePaths"]["maxItems"] == 20
+    # its paths go on to pool.call (replaced there by staged copies); every other tool loses its server files
+    args = {"uid": "1_2", "filePaths": ["a.png"], "filePath": "/etc/passwd"}
+    assert cdm.clean_args(args, cdm.UPLOAD_TOOL) == {"uid": "1_2", "filePaths": ["a.png"]}
+    assert cdm.clean_args(args, "click") == {"uid": "1_2"} and cdm.clean_args(args) == {"uid": "1_2"}
 
 
 def test_a_turn_gets_the_browser_only_when_it_is_on(client, topic, mx):
@@ -2784,7 +2796,7 @@ def test_a_blocked_tool_is_refused_even_without_a_tools_list(monkeypatch):
     monkeypatch.setattr(browser, "active_for", lambda *a, **k: True)
     monkeypatch.setattr(browser, "profile", lambda *a, **k: seen.append("profile") or None)
     p = pool_mod.Pool()
-    for name in ("lighthouse_audit", "upload_file", "screencast_start"):
+    for name in ("lighthouse_audit", "screencast_start"):
         res = asyncio.run(p.call("sess01", name, {"outputDirPath": "/etc"}))
         assert res["isError"] and "Unknown browser tool" in res["content"][0]["text"]
     assert seen == []

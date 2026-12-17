@@ -41,6 +41,16 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   by keys unless `mode: "fast"`, `Typist(human=True)`. `Turn.mouse` keeps where the pointer was left per tab. No
   tool schema changes. Web: `features/browser/Human.tsx` (`HumanChoice`, `ProfileHuman`), texts `browser.human.*`.
   Tests in `test_browser.py` (the choice, the hand's events, the keys).
+- Harness Browser, `upload_file`. The tool of chrome-devtools-mcp is offered again (out of `cdm.BLOCKED_TOOLS`) with
+  `filePaths` (1 to 20; `cdm.UPLOAD_TOOL`, `UPLOAD_DESCRIPTION`, `clean_args(args, name)` keeps `filePaths` for it
+  only). `pool.call` replaces every path by a staged copy (`claude_file`, same rule as before: files of the turn's
+  topic or project only) under `run/<pid>/uploads/`; the child runs with `--allow-unrestricted-paths` because those
+  copies exist only inside the browser's unit (every other server file argument is still stripped, and the relay
+  only lets files of the uploads folder reach a page). A `uid` that is the button opening the picker: the watcher
+  intercepts the picker and `Pool._chooser_upload` fills it (`give_files`); several files on such a button = a plain
+  click, then the picker is filled. Limits: `CLAUDE_UPLOAD_MAX` 2 GB (copied on disk by chunks; `UPLOAD_MAX` 50 MB
+  stays the limit of the person's files, read in memory), `UPLOAD_FREE_MIN` 1 GB of disk left (507), staged copies
+  older than `UPLOAD_KEEP` (6 h) removed at the next upload (`_prune_uploads`).
 - Files listing: `api/files._scan_entry` falls back to `stat(follow_symlinks=False)` when following the link fails
   (dangling link, loop): the entry is a `file` with the link's own size and mtime; `read`/`raw` answer 404 on it.
 - Webhooks times: `webhooks.data_csv` (column `at`, still without an offset) and `cmd_webhooks._when` build their
