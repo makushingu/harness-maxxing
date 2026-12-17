@@ -45,7 +45,7 @@ const routes: RouteObject[] = [
           // Feature pages — implemented in src/pages/<name>/index.tsx
           { path: 'jarvis', lazy: page(() => import('./pages/jarvis'), ['jarvis', 'files']) },
           { path: 'sessions/*', lazy: page(() => import('./pages/sessions'), ['files', 'engoff', 'pcolor']) },
-          { path: 'files/*', lazy: page(() => import('./pages/files'), ['files', 'media', 'ctext']) },
+          { path: 'files/*', lazy: page(() => import('./pages/files'), ['files', 'media', 'ctext', 'docs']) },
           { path: 'tasks/*', lazy: page(() => import('./pages/tasks'), ['tasks']) },
           // Crons moved into Settings (links in old notifications, Telegram reports and bookmarks keep working)
           { path: 'crons/*', Component: CronsMoved },
