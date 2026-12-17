@@ -96,7 +96,11 @@ def servers(spec, cwd: str, engine: str) -> tuple[dict, list[str]]:
     if not spec.mcp_strict:
         try:
             from maxxing import mcp_auto
-            users, folder = mcp_auto.candidates(cwd, mcp_auto._read_cfg())   # noqa: SLF001
+            try:                                 # no ~/.claude.json yet: the folder's servers still count
+                cfg = mcp_auto._read_cfg()        # noqa: SLF001
+            except (OSError, ValueError, RecursionError):
+                cfg = {}
+            users, folder = mcp_auto.candidates(cwd, cfg if isinstance(cfg, dict) else {})
             for s in users + folder:
                 out.setdefault(s.name, s.cfg)
         except (OSError, ValueError, RecursionError, ImportError):
