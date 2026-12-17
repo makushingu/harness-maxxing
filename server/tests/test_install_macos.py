@@ -172,3 +172,11 @@ def test_a_running_path_with_a_space_keeps_its_cache_folder(mx, monkeypatch, tmp
     assert deps._in_use([npx]) == {npx}
     monkeypatch.setattr(mac, "_out", lambda argv, timeout=0: (1, ""))           # ps failed: nothing is removed
     assert deps._in_use([npx]) == {npx}
+
+
+def test_the_log_tail_keeps_long_lines_whole(monkeypatch, tmp_path):
+    log = tmp_path / "server.log"
+    log.write_text("a\n" + "x" * 600 + "\n" + "b\n")
+    monkeypatch.setattr(mac, "log_path", lambda: log)
+    assert mac.log_tail(2) == ["x" * 600, "b"]
+    assert mac.log_tail(2, block=7) == ["x" * 600, "b"] and mac.log_tail(5, block=7) == ["a", "x" * 600, "b"]

@@ -84,12 +84,21 @@ def restart_later(delay: float = 2.0) -> None:
                      start_new_session=True)
 
 
-def log_tail(lines: int) -> list[str]:
+def log_tail(lines: int, block: int = 8192) -> list[str]:
+    """The last `lines` lines of the log, whole however long they are (read backwards until enough line ends)."""
     try:
         with open(log_path(), "rb") as f:
             f.seek(0, os.SEEK_END)
-            f.seek(max(0, f.tell() - 400 * max(1, lines)))
-            return f.read().decode("utf-8", "replace").splitlines()[-lines:]
+            pos, data = f.tell(), b""
+            while pos > 0 and data.count(b"\n") <= max(1, lines):
+                step = min(block, pos)
+                pos -= step
+                f.seek(pos)
+                data = f.read(step) + data
+            got = data.decode("utf-8", "replace").splitlines()
+            if pos > 0 and got:
+                got = got[1:]                              # the first one may be cut: never shown as whole
+            return got[-lines:] if lines > 0 else []
     except OSError:
         return []
 
