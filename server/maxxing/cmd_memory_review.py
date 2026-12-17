@@ -53,7 +53,13 @@ def _handler(a) -> int:
         res = mr.learn(a.path, a.model)
         if a.write:
             try:
-                res["written"] = [str(mr.write_skill(a.path.strip("/"), k)) for k in res["skills"]]
+                res["written"], res["skipped"] = [], []
+                for k in res["skills"]:            # a skill of the folder (the owner's own) is never replaced
+                    f = mr.skill_file(a.path.strip("/"), k)
+                    if f.exists() or str(f) in res["written"]:
+                        res["skipped"].append(str(f))
+                        continue
+                    res["written"].append(str(mr.write_skill(a.path.strip("/"), k)))
             except ValueError as e:
                 print("failed:", e)
                 return 1
