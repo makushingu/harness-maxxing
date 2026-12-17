@@ -836,8 +836,9 @@ def npm_install(eng, pkg: str, version: str) -> tuple[bool, str]:
 _versions: dict[tuple, str] = {}
 
 
-def version_of(binary: str | None) -> str | None:
-    """`<binary> --version` -> its x.y.z, kept until the file changes (the engines page asks at each visit)."""
+def version_of(binary: str | None, env: dict[str, str] | None = None) -> str | None:
+    """`<binary> --version` -> its x.y.z, kept until the file changes (the engines page asks at each visit).
+    `env`: the environment of that one call (never the server's own, shared by its threads)."""
     if not binary:
         return None
     try:
@@ -848,7 +849,8 @@ def version_of(binary: str | None) -> str | None:
     if key and key in _versions:
         return _versions[key]
     try:
-        out = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
+        out = subprocess.run([binary, "--version"], capture_output=True, text=True, timeout=30,
+                             env=env).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None
     m = re.search(r"(\d+\.\d+\.\d+\S*)", out)

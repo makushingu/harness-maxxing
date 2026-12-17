@@ -3,6 +3,7 @@ do is in tests/test_engine_conformance.py."""
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from maxxing.engines import acp, contract, grok
@@ -111,3 +112,29 @@ def test_a_turn_past_its_budget_says_it_could_only_be_checked_at_its_end(mx):
     res = evs[-1]
     assert res["stop_reason"] == "budget" and res["cost_usd"] > 0.001, (evs, p.stderr)
     assert any(e["type"] == "note" and "went past its budget" in e["text"] for e in evs), evs
+
+
+def test_grok_version_never_changes_the_home_of_the_whole_server(mx, monkeypatch, tmp_path):
+    """Two visits of the engines page at once ask its version in two threads: HOME stays the server's."""
+    import subprocess
+    import threading
+    from maxxing.engines import helper
+    b = tmp_path / "grok"
+    b.write_text("")
+    monkeypatch.setenv(grok.BIN_ENV, str(b))
+    monkeypatch.setattr(helper, "_versions", {})
+    home, gate, seen = os.environ.get("HOME"), threading.Barrier(2, timeout=5), []
+
+    def run(argv, **kw):
+        seen.append((os.environ.get("HOME"), (kw.get("env") or {}).get("HOME")))
+        gate.wait()
+        return subprocess.CompletedProcess(argv, 0, "grok 1.2.3\n", "")
+    monkeypatch.setattr(helper.subprocess, "run", run)
+    got: list = []
+    threads = [threading.Thread(target=lambda: got.append(grok.version())) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert got == ["1.2.3", "1.2.3"] and os.environ.get("HOME") == home
+    assert all(server == home and own and own != home for server, own in seen), seen

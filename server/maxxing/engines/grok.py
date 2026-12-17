@@ -106,16 +106,8 @@ def version() -> str | None:
     if not b:
         return None
     with tempfile.TemporaryDirectory(prefix="grok-v-") as d:
-        saved = {k: os.environ.get(k) for k in ("GROK_HOME", "HOME")}
-        os.environ.update(GROK_HOME=d, HOME=d)
-        try:
-            return helper.version_of(b)
-        finally:
-            for k, v in saved.items():
-                if v is None:
-                    os.environ.pop(k, None)
-                else:
-                    os.environ[k] = v
+        # its own environment: the server's is shared by the threads that ask for versions at the same time
+        return helper.version_of(b, env={**os.environ, "GROK_HOME": d, "HOME": d})
 
 
 UNPACK = ("const z=require('zlib'),f=require('fs');"
