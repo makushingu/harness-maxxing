@@ -244,6 +244,8 @@ def remove_domain(name: str) -> None:
         d = c.execute("SELECT name, selector FROM domains WHERE name=?", (clean_domain(name),)).fetchone()
         if not d:
             raise MailServerError("not_found", f"{name} is not a domain of this server", 404)
+        if c.execute("SELECT COUNT(*) FROM domains").fetchone()[0] <= 1:   # checked here: two removals at once
+            raise MailServerError("in_use", "the last domain of the server stays: uninstall the mail server instead", 409)
         boxes = c.execute("SELECT COUNT(*) FROM mailboxes WHERE domain=?", (d["name"],)).fetchone()[0]
         if boxes:
             raise MailServerError("in_use", f"{d['name']} still has {boxes} mailbox(es): remove them first", 409)

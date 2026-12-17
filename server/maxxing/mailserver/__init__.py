@@ -201,11 +201,12 @@ def refresh() -> dict:
     return {"certificate": "valid" if cert["real"] else "temporary", "rewritten": rewritten}
 
 
-def unpublish_dns(domains: list[str], host: str = "", keep: list[str] | None = None) -> dict | None:
+def unpublish_dns(domains: list[str], host: str = "", keep: list[str] | None = None, keep_address: str = "") -> dict | None:
     """Delete from Cloudflare the records publish_dns made (comment CF_COMMENT) for these domains (their names and
     the names under them, except the mail name and the names of `keep`, hosted domains that stay, such as a
-    subdomain, and the mail name itself) and, when given, the mail name's own. None without a Cloudflare key;
-    else {removed: [..], errors: [..]}: a failure is told, never blocking."""
+    subdomain) and, when given, the mail name's own. keep_address: a name whose A/AAAA records stay (the mail
+    name of a server that keeps running; its other records, such as an MX when it is also a removed domain, go).
+    None without a Cloudflare key; else {removed: [..], errors: [..]}: a failure is told, never blocking."""
     from ..infra import providers
     _, token = providers._key(providers.CF_TOKEN_KEYS)
     if not token:
@@ -223,7 +224,7 @@ def unpublish_dns(domains: list[str], host: str = "", keep: list[str] | None = N
                 n = str(r.get("name") or "").rstrip(".").lower()
                 mine = n == name if name == host else (n == name or n.endswith("." + name)) and n != host \
                     and not any(n == k or n.endswith("." + k) for k in keep or [] if k.endswith("." + name)) \
-                    and n not in (keep or [])
+                    and n not in (keep or []) and not (n == keep_address and r.get("type") in ("A", "AAAA"))
                 if r.get("comment") != CF_COMMENT or not mine:
                     continue
                 label = f"{r.get('type')} {n}"
@@ -323,13 +324,11 @@ def add_domain(name: str) -> dict:
 def remove_domain(name: str) -> dict | None:
     """Remove a domain, and the DNS records published for it on Cloudflare (unpublish_dns, returned)."""
     _need()
-    doms = store.list_domains()
     name = store.clean_domain(name)
-    if [d["name"] for d in doms] == [name]:
-        raise MailServerError("in_use", "the last domain of the server stays: uninstall the mail server instead", 409)
-    store.remove_domain(name)
+    store.remove_domain(name)                             # refuses the last one, in its transaction
+    doms = store.list_domains()
     # a hosted subdomain keeps its own, the mail name its A record
-    return unpublish_dns([name], "", [*(d["name"] for d in doms if d["name"] != name), store.host()])
+    return unpublish_dns([name], "", [d["name"] for d in doms], keep_address=store.host())
 
 
 # ---- mailboxes: here and on the E-mail page -----------------------------------------------------------------------

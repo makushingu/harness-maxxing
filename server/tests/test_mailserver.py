@@ -235,15 +235,30 @@ def test_domains(ms):
     assert "postmaster@mail.example.com postmaster@example.org" in _etc("aliases").splitlines()
     mailserver.remove_domain("example.com")                              # the first domain can go: the mail name stays
     assert [d["name"] for d in store.list_domains()] == ["example.org"] and store.host() == "mail.example.com"
+    store.remove_mailbox("ann@example.org")
     with pytest.raises(store.MailServerError) as e:
-        mailserver.remove_domain("example.org")                          # the last one stays
-    assert e.value.code == "in_use"
+        mailserver.remove_domain("example.org")                          # the last one stays, even empty
+    assert e.value.code == "in_use" and "last domain" in e.value.message
+    assert [d["name"] for d in store.list_domains()] == ["example.org"] and list(store.dkim_dir().glob("example.org.*"))
+    store.add_mailbox("ann@example.org")
     mailserver.add_domain("example.com")
     store.remove_mailbox("ann@example.org")
     mailserver.remove_domain("example.org")
     assert [d["name"] for d in store.list_domains()] == ["example.com"] and "example.org" not in _etc("aliases")
     assert "postmaster@mail.example.com postmaster@example.com" in _etc("aliases").splitlines()
     assert not list(store.dkim_dir().glob("example.org.*"))
+
+
+def test_two_removals_at_once_never_remove_the_last_domain(ms):
+    mailserver.install("example.com")
+    mailserver.add_domain("example.org")
+    errors = []
+    for name in ("example.com", "example.org"):           # two requests that each saw two domains, run in turn
+        try:
+            store.remove_domain(name)
+        except store.MailServerError as e:
+            errors.append(e.code)
+    assert errors == ["in_use"] and [d["name"] for d in store.list_domains()] == ["example.org"]
 
 
 def test_uninstall_keeps_the_mail_and_install_brings_it_back(ms):
@@ -486,6 +501,34 @@ def test_removing_a_domain_keeps_the_a_record_of_the_mail_name(ms, monkeypatch):
     vault.put("CLOUDFLARE_API_TOKEN", "cf-tok")
     try:
         assert mailserver.remove_domain("example.org")["errors"] == [] and deleted == ["m1"]   # the mail still arrives
+    finally:
+        srv.httpd.shutdown()
+
+
+def test_removing_the_domain_that_is_the_mail_name_keeps_only_its_a_record(ms, monkeypatch):
+    mailserver.install("example.com", host="example.com")
+    mailserver.add_domain("example.org")
+    c = mailserver.CF_COMMENT
+    zone = [{"id": "a1", "type": "A", "name": "example.com", "content": "203.0.113.7", "comment": c},
+            {"id": "m1", "type": "MX", "name": "example.com", "content": "example.com", "comment": c},
+            {"id": "s1", "type": "TXT", "name": "example.com", "content": "v=spf1 mx ~all", "comment": c},
+            {"id": "d1", "type": "TXT", "name": "_dmarc.example.com", "content": "v=DMARC1", "comment": c}]
+    deleted = []
+
+    def cf(method, path, headers, body):
+        p = path.split("?")[0]
+        if p == "/zones":
+            return 200, {"success": True, "result": [{"id": "z1", "name": "example.com"}],
+                         "result_info": {"total_pages": 1}}, "application/json"
+        if method == "DELETE":
+            deleted.append(p.split("/")[-1])
+            return 200, {"success": True, "result": {}}, "application/json"
+        return 200, {"success": True, "result": zone, "result_info": {"total_pages": 1}}, "application/json"
+    srv = _Server(cf)
+    monkeypatch.setenv("MAXXING_CLOUDFLARE_API", srv.url)
+    vault.put("CLOUDFLARE_API_TOKEN", "cf-tok")
+    try:
+        assert mailserver.remove_domain("example.com")["errors"] == [] and deleted == ["m1", "s1", "d1"]
     finally:
         srv.httpd.shutdown()
 
