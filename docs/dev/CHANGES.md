@@ -7,6 +7,9 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- Webhooks NUL: `_env` drops `\x00` from the values handed to bash (the caller's event name reached
+  `MAXXING_WEBHOOK_EVENT` and `Popen` raised `ValueError`, not caught); `_text` refuses `\x00` (400 `invalid`)
+  in every hook text, as `crons` does for jobs.
 - Engine per session. Session meta `engine_choice` (absent = Harness's engine), `engines.of_session(meta, cfg)`
   read by `Runner.turn`, `runner_caps` and `sessions/aside.py`; everything else keeps `engines.active`. API: `engine`
   on `POST /api/sessions` and `PATCH /api/sessions/{id}` (`""` clears it; 400 `bad_engine`, 409 `not_ready` through

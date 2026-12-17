@@ -10,6 +10,7 @@ New:
 - **Pinned messages in Team.** Pin an important message of a chat (its menu -> **Pin**): it stays at hand in a bar under the chat's name, for every member. A click on the bar shows the message and goes to the next pin; the list button shows them all, with **Unpin**.
 
 Fixed:
+- **Webhooks:** a call whose event name holds a NUL character runs the script instead of failing, and a NUL in a hook's command or folder is refused when it is saved.
 - **Signal:** an unreadable signal.json no longer wipes the linked account.
 - **Signal:** two attachments without a name in one message no longer overwrite each other.
 - **Signal:** saving the settings of a registered number no longer asks Signal for a new SMS code.
