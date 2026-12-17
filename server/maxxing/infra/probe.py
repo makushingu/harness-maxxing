@@ -61,18 +61,109 @@ def http_json(url, headers=None, timeout=3):
         return json.loads(r.read().decode() or "null")
 
 
+# ---- container (LXC, Docker...) --------------------------------------------------------------------------------
+CGROUP = "/sys/fs/cgroup"
+
+
+def in_container():
+    """True in an LXC / Docker / systemd-nspawn container."""
+    if os.path.exists("/run/systemd/container") or os.path.exists("/.dockerenv"):
+        return True
+    try:
+        with open("/proc/1/environ", "rb") as f:
+            return b"\0container=" in b"\0" + f.read(65536)
+    except OSError:
+        return False
+
+
+def _cg_int(name):
+    """An integer cgroup v2 file of the container (None when missing, `max` or unreadable)."""
+    try:
+        return int(read(CGROUP + "/" + name, 256).split()[0])
+    except (IndexError, ValueError):
+        return None
+
+
+def container_cgroup():
+    """True when /sys/fs/cgroup is a container's own cgroup v2 (its namespace root). A machine's root cgroup has no
+    memory.max, so on a host (or with cgroup v1, or a container sharing the host's cgroups) this is always False and
+    the /proc values are used as before. /proc there is the host's in a container: the service's systemd hardening
+    gives it a mount namespace without the lxcfs mounts, and lxcfs never covers every value anyway (#283)."""
+    return os.path.exists(CGROUP + "/memory.max") and os.path.exists(CGROUP + "/cpu.stat") and in_container()
+
+
+def cpus():
+    """Cores this server may use: the CPU affinity (`nproc`), capped in a container by its cpu.max quota."""
+    try:
+        n = len(os.sched_getaffinity(0)) or os.cpu_count() or 1
+    except (AttributeError, OSError):
+        n = os.cpu_count() or 1
+    if container_cgroup():
+        parts = read(CGROUP + "/cpu.max", 256).split()
+        try:
+            if len(parts) == 2 and parts[0] != "max" and int(parts[1]) > 0:
+                n = max(1, min(n, -(-int(parts[0]) // int(parts[1]))))
+        except ValueError:
+            pass
+    return n
+
+
+def container_uptime():
+    """Seconds since the container started (its PID 1), or None outside a container. Both clocks count from the
+    host's boot, so this is right whether /proc/uptime is the host's or the lxcfs one."""
+    if not in_container():
+        return None
+    try:
+        stat = read("/proc/1/stat", 4096)
+        start = int(stat[stat.rindex(")") + 2:].split()[19]) / os.sysconf("SC_CLK_TCK")
+        up = time.clock_gettime(time.CLOCK_BOOTTIME) - start
+    except (AttributeError, ValueError, IndexError, OSError):
+        return None
+    return up if up > 0 else None
+
+
+def container_memory():
+    """(total, available) bytes of a container limited by memory.max, else None (no limit: /proc/meminfo is right).
+    Used = memory.current minus the inactive page cache, as `free` shows it in the container."""
+    if not container_cgroup():
+        return None
+    limit, current = _cg_int("memory.max"), _cg_int("memory.current")
+    if not limit or current is None:
+        return None
+    m = re.search(r"^inactive_file (\d+)", read(CGROUP + "/memory.stat"), re.M)
+    used = max(0, current - (int(m.group(1)) if m else 0))
+    return limit, max(0, limit - used)
+
+
+def container_cpu_usec():
+    """CPU time (microseconds) used by the whole container since it started, or None outside one."""
+    if not container_cgroup():
+        return None
+    m = re.search(r"^usage_usec (\d+)", read(CGROUP + "/cpu.stat"), re.M)
+    return int(m.group(1)) if m else None
+
+
+def container_tasks():
+    """Tasks of the container (pids.current), or None."""
+    return _cg_int("pids.current") if container_cgroup() else None
+
+
 # ---- server -------------------------------------------------------------------------------------
 def server():
-    out = {"hostname": socket.gethostname(), "kernel": os.uname().release, "cpus": os.cpu_count()}
+    out = {"hostname": socket.gethostname(), "kernel": os.uname().release, "cpus": cpus()}
     m = re.search(r'^PRETTY_NAME="?([^"\n]+)', read("/etc/os-release"), re.M)
     out["os"] = m.group(1) if m else ""
     try:
-        out["uptime_s"] = int(float(read("/proc/uptime").split()[0]))
+        up = container_uptime()
+        out["uptime_s"] = int(up if up is not None else float(read("/proc/uptime").split()[0]))
     except (IndexError, ValueError):
         out["uptime_s"] = None
     mem = dict(re.findall(r"^(\w+):\s+(\d+) kB", read("/proc/meminfo"), re.M))
     out["mem_total"] = int(mem.get("MemTotal", 0)) * 1024
     out["mem_available"] = int(mem.get("MemAvailable", 0)) * 1024
+    cmem = container_memory()
+    if cmem and (not out["mem_total"] or cmem[0] < out["mem_total"]):
+        out["mem_total"], out["mem_available"] = cmem
     try:
         du = shutil.disk_usage("/")
         out["disk_total"], out["disk_free"] = du.total, du.free

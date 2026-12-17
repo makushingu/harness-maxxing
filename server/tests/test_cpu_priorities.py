@@ -195,7 +195,7 @@ def test_top_reads_the_cgroups(mx, tmp_path, monkeypatch):
     for rel in units:
         (root / rel).mkdir(parents=True)
     monkeypatch.setattr(cpu, "CGROUP_ROOT", root)
-    monkeypatch.setattr(cpu.os, "cpu_count", lambda: 1)
+    monkeypatch.setattr(cpu.probe, "cpus", lambda: 1)
     clock = iter([100.0, 101.0])
     monkeypatch.setattr(cpu, "_clock", lambda: next(clock))
     monkeypatch.setattr(cpu, "_sleep", lambda s: [(root / r / "cpu.stat").write_text(f"usage_usec {v[1]}\n") for r, v in units.items()])

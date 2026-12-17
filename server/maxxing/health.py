@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from . import config, mac, pkg
+from .infra import probe
 
 CACHE_S = 30
 DISK_WARN, DISK_ERROR = 90.0, 97.0
@@ -34,10 +35,14 @@ _cache: dict[str, Any] = {"at": 0.0, "data": None, "inflight": None}
 COLLECT_WAIT_S = 60.0              # a request that shares a running collect waits at most this long
 _cpu_prev: tuple[float, int, int] | None = None     # (time, busy, total)
 _cpu_last: float | None = None
+_load: dict[str, Any] = {}                          # container load: {"t", "usec", "avg": [1, 5, 15 min]}
 
 
 # ---- /proc readers --------------------------------------------------------------------------
 def _cpu_times() -> tuple[int, int]:
+    usec = probe.container_cpu_usec()               # a container: its own CPU time over its own cores (#283)
+    if usec is not None:
+        return usec, int(time.monotonic() * 1e6 * probe.cpus())
     with open("/proc/stat") as f:
         vals = [int(x) for x in f.readline().split()[1:]]
     idle = vals[3] + (vals[4] if len(vals) > 4 else 0)        # idle + iowait
@@ -89,6 +94,9 @@ def meminfo() -> dict[str, int]:
         pass
     total = out.get("MemTotal", 0)
     avail = out.get("MemAvailable", out.get("MemFree", 0) + out.get("Cached", 0))
+    cmem = probe.container_memory()                 # a container limited by memory.max: its own values (#283)
+    if cmem and (not total or cmem[0] < total):
+        total, avail = cmem
     return {"total": total, "avail": avail}
 
 
@@ -97,14 +105,40 @@ def loadavg() -> list[float]:
         if mac.is_mac():
             return [round(x, 2) for x in os.getloadavg()]
         with open("/proc/loadavg") as f:
-            return [float(x) for x in f.read().split()[:3]]
+            parts = f.read().split()
+        tasks = probe.container_tasks()
+        if tasks is not None and len(parts) > 3 and int(parts[3].partition("/")[2] or 0) > 2 * tasks + 50:
+            return _container_load()                # the host's load (far more tasks than the container has)
+        return [float(x) for x in parts[:3]]
     except (OSError, ValueError):
         return [0.0, 0.0, 0.0]
+
+
+def _container_load() -> list[float]:
+    """1 / 5 / 15 min decayed average of the container's busy cores, from cgroup cpu.stat (CPU only, no I/O wait).
+    Starts from the average since the container started."""
+    usec, now = probe.container_cpu_usec(), time.monotonic()
+    if usec is None:
+        return [0.0, 0.0, 0.0]
+    prev = _load.get("t")
+    if prev is None:
+        up = probe.container_uptime() or 0
+        busy = usec / 1e6 / up if up > 0 else 0.0
+        _load.update(t=now, usec=usec, avg=[busy] * 3)
+    elif now - prev >= 1:
+        dt = now - prev
+        busy = max(0, usec - _load["usec"]) / 1e6 / dt
+        _load.update(t=now, usec=usec, avg=[a * math.exp(-dt / w) + busy * (1 - math.exp(-dt / w))
+                                            for a, w in zip(_load["avg"], (60, 300, 900))])
+    return [round(a, 2) for a in _load["avg"]]
 
 
 def uptime_s() -> float:
     if mac.is_mac():
         return mac.uptime_s()
+    up = probe.container_uptime()                   # a container: since its own start, not the host's boot (#283)
+    if up is not None:
+        return up
     try:
         with open("/proc/uptime") as f:
             return float(f.read().split()[0])

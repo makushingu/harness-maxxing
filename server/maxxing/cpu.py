@@ -24,6 +24,7 @@ import time
 from pathlib import Path
 
 from . import config
+from .infra import probe
 
 LIVE, NORMAL, BACKGROUND = "live", "normal", "background"
 SLICES = {LIVE: "maxxing-live.slice", NORMAL: "maxxing-turns.slice", BACKGROUND: "maxxing-jobs.slice"}
@@ -331,7 +332,7 @@ def top(n: int = TOP_N) -> list[dict]:
         t0, prev = t1, cur
         t1, cur = _sample()
     _prev.update(t=t1, usage=cur)
-    span = (t1 - t0) * 1e6 * (os.cpu_count() or 1)
+    span = (t1 - t0) * 1e6 * probe.cpus()          # a container's own cores (#283)
     rows = []
     for path, (u, unit, sl) in cur.items():
         before = prev.get(path)
