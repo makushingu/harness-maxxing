@@ -113,20 +113,25 @@ def next_entry(chain: list[str], tried: list[str], engine: str, model: str) -> t
         p = parse(e)
         if p is None or e in used or (not p[1] and p[0] in used_engines):
             continue
-        if ready(p[0]):
+        if ready(p[0], p[1]):
             return p
     return None
 
 
-def ready(eid: str) -> bool:
+def ready(eid: str, model: str = "") -> bool:
     """Can `eid` take a run over now: known, installed, signed in, its provider's key chosen (Settings -> Engine's
-    own check, api/engines._engine). An engine not set up is skipped, never handed a run it would refuse."""
-    from . import engines
+    own check, api/engines._engine) - the provider of `model` when the entry names one, not the one of the engine's
+    default model. An engine not set up is skipped, never handed a run it would refuse."""
+    from . import engines, providers
     if not engines.usable(eid):
         return False
     try:
         from .api import engines as api_engines
-        return bool(api_engines._engine(eid, config.load_config(), api_engines._keys())["ready"])
+        cfg = config.load_config()
+        needs = list(api_engines._engine(eid, cfg, api_engines._keys())["needs"])
+        if model and engines.provider_of(model):
+            return not [n for n in needs if n != "key"] and not providers.missing_for(cfg, eid, model)
+        return not needs
     except Exception:   # noqa: BLE001 - an engine whose state cannot be read is not ready
         return False
 
