@@ -7,11 +7,13 @@ export function browserTimezone(): string {
 }
 
 let cache: { value: string; label: string; hint: string }[] | null = null
+let cachedAt = 0
 export const timezoneLabel = (z: string) => z.replace(/_/g, ' ')
 
-/** All IANA zones with their current UTC offset (~420 Intl formatters: build it only when the list is shown). */
+/** All IANA zones with their current UTC offset (~420 Intl formatters: build it only when the list is shown). Built
+ *  again after an hour: the offsets change with daylight saving time, and the app stays open for days. */
 export function timezoneOptions() {
-  if (cache) return cache
+  if (cache && Date.now() - cachedAt < 3600_000) return cache
   let zones: string[] = []
   try {
     zones = (Intl as unknown as { supportedValuesOf: (k: string) => string[] }).supportedValuesOf('timeZone')
@@ -20,6 +22,7 @@ export function timezoneOptions() {
   }
   if (!zones.includes('UTC')) zones = ['UTC', ...zones]
   const now = new Date()
+  cachedAt = now.getTime()
   cache = zones.map((z) => {
     let hint = ''
     try {
