@@ -194,6 +194,12 @@ export function NewAccount({ st, done }: { st: HubStatus; done: (id?: string) =>
   const [password, setPassword] = React.useState('')
   const [limits, setLimits] = React.useState<HubLimits>(org.limits)
   const [claude, setClaude] = React.useState<'own' | 'org'>('own')
+  // the form left meanwhile (Cancel, another tab): the answer no longer moves the page
+  const mounted = React.useRef(true)
+  React.useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
   const clean = id.trim().toLowerCase()
   const idError = !clean ? '' : RESERVED.has(clean) ? t('accounts.new.idReserved') : !ID_RE.test(clean) || clean.endsWith('-') ? t('accounts.new.idHint') : ''
   const valid = !!clean && !idError && password.length >= 8
@@ -203,7 +209,7 @@ export function NewAccount({ st, done }: { st: HubStatus; done: (id?: string) =>
     // the organization's connection may have been removed meanwhile: what the form shows is what is sent
     const body = { id: clean, name: name.trim(), password, limits, claude: st.org?.claude ? claude : ('own' as const) }
     // the promise, not mutate()'s callbacks: the password to hand over is kept even if this page was left meanwhile
-    create.mutateAsync(body).then(() => { handover.set(clean, password); done(clean) }, () => undefined)
+    create.mutateAsync(body).then(() => { handover.set(clean, password); if (mounted.current) done(clean) }, () => undefined)
   }
   return (
     <form onSubmit={submit} className="grid grid-cols-1 gap-4" data-testid="accounts-new-form">
