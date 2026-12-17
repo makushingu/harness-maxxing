@@ -10,6 +10,7 @@ FROM = re.compile(r"from=<([^>]*)>")
 TO = re.compile(r"\bto=<([^>]*)>")
 STATUS = re.compile(r"status=(\w+) \((.*)\)$")
 RELAY = re.compile(r"relay=([^,\[]+)")
+REFUSED = re.compile(r"^(?:NOQUEUE|[0-9A-Za-z]{6,}): reject: ")   # this server refused it (not a remote answer)
 REJECT = re.compile(r"reject: \w+ from (\S+): \d{3} (?:\d\.\d+\.\d+ )?(.*?); from=")
 
 
@@ -24,7 +25,7 @@ def events(text: str, limit: int = 200) -> list[dict]:
         if not m:
             continue
         at, prog, rest = m.groups()
-        if "reject:" in rest:
+        if prog.rsplit("/", 1)[-1] in ("smtpd", "cleanup", "postscreen") and REFUSED.match(rest):
             r = REJECT.search(rest)
             f, t = FROM.search(rest), TO.search(rest)
             why = r.group(2) if r else rest

@@ -1095,3 +1095,9 @@ def test_a_domain_with_a_trailing_line_break_inside_is_refused():
         store.clean_domain("example.com\n.")
     with pytest.raises(store.MailServerError):
         store.clean_email("ann\n@example.com")
+
+
+def test_a_remote_answer_saying_reject_is_a_delivery_that_waits():
+    line = ("2026-01-02T10:08:00+00:00 box postfix/smtp[6]: 4AB12C3D4E: to=<zoe@example.org>, relay=mx.example.org"
+            "[192.0.2.9]:25, delay=1, status=deferred (host mx.example.org said: 450 4.7.1 reject: try later)")
+    assert [e["kind"] for e in journal.events(line)] == ["waiting"]
