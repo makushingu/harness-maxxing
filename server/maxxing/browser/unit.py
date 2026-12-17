@@ -566,23 +566,39 @@ async def close(run: Path, slug: str, proc: asyncio.subprocess.Process | None, w
 
 
 async def stop(slug: str, proc: asyncio.subprocess.Process | None, run: Path | None = None) -> None:
-    """Stop a profile's browser: a quit asked to Chromium first (run given: its sign-ins are written), then the unit."""
-    if run is not None:
-        with contextlib.suppress(Exception):
-            await close(run, slug, proc)
-    if proc is not None:
-        if proc.returncode is None:
+    """Stop a profile's browser: a quit asked to Chromium first (run given: its sign-ins are written), then the unit.
+    Cut short (the server stops and its deadline passed): killed at once, never left running."""
+    try:
+        if run is not None:
+            with contextlib.suppress(Exception):
+                await close(run, slug, proc)
+        if proc is not None:
+            if proc.returncode is None:
+                with contextlib.suppress(ProcessLookupError, PermissionError):
+                    os.kill(proc.pid, 15)            # Chromium first (host.sh execs it), as KillMode=mixed in a unit
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(proc.wait(), 5)
             with contextlib.suppress(ProcessLookupError, PermissionError):
-                os.kill(proc.pid, 15)            # Chromium first (host.sh execs it), as KillMode=mixed in a unit
-            with contextlib.suppress(asyncio.TimeoutError):
-                await asyncio.wait_for(proc.wait(), 5)
+                os.killpg(proc.pid, 9)               # then its screen and bridges
+            return
+        p = await asyncio.create_subprocess_exec("systemctl", "stop", unit_name(slug),
+                                                 stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(p.wait(), 20)
+    except asyncio.CancelledError:
+        kill_now(slug, proc)
+        raise
+
+
+def kill_now(slug: str, proc: asyncio.subprocess.Process | None) -> None:
+    """The last resort, without waiting: the whole group of a browser started here (the event loop reaps it), or
+    the stop of its unit."""
+    if proc is not None:
         with contextlib.suppress(ProcessLookupError, PermissionError):
-            os.killpg(proc.pid, 9)               # then its screen and bridges
+            os.killpg(proc.pid, 9)
         return
-    p = await asyncio.create_subprocess_exec("systemctl", "stop", unit_name(slug),
-                                             stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
-    with contextlib.suppress(asyncio.TimeoutError):
-        await asyncio.wait_for(p.wait(), 20)
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        subprocess.run(["systemctl", "stop", "--no-block", unit_name(slug)], timeout=5, capture_output=True)
 
 
 def stop_all_units() -> None:

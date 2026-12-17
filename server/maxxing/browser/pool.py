@@ -284,15 +284,27 @@ class Pool:
             return
         b.state = "stopped"
         b.released.set()
-        for t in list(b.turns.values()):
-            await t.stop()
-        if b.watcher is not None:
-            with contextlib.suppress(Exception):
-                await b.watcher.stop()
         try:
-            await unit.stop(b.pid, b.proc, b.run)
-        except Exception:  # noqa: BLE001
-            log.exception("stopping the browser")
+            for t in list(b.turns.values()):
+                await t.stop()
+            if b.watcher is not None:
+                with contextlib.suppress(Exception):
+                    await b.watcher.stop()
+            try:
+                await unit.stop(b.pid, b.proc, b.run)
+            except Exception:  # noqa: BLE001
+                log.exception("stopping the browser")
+        except asyncio.CancelledError:              # cut short (the server stops): nothing of it stays running
+            for t in list(b.turns.values()):
+                proc = getattr(t.child, "proc", None)
+                if proc is not None and proc.returncode is None:
+                    with contextlib.suppress(ProcessLookupError):
+                        proc.kill()
+            unit.kill_now(b.pid, b.proc)
+            raise
+        finally:
+            if b.proxy:
+                b.proxy.close()
         if b.proxy:
             await b.proxy.stop()
         b.tabs.all_asleep()
@@ -300,8 +312,11 @@ class Pool:
         log.info("Harness Browser profile %s stopped (%s)", pid, why or "asked")
 
     async def stop_all(self) -> None:
-        for pid in list(self.browsers):
-            await self.stop(pid, "server stops")
+        """Every profile at once (the server gives them one deadline): a slow one never keeps the others running."""
+        async with self._start_lock:
+            await asyncio.gather(*(self._stop_locked(pid, "server stops") for pid in list(self.browsers)),
+                                 return_exceptions=True)
+        self._changed()
 
     def by_secret(self, pid: str, secret: str) -> tuple[Browser, Turn] | None:
         b = self.browsers.get(pid)

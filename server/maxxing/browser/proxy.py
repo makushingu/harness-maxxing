@@ -63,13 +63,19 @@ class Proxy:
             with contextlib.suppress(PermissionError):
                 os.chown(self.sock, 0, self.gid)
 
-    async def stop(self) -> None:
+    def close(self) -> None:
+        """No new connection from now on (at once, nothing awaited: also when a stop is cut short)."""
         if self.server:
             self.server.close()
-            with contextlib.suppress(Exception):
-                await asyncio.wait_for(self.server.wait_closed(), 3)
-            self.server = None
         self.sock.unlink(missing_ok=True)
+
+    async def stop(self) -> None:
+        server = self.server
+        self.close()
+        if server:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(server.wait_closed(), 3)
+        self.server = None
 
     # ---- one client connection -------------------------------------------------------------------------------
     async def _handle(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:

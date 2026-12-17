@@ -3987,3 +3987,63 @@ def test_another_account_of_the_server_cannot_reach_the_vnc_screen(tmp_path):
         with contextlib.suppress(ProcessLookupError):
             os.killpg(p.pid, signal.SIGTERM)
         p.wait(10)
+
+
+def test_the_server_stopping_stops_every_browser_at_once_and_kills_what_is_cut_short(monkeypatch):
+    """Server shutdown: every profile is stopped at the same time within one deadline; a browser whose graceful quit
+    is cut short is killed at once, its tools child too, and its proxy no longer listens."""
+    from types import SimpleNamespace
+
+    from maxxing.browser import pool as pool_mod, unit
+
+    killed: list[str] = []
+    started: list[str] = []
+
+    async def slow_stop(slug, proc, run=None):
+        started.append(slug)
+        try:
+            await asyncio.sleep(30)                          # a profile that takes long to write its state
+        except asyncio.CancelledError:
+            unit.kill_now(slug, proc)
+            raise
+    monkeypatch.setattr(unit, "stop", slow_stop)
+    monkeypatch.setattr(unit, "kill_now", lambda slug, proc: killed.append(slug))
+
+    class _Proxy:
+        def __init__(self):
+            self.listening = True
+
+        def close(self):
+            self.listening = False
+
+        async def stop(self):
+            self.close()
+
+    class _Proc:
+        returncode = None
+
+        def kill(self):
+            self.returncode = -9
+
+    async def go():
+        p = pool_mod.Pool()
+        bs = []
+        for pid in ("a", "b", "c"):
+            t = SimpleNamespace(child=SimpleNamespace(proc=_Proc()))
+
+            async def turn_stop(t=t):
+                pass
+            t.stop = turn_stop
+            b = SimpleNamespace(pid=pid, state="running", released=asyncio.Event(), turns={"s": t}, watcher=None,
+                                proc=None, run=None, proxy=_Proxy(),
+                                tabs=SimpleNamespace(all_asleep=lambda: None, save=lambda: None))
+            p.browsers[pid] = b
+            bs.append(b)
+        t0 = time.monotonic()
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(p.stop_all(), 0.5)
+        return bs, time.monotonic() - t0, p
+    bs, took, p = asyncio.run(go())
+    assert sorted(started) == ["a", "b", "c"] and set(killed) == {"a", "b", "c"}     # all asked, none left running
+    assert took < 2 and not p.browsers
+    assert all(not b.proxy.listening and b.turns["s"].child.proc.returncode == -9 for b in bs)
