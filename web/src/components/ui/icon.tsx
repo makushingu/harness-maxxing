@@ -48,8 +48,10 @@ const ICONS: Record<string, LucideIcon> = {
 /** Every icon name NamedIcon knows (the icon picker of the Apps panel). */
 export const ICON_NAMES = Object.keys(ICONS)
 
-/** An emoji given as an icon (the Apps panel lets the user pick one instead of a named icon). */
-export const isEmojiIcon = (name?: string | null) => !!name && !name.startsWith('data:') && !Object.hasOwn(ICONS, name.toLowerCase()) && /\p{Extended_Pictographic}/u.test(name)
+/** An emoji given as an icon (the Apps panel lets the user pick one instead of a named icon): pictographs, flags
+ *  (two regional indicators) and keycaps (1️⃣, #️⃣). */
+export const isEmojiIcon = (name?: string | null) =>
+  !!name && !name.startsWith('data:') && !Object.hasOwn(ICONS, name.toLowerCase()) && /\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3/u.test(name)
 
 /** An image of the user's as an icon (the Apps panel turns an upload into a small WebP / PNG data URL). */
 export const isImageIcon = (name?: string | null): boolean => !!name && /^data:image\/(webp|png);base64,[A-Za-z0-9+/=]+$/.test(name)
