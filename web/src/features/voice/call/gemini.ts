@@ -49,11 +49,13 @@ export class GeminiVoice implements Voice {
     await this.out.resume().catch(() => {})
     await this.connect(this.c)
     if (this.closed) return this.close() // hung up while connecting
+    this.flushOutbox() // what was sent while the first connection was being set up
     const cap = await startCapture((pcm, level) => {
       this.ev.level?.(level)
       this.batch.push(pcm)
       if (this.batch.length > 25) this.batch.shift() // reconnecting: about the last second is kept, not the whole wait
-      if (this.batch.length < 3 || !this.ws || this.ws.readyState !== WebSocket.OPEN) return
+      // not before the setup of the connection is done (reconnecting: the last second waits for it)
+      if (this.batch.length < 3 || !this.ready || !this.ws || this.ws.readyState !== WebSocket.OPEN) return
       const n = this.batch.reduce((a, b) => a + b.length, 0)
       const all = new Int16Array(n)
       let o = 0

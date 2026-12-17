@@ -17,6 +17,7 @@ export class OpenAIVoice implements Voice {
   private audio = new Audio()
   private speaking = false
   private pending: string[] = []
+  private outbox: unknown[] = [] // results and messages sent while the channel was not open: they go once it is
   private closed = false
   private meter = 0
   private relay: Relay
@@ -42,6 +43,7 @@ export class OpenAIVoice implements Voice {
     this.levels(mic)
     await this.connect(this.c)
     if (this.closed) return this.close()
+    this.flushOutbox()
     this.ev.phase('listening')
   }
 
@@ -118,6 +120,7 @@ export class OpenAIVoice implements Voice {
         await this.connect(c)
         const recap = this.relay.recap()
         if (recap) this.send({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: recap }] } })
+        this.flushOutbox()
         this.ev.phase('listening')
         break
       } catch (e) {
@@ -158,8 +161,16 @@ export class OpenAIVoice implements Voice {
     }
   }
 
-  private send(obj: unknown) {
+  /** `keep`: not lost while the channel is not open (connecting, reconnecting): sent once it is. */
+  private send(obj: unknown, keep = false) {
     if (this.dc?.readyState === 'open') this.dc.send(JSON.stringify(obj))
+    else if (keep && !this.closed) this.outbox.push(obj)
+  }
+
+  private flushOutbox() {
+    const q = this.outbox
+    this.outbox = []
+    for (const o of q) this.send(o, true)
   }
 
   private event(e: { type: string; transcript?: string; name?: string; call_id?: string; arguments?: string; error?: { message?: string } }) {
@@ -208,24 +219,27 @@ export class OpenAIVoice implements Voice {
     } catch {
       /* no arguments */
     }
+    const dc = this.dc
     let output: string
     try {
       output = name === 'ask_session' ? await this.relay.handOver() : await runTool(this.brain, name, args)
     } catch (e) {
       output = `Failed: ${(e as Error)?.message || e}`
     }
-    this.send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: callId, output } })
-    this.send({ type: 'response.create' })
+    // asked by a connection that is gone: the new one never knew this call, it gets the result as text
+    if (this.dc !== dc) return this.sendEvent(`[Tool results]\n${name}: ${output}`)
+    this.send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: callId, output } }, true)
+    this.send({ type: 'response.create' }, true)
   }
 
-  private sendEvent(text: string) {
-    this.send({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } })
-    this.send({ type: 'response.create' })
+  private sendEvent(text: string, keep = true) {
+    this.send({ type: 'conversation.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text }] } }, keep)
+    this.send({ type: 'response.create' }, keep)
   }
 
   progress(note: string, tool: string) {
     if (this.speaking) return
-    this.sendEvent(`[Session working]\n${note.slice(0, 2000) || `Using the tool ${tool}`}`)
+    this.sendEvent(`[Session working]\n${note.slice(0, 2000) || `Using the tool ${tool}`}`, false) // stale once reconnected
   }
 
   notify(answer: string, outcome: Outcome) {
