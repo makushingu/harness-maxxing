@@ -34,3 +34,19 @@ def test_an_incus_that_does_not_answer_is_not_a_missing_device(monkeypatch):
         incus.remove_device("hm-alice", "share")
     monkeypatch.setattr(incus, "run", lambda args, **kw: (1, "", "Error: Device doesn't exist"))
     assert incus.remove_device("hm-alice", "share") is False
+
+
+def test_a_disk_limit_incus_did_not_set_is_an_error(monkeypatch):
+    import pytest
+    from maxxing.hub import incus
+
+    def run(args, **kw):
+        if args[:2] == ["storage", "list"]:
+            return 0, '[{"name": "default", "driver": "btrfs"}]', ""
+        return (124, "", "no answer") if "size=50GiB" in args else (0, "", "")
+    monkeypatch.setattr(incus, "run", run)
+    with pytest.raises(incus.IncusError):
+        incus.set_root_size("hm-alice", "50GiB")
+    monkeypatch.setattr(incus, "run", lambda args, **kw: (0, '[{"name": "default", "driver": "dir"}]', "")
+                        if args[:2] == ["storage", "list"] else (1, "", "Error: not supported"))
+    assert incus.set_root_size("hm-alice", "50GiB") is False

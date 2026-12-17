@@ -133,10 +133,17 @@ def set_config(name: str, settings: dict[str, str]) -> None:
 
 
 def set_root_size(name: str, size: str) -> bool:
-    """The disk quota of an instance. False when the storage pool cannot limit (a plain folder)."""
+    """The disk quota of an instance. False when the storage pool cannot limit (a plain folder); IncusError when
+    Incus failed otherwise (no answer...): the quota is then not in place, never recorded as if it were."""
     if run(["config", "device", "set", name, "root", f"size={size}"], timeout=60)[0] == 0:
         return True
-    return run(["config", "device", "override", name, "root", f"size={size}"], timeout=60)[0] == 0
+    code, out, err = run(["config", "device", "override", name, "root", f"size={size}"], timeout=60)
+    if code == 0:
+        return True
+    if code not in (124, 127) and any(p.get("driver") == "dir" for p in pools()):
+        return False
+    msg = (err or out).strip().splitlines()
+    raise IncusError(msg[-1][:300] if msg else f"the disk limit was not set ({code})")
 
 
 def set_proxy(name: str, device: str, host_port: int, inner_port: int) -> None:
