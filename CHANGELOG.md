@@ -11,6 +11,7 @@ New:
 
 Fixed:
 - **Files:** a shortcut (symbolic link) whose target was removed shows in its folder again, so it can be renamed or deleted from the page.
+- **Webhooks:** the times of a store hook's CSV export and of `maxxing webhooks list`, `calls` and `data` are in the time zone of Settings, as on the page, instead of the server's.
 - **Signal:** an unreadable signal.json no longer wipes the linked account.
 - **Signal:** two attachments without a name in one message no longer overwrite each other.
 - **Signal:** saving the settings of a registered number no longer asks Signal for a new SMS code.

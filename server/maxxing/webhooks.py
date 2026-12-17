@@ -1450,9 +1450,11 @@ def data_csv(hid: str, limit: int = 100_000) -> str:
         v = "" if v is None else json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v
         return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
     w.writerow(["id", "at"] + [cell(c) for c in cols])
+    from . import crons
+    zone = crons.tz()                                 # the workspace time zone, as on the page
     for r in rows:
         vals = r.get("fields") if fields else (r.get("data") if isinstance(r.get("data"), dict) else {})
-        w.writerow([r["id"], dt.datetime.fromtimestamp(r["at"]).isoformat(timespec="seconds")] +
+        w.writerow([r["id"], dt.datetime.fromtimestamp(r["at"], zone).replace(tzinfo=None).isoformat(timespec="seconds")] +
                    [cell((vals or {}).get(c)) for c in cols])
     return buf.getvalue()
 
