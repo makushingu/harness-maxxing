@@ -1692,7 +1692,9 @@ def test_flicking_through_heavy_videos_queues_no_copy_only_one_left_open_does(tm
                                 "import { useQueryClient } from '@tanstack/react-query'":
                                     "const useQueryClient = () => ({ setQueryData() {} })",
                                 "import { api } from '@/lib/api'":
-                                    "const api = { post: (u, b) => (globalThis.asked.push(b.path), Promise.resolve({})) }"})
+                                    "const api = { post: (u, b) => (globalThis.asked.push(b.path), Promise.resolve({})) }",
+                                "import { videoInfoKey, type VideoInfo } from './videoQuality'":
+                                    "const videoInfoKey = (p, v) => ['files', 'video', p, v ?? null]"})
     assert out == ["kept.mp4"]
 
 
@@ -1976,8 +1978,8 @@ def test_an_unfocused_field_in_a_no_drag_area_never_drags_the_sheet(tmp_path):
 def test_the_restore_of_an_undone_file_sends_only_its_paths():
     # Without paths, /api/code/undo put back every file changed since the undo, not only the undone one.
     src = (WEB / "features" / "code" / "ChangesPane.tsx").read_text(encoding="utf-8")
-    body = src[src.index("function useRestore()"):src.index("function UndoBarView()")]
-    assert "undo: out.undo, paths }" in body
+    body = src[src.index("function useRestore("):src.index("function UndoBarView()")]
+    assert "codeApi.restore(repo.root, repo.pre, paths)" in body and "undo: out.undo, paths: done }" in body
 
 
 def test_a_second_undo_keeps_the_restore_of_the_first(tmp_path):
@@ -2006,9 +2008,10 @@ def test_an_expired_undo_bar_is_never_joined_or_shown_again(tmp_path):
 
 def test_commit_and_push_waits_for_the_verification_even_before_it_is_loaded():
     # guarded was false while useVerify loaded (or failed): commit(push=true) went out without the check.
+    # Push and PR now always go through the check (ensure() reads the verification itself).
     src = (WEB / "features" / "code" / "ChangesPane.tsx").read_text(encoding="utf-8")
     line = re.search(r"const guarded = (.*)\n", src)[1]
-    assert line == "then !== 'commit' && (!verify.data || !!verify.data.command)"
+    assert line == "then !== 'commit'"
 
 
 def test_the_repo_header_of_the_changes_pane_stays_on_one_line():
