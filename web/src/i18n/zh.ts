@@ -4920,7 +4920,7 @@ export const zh: Record<keyof typeof en, string> = {
   "skw.trash": "回收站 已删除 恢复 撤销",
   "skw.system": "服务器 状态 系统 健康 服务 日志 处理器 内存 磁盘 公网地址 文件",
   "skw.updates": "新版本 更新 版本 检查 自动 新功能 发行说明 历史",
-  "skw.about": "致谢 关于 许可 企业 文档 社区 支持 捐赠",
+  "skw.about": "致谢 关于 许可 文档 社区 支持 捐赠",
   "skills.emptyShipped": "此服务器上没有随 Harness 提供的技能。`maxxing update` 会重新安装它们。",
   "skills.noMatch": "没有匹配的技能。",
   "skills.empty": "你还没有自己的技能",

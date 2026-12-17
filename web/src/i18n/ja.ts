@@ -4920,7 +4920,7 @@ export const ja: Record<keyof typeof en, string> = {
   "skw.trash": "ごみ箱 削除済み 復元 元に戻す",
   "skw.system": "サーバー ステータス システム 状態 サービス ログ プロセッサ メモリ ディスク 公開アドレス ファイル",
   "skw.updates": "新バージョン アップデート 更新 バージョン 確認 自動 新機能 リリースノート 履歴",
-  "skw.about": "クレジット 概要 ライセンス 企業 ドキュメント コミュニティ サポート 寄付",
+  "skw.about": "クレジット 概要 ライセンス ドキュメント コミュニティ サポート 寄付",
   "skills.emptyShipped": "Harness に付属のスキルがこのサーバーにありません。`maxxing update` で再インストールされます。",
   "skills.noMatch": "一致するスキルがありません。",
   "skills.empty": "あなたのスキルはまだありません",

@@ -4920,7 +4920,7 @@ export const it: Record<keyof typeof en, string> = {
   "skw.trash": "cestino eliminati ripristina annulla",
   "skw.system": "sistema stato server salute servizi log processore memoria disco indirizzo pubblico file",
   "skw.updates": "aggiornamenti nuova versione controlla automatico novità note di rilascio cronologia",
-  "skw.about": "informazioni crediti licenza azienda documentazione community supporto donazione",
+  "skw.about": "informazioni crediti licenza documentazione community supporto donazione",
   "skills.emptyShipped": "Le skill fornite con Harness non sono su questo server. `maxxing update` le installa di nuovo.",
   "skills.noMatch": "Nessuna skill corrisponde.",
   "skills.empty": "Ancora nessuna skill tua",

@@ -4941,7 +4941,7 @@ export const fr: Record<keyof typeof en, string> = {
   'skw.trash': "corbeille supprimés restaurer annuler",
   'skw.system': "système santé services journaux processeur mémoire disque adresse publique fichiers",
   'skw.updates': "mises à jour version vérifier automatique nouveautés notes de version historique",
-  'skw.about': "à propos licence entreprise documentation communauté support don",
+  'skw.about': "à propos licence documentation communauté support don",
   'skills.emptyShipped': "Les skills livrées avec Harness ne sont pas sur ce serveur. `maxxing update` les réinstalle.",
   'skills.noMatch': "Aucune skill ne correspond.",
   'skills.empty': "Aucune skill à vous pour l’instant",
