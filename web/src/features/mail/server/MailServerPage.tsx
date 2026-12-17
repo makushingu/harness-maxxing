@@ -624,6 +624,7 @@ function Journal() {
   const events = q.data?.events || []
   const kinds = (Object.keys(KIND) as MailEvent['kind'][]).filter((k) => events.some((e) => e.kind === k))
   const list = filter === 'all' ? events : events.filter((e) => e.kind === filter)
+  // a filter whose events are gone after a refresh: its chips stay (with All), never an empty list without a way out
   const chip = (id: MailEvent['kind'] | 'all', label: string) => (
     <button key={id} type="button" role="radio" aria-checked={filter === id} onClick={() => setFilter(id)}
       className={cn('h-7 rounded-full border px-2.5 text-xs transition-colors', filter === id ? 'border-primary bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:text-foreground')}>
@@ -635,7 +636,7 @@ function Journal() {
       <Head title={t('mail.srv.logs.title')} desc={t('mail.srv.logs.desc')}
         action={<Button variant="outline" size="sm" onClick={() => q.refetch()} disabled={q.isFetching} data-testid="mailsrv-logs">{q.isFetching ? <Spinner /> : <RefreshCw />} {t('mail.srv.logs.refresh')}</Button>} />
       <div className="flex flex-wrap items-center gap-1.5">
-        {!raw && kinds.length > 1 && <span className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t('mail.srv.logs.title')}>{chip('all', t('mail.srv.logs.all'))}{kinds.map((k) => chip(k, t(`mail.srv.logs.kind.${k}`)))}</span>}
+        {!raw && (kinds.length > 1 || filter !== 'all') && <span className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t('mail.srv.logs.title')}>{chip('all', t('mail.srv.logs.all'))}{(filter !== 'all' && !kinds.includes(filter) ? [...kinds, filter] : kinds).map((k) => chip(k, t(`mail.srv.logs.kind.${k}`)))}</span>}
         <button type="button" className="ml-auto text-xs text-muted-foreground hover:text-foreground" onClick={() => setRaw((v) => !v)} aria-pressed={raw} data-testid="mailsrv-logs-raw">{raw ? t('mail.srv.logs.readable') : t('mail.srv.logs.raw')}</button>
       </div>
       {q.isLoading ? <Skeleton className="h-32" /> : q.error ? <p className="text-sm text-destructive">{errorMessage(q.error)}</p> : raw ? (
