@@ -2068,6 +2068,15 @@ def test_the_terminal_shortcut_of_the_small_session_menu_is_hidden_on_touch_scre
     assert "pointer-coarse:hidden" in line
 
 
+def test_archive_and_delete_of_the_small_session_menu_are_tall_enough_for_a_finger():
+    # Tablet (820x600, touch): the popover's Archive and Delete were 22 px tall, too small for a finger.
+    src = (WEB / "pages" / "sessions" / "SessionOptions.tsx").read_text(encoding="utf-8")
+    for action in ("onArchive", "onDelete"):
+        m = re.search(r'<button type="button" onClick=\{run\(' + action + r'\)\} className="([^"]*)"', src)
+        assert m, action
+        assert "pointer-coarse:min-h-10" in m.group(1).split(), action
+
+
 WAKE = WEB / "features" / "voice" / "call" / "wake.ts"
 
 
@@ -2452,3 +2461,43 @@ return { offline: await run({ status: 0 }, 3), signedOut: await run({ status: 40
     assert out["offline"] == {"prepared": 3, "waits": [2000, 4000, 8000], "phase": "failed"}
     # signed out: the sign-in page takes over, no new try
     assert out["signedOut"] == {"prepared": 1, "waits": [], "phase": "failed"}
+
+
+def test_a_whole_agent_or_group_thread_is_captured_without_waiting_for_a_status(tmp_path):
+    out = _run_ts(tmp_path, WEB / "components/shell/threadHistory.ts", """
+      const run = async (attrs, earlier = 0) => {
+        let t = 0, frames = 0
+        const btn = { disabled: false, click() { earlier-- } }
+        const el = { querySelector: () => (earlier > 0 ? btn : null), getAttribute: (k) => attrs[k] ?? null }
+        const whole = await m.loadWholeThread(el, async () => { t += 16; frames++ }, () => t)
+        return [whole, frames]
+      }
+      return [await run({}), await run({}, 2), await run({ 'data-status': 'ready' }, 1),
+              await run({ 'data-status': 'loading' }), await run({ 'data-status': 'error' })]""")
+    assert out[:3] == [[True, 3], [True, 5], [True, 4]]  # agent / group threads have no data-status
+    assert out[3] == [False, 7500]                        # a session history still loading after 2 minutes
+    assert out[4] == [False, 0]
+
+
+def test_the_last_shift_click_wins_while_the_selection_texts_load(tmp_path):
+    out = _run_ts_stubbed(tmp_path, WEB / "pages/sessions/selection.ts", """
+      const tree = { querySelectorAll: () => ['a', 'b', 'c', 'd', 'e'].map((r) => ({ dataset: { sessionRow: r } })) }
+      const row = { closest: () => tree }
+      const S = m.useSessionSelection
+      m.setAnchor('a')
+      const p1 = m.pickRange('b', row), p2 = m.pickRange('e', row)   // two clicks before the texts are loaded
+      globalThis.release(); await Promise.all([p1, p2])
+      const range = S.getState().ids
+      const p3 = m.pickAll(['x']), p4 = m.pickAll(['y'])
+      globalThis.release(); await Promise.all([p3, p4])
+      return [range, S.getState().ids]""",
+                          prelude="let gate\nglobalThis.loaded = new Promise((r) => (gate = r))\n"
+                                  "globalThis.release = () => gate()\n",
+                          swap={"import { create } from 'zustand'\n": """const create = (init: any) => {
+  let state = init(); const store: any = () => state
+  store.getState = () => state
+  store.setState = (p: any) => { state = { ...state, ...p } }
+  return store
+}
+""", "import { loadGroups } from '@/i18n'\n": "const loadGroups = (_: string[]) => (globalThis as any).loaded.then(() => undefined)\n"})
+    assert out == [["a", "b", "c", "d", "e"], ["a", "b", "c", "d", "e", "y"]]

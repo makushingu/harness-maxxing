@@ -585,6 +585,17 @@ def test_a_kept_process_never_answers_for_another_engine(client, topic, oc, cx, 
     assert len(_calls(oc)) == 2 and len(_calls(cx)) == 1
 
 
+def test_a_claude_model_is_kept_when_the_session_moves_to_claude_code(client, topic, mx):
+    """Harness on OpenCode, a session whose model is Claude's own `sonnet`: choosing Claude Code for it keeps it."""
+    from maxxing.sessions import service, store
+    s = client.post("/api/sessions", json={"path": topic, "model": "sonnet"}).json()
+    vault.put("MY_OR", "sk-or-test")
+    config.update_config(providers={"openrouter": {"key": "MY_OR"}}, engine="opencode")
+    assert engines.active(config.load_config()) == "opencode"
+    service.update_session(s["id"], engine="claude-code")
+    assert store.read(s["id"])["model"] == "sonnet"
+
+
 def test_a_codex_model_does_not_follow_the_session_back_to_claude_code(client, topic, cx, mx):
     _openai(engine="claude-code")
     s = client.post("/api/sessions", json={"path": topic, "engine": "codex", "model": "gpt-5"}).json()

@@ -941,8 +941,11 @@ def update_session(sid: str, title: str | None = None, model: str | None = None,
             else:
                 m.pop("engine_choice", None)
             now, mdl = engines.of_session(m, cfg), _text(m.get("model"))
-            # a bare id is a model of the old engine's own provider (Codex's gpt-5 is no Claude model): dropped too
-            if model is None and (not engines.model_fits(now, mdl) or (now != was and mdl and not engines.provider_of(mdl))):
+            # a bare id is a model of the old engine's own provider (Codex's gpt-5 is no Claude model): dropped too,
+            # unless it is a Claude id going to Claude Code (`sonnet` picked while Harness ran on OpenCode)
+            bare_other = now != was and mdl and not engines.provider_of(mdl) and \
+                not (now == engines.DEFAULT and engines._claude_id(mdl))
+            if model is None and (not engines.model_fits(now, mdl) or bare_other):
                 m["model"] = ""
         if effort is not None:
             m["effort"] = effort

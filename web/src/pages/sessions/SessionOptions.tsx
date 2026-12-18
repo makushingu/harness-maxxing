@@ -122,10 +122,10 @@ export function SessionOptions({
           )}
           {!agentRun && (
             <div className="mt-2 flex items-center justify-between border-t pt-2 text-[12px]">
-              <button type="button" onClick={run(onArchive)} className="inline-flex items-center gap-1.5 rounded px-1 py-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+              <button type="button" onClick={run(onArchive)} className="inline-flex items-center gap-1.5 rounded px-1 py-0.5 pointer-coarse:min-h-10 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
                 {session.archived ? <ArchiveRestore className="size-3.5" /> : <Archive className="size-3.5" />} {session.archived ? t('sessions.menu.unarchive') : t('sessions.menu.archive')}
               </button>
-              <button type="button" onClick={run(onDelete)} className="inline-flex items-center gap-1.5 rounded px-1 py-0.5 font-medium text-destructive outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+              <button type="button" onClick={run(onDelete)} className="inline-flex items-center gap-1.5 rounded px-1 py-0.5 pointer-coarse:min-h-10 font-medium text-destructive outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
                 <Trash2 className="size-3.5" /> {t('common.delete')}
               </button>
             </div>
