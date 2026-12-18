@@ -1326,6 +1326,14 @@ def test_local_only_sees_every_address_that_does_not_reach_this_server(url):
     assert not cmd_devices._local_only("http://10.0.0.5:8080") and not cmd_devices._local_only("https://ui.example.com")
 
 
+@pytest.mark.parametrize("url", ["http://127.1:8080", "http://2130706433:8080", "http://0x7f000001:8080",
+                                 "http://0:8080"])
+def test_local_only_sees_the_short_forms_of_loopback(url):
+    """curl and browsers read these as 127.0.0.1 / 0.0.0.0: the device never reaches the server."""
+    from maxxing import cmd_devices
+    assert cmd_devices._local_only(url)
+
+
 def test_cli_add_refuses_an_url_without_its_scheme(dv, capsys):
     from maxxing import cli
     assert cli.main(["devices", "add", "--url", "127.0.0.1:8080"]) == 1

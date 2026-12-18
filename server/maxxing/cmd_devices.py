@@ -89,7 +89,11 @@ def _local_only(url: str) -> bool:
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
-        return False
+        import socket
+        try:                                                     # 127.1, 2130706433, 0x7f000001, 0: what curl reads
+            ip = ipaddress.ip_address(socket.inet_aton(host))
+        except (OSError, ValueError):
+            return False
     ip = getattr(ip, "ipv4_mapped", None) or ip                  # ::ffff:127.0.0.1
     return ip.is_loopback or ip.is_unspecified                   # 0.0.0.0 / :: is not an address to reach
 
