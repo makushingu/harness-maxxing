@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 Fixed:
+- **Engine accounts:** `maxxing engines accounts` now tells when a usage limit ends ("limit reached, back at 14:05") in the time zone of your workspace (Settings -> General), the hour the conversation gives, instead of the server's clock.
 - **Backup:** an image or another binary file (a screenshot in an extension's folder) no longer blocks the backup as if it held a password: random bytes after "pw:" or "pass=" are not one any more. A password written in text is still caught.
 
 ## 2.3.0 - 2026-12-18
