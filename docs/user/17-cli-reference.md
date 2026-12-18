@@ -405,7 +405,7 @@ See [Local models](52-local-models.md).
 | `maxxing engines test ENGINE [--only WORD] [--json]` | run the conformance scenarios against an engine of your own (its folder, or its id in `<workspace>/engines`) |
 
 `ENGINE` = `claude-code`, `codex`, `opencode`, `kimi`, `deepseek-harness`, `qwen`, `copilot`, `vibe`, `grok`,
-`antigravity` or `maxxing-code`. See [Engines](40-engines.md) and [Several accounts per engine](44-engine-accounts.md).
+`antigravity`, `unharnessed` or `maxxing-code`. See [Engines](40-engines.md) and [Several accounts per engine](44-engine-accounts.md).
 
 ## Memory and sessions
 

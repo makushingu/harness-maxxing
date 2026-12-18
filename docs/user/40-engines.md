@@ -17,7 +17,7 @@ keeps its own features and settings (Codex keeps its memory, OpenCode its schedu
 
 - **Claude Code** is the reference and the default (status **Ready**): everything Harness offers works with it.
 - **Codex** (OpenAI), **OpenCode** (open source), **Kimi Code** (Moonshot AI), **DeepSeek Harness** (DeepSeek),
-  **Qwen Code** (Alibaba), **GitHub Copilot CLI**, **Mistral Vibe**, **Grok Build** (xAI), **Antigravity** (Google)
+  **Qwen Code** (Alibaba), **GitHub Copilot CLI**, **Mistral Vibe**, **Grok Build** (xAI), **Antigravity** (Google), **Unharnessed** (open source)
   and **Maxxing Code** (open source, by Harness's maintainers) are **Beta**: they work, but some things differ, and Settings -> Engine says which ones in a box, **What changes
   with Codex** (or another engine), generated from the table of capabilities below, so it cannot drift from what
   Harness really does.
@@ -36,7 +36,8 @@ Code runs on your Claude subscription, and also on OpenRouter models with an Ope
 - **Codex**: you already pay for ChatGPT, or want OpenAI models. Beta.
 - **OpenCode**: you want any model of any provider (free OpenRouter models included) with an API key. Beta.
 - **Kimi Code**, **DeepSeek Harness**, **Qwen Code**, **Mistral Vibe**, **Grok Build** or **Antigravity**: you want
-  the agent Moonshot AI, DeepSeek, Alibaba, Mistral AI, xAI or Google built for their own models; **GitHub Copilot
+  the agent Moonshot AI, DeepSeek, Alibaba, Mistral AI, xAI or Google built for their own models; **Unharnessed**: you want an
+  agent whose one tool is a Python session, with any provider's key; **GitHub Copilot
   CLI**: you want GitHub's agent. Beta, with a key for now (OpenRouter, or the vendor's own API key: Mistral, xAI,
   Alibaba, Moonshot AI, DeepSeek; a Gemini API key for Antigravity; the token of a GitHub Copilot plan for Copilot). A monthly plan that works with a key or a
   token is chosen the same way (Kimi Code plan, Alibaba Coding Plan, GitHub Copilot plan; OpenCode Zen and OpenCode Go
@@ -114,7 +115,7 @@ When an engine cannot do something Harness asks for, it says so: the action is g
 for pictures, the Harness Browser and devices, MCP servers and your topic's agents, the session shows a note and the
 turn still runs without them.
 
-Each engine has its own page: [Claude Code](engine-claude-code), [Codex](engine-codex), [OpenCode](engine-opencode), [Kimi Code](engine-kimi), [DeepSeek Harness](engine-deepseek-harness), [Qwen Code](engine-qwen), [GitHub Copilot CLI](engine-copilot), [Mistral Vibe](engine-vibe), [Grok Build](engine-grok), [Antigravity](engine-antigravity), [Maxxing Code](engine-maxxing-code). Several subscription accounts of one engine: [Accounts](engine-accounts).
+Each engine has its own page: [Claude Code](engine-claude-code), [Codex](engine-codex), [OpenCode](engine-opencode), [Kimi Code](engine-kimi), [DeepSeek Harness](engine-deepseek-harness), [Qwen Code](engine-qwen), [GitHub Copilot CLI](engine-copilot), [Mistral Vibe](engine-vibe), [Grok Build](engine-grok), [Antigravity](engine-antigravity), [Unharnessed](engine-unharnessed), [Maxxing Code](engine-maxxing-code). Several subscription accounts of one engine: [Accounts](engine-accounts).
 
 ## Rules and the Sandbox
 

@@ -113,7 +113,7 @@ _Screenshots from the [live demo](https://harness-maxxing.com/demo/) (fake data)
   follows your active window and updates in one click; View only or Control per device, chosen projects and agents, watched
   live (take over, hand back); Claude asks you for passwords and codes, and a secret you type goes straight to
   Settings -> Keys without Claude seeing it (`maxxing devices`).
-- **Engines** - one coding agent runs the whole of Harness: Claude Code by default, Maxxing Code (beta), Codex, OpenCode, Kimi Code, DeepSeek Harness, Qwen Code, GitHub Copilot CLI, Mistral Vibe, Grok Build or Antigravity (beta) with
+- **Engines** - one coding agent runs the whole of Harness: Claude Code by default, Maxxing Code (beta), Codex, OpenCode, Kimi Code, DeepSeek Harness, Qwen Code, GitHub Copilot CLI, Mistral Vibe, Grok Build, Antigravity or Unharnessed (beta) with
   a ChatGPT subscription or a provider's key (OpenRouter, Anthropic, OpenAI); a capability matrix says what each engine
   does, what it cannot do is greyed and refused with the reason; Harness runs each engine as it is and declares what differs;
   skills and MCP servers are shared, and the rules of a beta engine hold inside the Sandbox (`maxxing engines`; adapters: `docs/dev/ENGINES.md`);
