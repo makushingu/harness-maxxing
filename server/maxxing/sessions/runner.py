@@ -499,6 +499,7 @@ class Runner:
         self.interrupted = False
         self.inject_pending = False                    # one meant for the previous turn: its item runs now anyway
         self.injected_refs = []
+        m.pop("respawn_attempts", None)                # a turn really starts: the repair's tries count again from 0
         m["turn_kind"] = item.get("kind") or "user"
         m["turn_refs"] = list(item.get("refs") or [])  # the caller's ids of this message (Telegram)
         # sends in a row that led to this message (maxxing sessions send): the turn's own sends are one more

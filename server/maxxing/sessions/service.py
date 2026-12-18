@@ -31,6 +31,9 @@ BACK_CHUNK = 256 * 1024               # backward reading step
 BACK_SCAN_MAX = 64 * 1024 * 1024      # max bytes scanned by one read_back call (then more_before)
 TASK_START_SCAN_MAX = 32 * 1024 * 1024  # how far back read_back looks for the task_started of a task in its page
 STOP_WAIT_S = 10.0
+# Turns started by the repair of a dead runner for the queue it left behind (`_queue_respawn`): a spawn that
+# keeps failing is never retried for ever - the error state is the truth after that.
+RESPAWN_MAX = 3
 _MODEL_RE = re.compile(rb'"model"\s*:\s*"(claude-[a-z0-9.-]+)"')
 # a model id given by a client: passed to `claude --model`, so no option, no NUL, no control character
 _MODEL_ID = re.compile(r"(?!.*/-)[A-Za-z0-9._:@/\[\]][A-Za-z0-9._:@/\[\]-]{0,99}")   # nor a part after a "/"
@@ -79,14 +82,33 @@ class SessionError(Exception):
 
 
 # ---- public representation -----------------------------------------------------------------
+def _queue_respawn(m: dict) -> bool:
+    """A queue left behind by a dead turn: its `held` messages become plain ones again (the summary that
+    held them died with it) and the queue gets another runner - at most RESPAWN_MAX times, the count
+    dropped by runner._take when a turn really starts. -> a runner should be started."""
+    q = [x for x in m.get("queue") or [] if isinstance(x, dict)]
+    if not q:
+        return False
+    for x in q:
+        x.pop("held", None)
+    n = int(_num(m.get("respawn_attempts")))
+    if n >= RESPAWN_MAX:
+        return False                        # already tried that many times: the error state is the truth now
+    m["respawn_attempts"] = n + 1
+    return True
+
+
 def _effective(meta: dict) -> dict:
     """Repairs a session whose runner died while 'running' (crash, reboot, killed unit)."""
     sid = meta["id"]
-    if meta.get("state") != "running" or store.runner_alive(sid, meta):
+    state = meta.get("state")
+    if state not in ("running", "error") or store.runner_alive(sid, meta):
         return meta
+    if state == "error" and (not meta.get("queue") or int(_num(meta.get("respawn_attempts"))) >= RESPAWN_MAX):
+        return meta                      # nothing waiting, or the repair had its tries: no write, no spawn
     # journalctl of the dead unit, up to 5 s: never called under the meta lock - every write of this session
     # (its end, an appended note, a Stop) would wait behind it. The unit is read from the same meta.
-    oom = spawn.unit_end_reason(meta.get("unit")) == "oom"
+    oom = state == "running" and spawn.unit_end_reason(meta.get("unit")) == "oom"
     respawn = False
     try:
         with store.edit(sid) as m:
@@ -108,6 +130,9 @@ def _effective(meta: dict) -> dict:
                     text = "The turn process ended unexpectedly (server reboot or crash)."
                 m.update(state="error", pid=None, spawned_at=None, updated=time.time(), error=error)
                 store.append_log(sid, {"type": "mx_note", "level": "error", "at": time.time(), "text": text})
+                respawn = _queue_respawn(m)   # its queue runs after all, instead of waiting for a new message
+            elif m.get("state") == "error" and m.get("queue") and not store.runner_alive(sid, m):
+                respawn = _queue_respawn(m)   # the spawn of the repair failed: another try, bounded
             out = dict(m)
     except KeyError:
         return meta
@@ -720,13 +745,17 @@ def hide_message(sid: str, at: float, hidden: bool = True) -> None:
 
 def stop(sid: str) -> None:
     """Clear the queue and abort the running turn (blocks up to ~10 s for the runner to settle). A message held
-    behind an idle-compaction summary (`held`) stays queued: only the summary is cancelled."""
+    behind an idle-compaction summary (`held`) stays queued: only the summary is cancelled - and once no runner
+    is left to take it back, it is a plain queued message again (visible in `queue`, not invisible forever)."""
     _require(sid)
     with store.edit(sid) as m:
         q = [x for x in m.get("queue") or [] if isinstance(x, dict)] if isinstance(m.get("queue"), list) else []
         dropped = [x for x in q if not x.get("held")]
         m["queue"] = [x for x in q if x.get("held")]
         turns0, running = int(_num(m.get("turns"))), m.get("state") == "running"
+        if not running:                        # no runner: no summary will take them back, plain messages again
+            for x in m["queue"]:
+                x.pop("held", None)
     _drop_voice_jobs(sid, *dropped)
     if not running:
         bus.invalidate("sessions")
@@ -755,6 +784,9 @@ def stop(sid: str) -> None:
     with store.edit(sid) as m:
         if m.get("state") == "running" and not store.runner_alive(sid, {}):
             m.update(state="idle", pid=None, spawned_at=None, updated=time.time())
+            for x in m.get("queue") or []:     # the summary that held them died with the runner: plain again
+                if isinstance(x, dict):
+                    x.pop("held", None)
             store.append_log(sid, {"type": "mx_note", "text": "Stopped.", "level": "warn", "stopped": True,
                                         "at": time.time()})
     bus.invalidate("sessions", "workspace")
