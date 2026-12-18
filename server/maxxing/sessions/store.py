@@ -327,15 +327,19 @@ def window_for(m: dict, cfg: dict) -> int | None:
 
 
 def record_windows(windows: dict | None) -> None:
-    """Remember the context window an engine reported for each model ({model: tokens}, sub-agents' included)."""
+    """Remember the context window an engine reported for each model ({model: tokens}, sub-agents' included).
+    Under a lock of its own: two turns ending at once on two models read the same file and write it back -
+    one of the two windows was lost (a read-modify-write with no lock over the whole cycle)."""
     seen = {str(k): w for k, v in (windows if isinstance(windows, dict) else {}).items() if (w := _window(v))}
     if not seen:
         return
-    cur = known_windows()
-    if all(cur.get(k) == v for k, v in seen.items()):
-        return
     try:
-        config.write_json(windows_path(), {**cur, **seen})
+        with open(windows_path().with_suffix(".lock"), "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)           # the whole read-modify-write, not just the write
+            cur = known_windows()
+            if all(cur.get(k) == v for k, v in seen.items()):
+                return
+            config.write_json(windows_path(), {**cur, **seen})
     except OSError:
         pass
 

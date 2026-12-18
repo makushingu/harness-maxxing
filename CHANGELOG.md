@@ -6,6 +6,8 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 Fixed:
+- **A session deleted with its topic no longer comes back.** Deleting a topic while one of its sessions was finishing a turn could bring that session back in the list, next to its copy in the trash.
+- **The end of a turn no longer waits for the system log.** Repairing a dead turn asked `journalctl` (up to five seconds) while holding the session's lock: every write of that session waited behind it.
 - **Backup:** an image or another binary file (a screenshot in an extension's folder) no longer blocks the backup as if it held a password: random bytes after "pw:" or "pass=" are not one any more. A password written in text is still caught.
 
 ## 2.3.0 - 2026-12-18

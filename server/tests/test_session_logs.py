@@ -593,3 +593,16 @@ def test_a_stopped_turn_marks_its_note_stopped():
              {"type": "mx_note", "text": "Compacted.", "level": "warn"}]
     flags = [n.get("stopped") for n in normalize_lines([json.dumps(e) for e in lines])]
     assert flags == [True, True, True, None, None]
+
+def test_context_windows_are_recorded_under_a_lock(mx, monkeypatch):
+    """record_windows read and wrote the shared file with no lock: two turns ending at once on two models
+    read the same content and one of the two windows was lost. The whole read-modify-write now runs under
+    a lock of its own."""
+    from maxxing.sessions import store
+    real = store.fcntl.flock
+    seen = []
+    monkeypatch.setattr(store.fcntl, "flock",
+                        lambda fd, op: (seen.append(op), real(fd, op))[1])
+    store.record_windows({"a-model": 200_000})
+    assert seen                                          # the cycle runs under a lock
+    assert store.known_windows()["a-model"] == 200_000

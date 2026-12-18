@@ -7,6 +7,21 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- **Three races around a session** (`sessions/`, found in an audit of the turn cycle):
+  - `service.trash_sessions` moved a deleted topic's sessions without the meta lock: an edit under way
+    (an end of turn, a rename) wrote its meta back after the move - the session resurrected in the list
+    next to its trashed copy, and the trash then refused to restore it (`trash.py` checks the folder).
+    The move now runs under `store._flock(sid)`, the rule `trash.trash_session` follows.
+  - `_effective` called `spawn.unit_end_reason` (a `journalctl` subprocess, up to 5 s) **inside**
+    `store.edit`: every write of that session - its end, an appended note, a Stop - waited behind it.
+    The check now runs before the lock is taken (the unit comes from the same meta).
+  - `store.record_windows` read and rewrote the shared `context_windows.json` with no lock: two turns
+    ending at once on two models lost one of the two windows. The whole read-modify-write now runs under
+    a lock of its own (`context_windows.lock`).
+  - Tests: `test_trashing_sessions_holds_the_meta_lock` (`test_trash.py`),
+    `test_the_oom_check_does_not_hold_the_meta_lock` (`test_sessions.py`, a concurrent write must pass
+    while journalctl runs), `test_context_windows_are_recorded_under_a_lock` (`test_session_logs.py`) -
+    failing without the fixes.
 - `backup.LEAKS` "password": the value (8+ characters, one digit, one letter) is now printable ASCII only
   (`[!#-&*-;=?-_a-~]`, the old class minus non-ASCII bytes), so compressed PNG data (`pW:\x82\xc14…`) no longer
   matches; test `test_scanner_ignores_compressed_bytes_after_a_label`. A non-ASCII password next to a label is no
