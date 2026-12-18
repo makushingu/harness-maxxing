@@ -295,12 +295,7 @@ class Pool:
             except Exception:  # noqa: BLE001
                 log.exception("stopping the browser")
         except asyncio.CancelledError:              # cut short (the server stops): nothing of it stays running
-            for t in list(b.turns.values()):
-                proc = getattr(t.child, "proc", None)
-                if proc is not None and proc.returncode is None:
-                    with contextlib.suppress(ProcessLookupError):
-                        proc.kill()
-            unit.kill_now(b.pid, b.proc)
+            self._kill_now(b)
             raise
         finally:
             if b.proxy:
@@ -326,11 +321,35 @@ class Pool:
                 await self._stop_locked(b.pid, "its screen was installed")
             self._changed()
 
+    @staticmethod
+    def _kill_now(b: Browser) -> None:
+        """At once, without waiting: its tools children, the browser, and its proxy stops listening."""
+        for t in list(b.turns.values()):
+            proc = getattr(t.child, "proc", None)
+            if proc is not None and proc.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    proc.kill()
+        unit.kill_now(b.pid, b.proc)
+        if b.proxy:
+            b.proxy.close()
+
     async def stop_all(self) -> None:
-        """Every profile at once (the server gives them one deadline): a slow one never keeps the others running."""
-        async with self._start_lock:
+        """Every profile at once (the server gives them one deadline): a slow one never keeps the others running.
+        Cut short while a start holds the lock (up to READY_TIMEOUT): every profile is killed without it."""
+        try:
+            await self._start_lock.acquire()
+        except asyncio.CancelledError:
+            for pid in list(self.browsers):
+                b = self.browsers.pop(pid)
+                b.state = "stopped"
+                b.released.set()
+                self._kill_now(b)
+            raise
+        try:
             await asyncio.gather(*(self._stop_locked(pid, "server stops") for pid in list(self.browsers)),
                                  return_exceptions=True)
+        finally:
+            self._start_lock.release()
         self._changed()
 
     def by_secret(self, pid: str, secret: str) -> tuple[Browser, Turn] | None:
