@@ -19,6 +19,7 @@ Fixed:
 - **The engine never reads a skill through a link.** Settings refused a linked `SKILL.md` ("a link could read any file of the server") while the engine followed it - the two disagreed on the same file.
 - **A memory import that no longer exists is named in the log.** It used to be dropped in silence, and the turn started without its memory with nothing saying why.
 - **A session on another engine no longer fills the disk with its tool calls.** Only Claude Code's calls were shortened: a session writing a big file kept the whole file in its history for every call, and the nightly compaction never shrank it. Every engine's calls are shortened as they are written now, and the compaction catches the older ones too.
+- **Claude sign-in:** the date and time a stored Claude sign-in ends, shown in Settings -> Engine, the bell and `maxxing doctor`, are now in the time zone of your workspace (Settings -> General) instead of the server's clock. The time of the last sign-in check in `maxxing doctor` too.
 - **Backup:** an image or another binary file (a screenshot in an extension's folder) no longer blocks the backup as if it held a password: random bytes after "pw:" or "pass=" are not one any more. A password written in text is still caught.
 
 ## 2.3.0 - 2026-12-18

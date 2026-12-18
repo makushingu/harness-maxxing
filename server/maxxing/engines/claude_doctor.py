@@ -7,9 +7,10 @@ import os
 import re
 import shutil
 import time
+from datetime import datetime
 from pathlib import Path
 
-from maxxing import config
+from maxxing import config, crons
 from maxxing.cmd_core import FAIL, INFO, OK, WARN, _c, home, run
 
 
@@ -97,7 +98,7 @@ def check_auth(live: bool = False) -> Check:
             return _c("claude_auth", WARN, f"Claude sign-in ends on {ends}", detail,
                       "run `claude` then /login on the server again, or `claude setup-token` and paste the "
                       "long-lived token in Settings -> Engine -> Claude Code")
-        when = (f", verified {time.strftime('%Y-%m-%d %H:%M', time.localtime(st['checked_at']))}"
+        when = (f", verified {datetime.fromtimestamp(st['checked_at'], crons.tz()).strftime('%Y-%m-%d %H:%M')}"
                 if st["method"] == method and st.get("checked_at") else ", not verified yet")
         return _c("claude_auth", OK, f"Claude auth: {method}{when}", detail)
     b = claude_bin()

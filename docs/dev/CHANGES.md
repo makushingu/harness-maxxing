@@ -90,6 +90,10 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   compaction. Tests: `test_a_tool_use_of_any_driver_is_clipped_in_the_journal` (`test_engine_contract.py`),
   `test_a_contract_tool_use_is_clipped_by_the_compaction` (`test_session_logs.py`) - failing without the
   fixes (the raw input, 100 000 characters, came through unchanged).
+- `claude_auth.ending()` and the "verified" time of `claude_doctor.check_auth()` format with
+  `datetime.fromtimestamp(ts, crons.tz())` instead of `time.localtime`: the server clock is not the workspace zone.
+  Tests `test_sign_in_end_is_told_in_the_workspace_time_zone`, `test_doctor_tells_the_last_check_in_the_workspace_time_zone`
+  (server clock forced to UTC, workspace in Asia/Tokyo).
 - `backup.LEAKS` "password": the value (8+ characters, one digit, one letter) is now printable ASCII only
   (`[!#-&*-;=?-_a-~]`, the old class minus non-ASCII bytes), so compressed PNG data (`pW:\x82\xc14…`) no longer
   matches; test `test_scanner_ignores_compressed_bytes_after_a_label`. A non-ASCII password next to a label is no
