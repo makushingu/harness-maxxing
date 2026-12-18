@@ -150,8 +150,8 @@ def _handler(a) -> int:
                 print(f"--url {url}: give the whole address, with http:// or https:// (e.g. https://ui.example.com)",
                       file=sys.stderr)
                 return 1
-            base = _server_url(getattr(a, "url", ""))
-            inv = store.new_invite(a.os, url=base if getattr(a, "url", "") else "")
+            base = _server_url(url)
+            inv = store.new_invite(a.os, url=base if url else "")
             code = inv["code"]
             if _local_only(base):
                 print(f"Warning: {base} only works on this server itself, not from another device. Give the address "

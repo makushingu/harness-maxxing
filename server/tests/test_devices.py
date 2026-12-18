@@ -1334,6 +1334,14 @@ def test_local_only_sees_the_short_forms_of_loopback(url):
     assert cmd_devices._local_only(url)
 
 
+def test_a_blank_url_does_not_pin_the_local_address_on_the_invite(dv, capsys):
+    from maxxing import cli, config
+    config.update_config(public_url="https://ui.example.com")
+    assert cli.main(["devices", "add", "--os", "linux", "--url", "   "]) == 0
+    capsys.readouterr()
+    assert [i.get("url") or "" for i in store.load()["invites"]] == [""]     # the code follows the public address
+
+
 def test_cli_add_refuses_an_url_without_its_scheme(dv, capsys):
     from maxxing import cli
     assert cli.main(["devices", "add", "--url", "127.0.0.1:8080"]) == 1
