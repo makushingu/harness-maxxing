@@ -267,18 +267,19 @@ def servers_of(run: Run) -> dict:
     return run.servers
 
 
-def instructions(run: Run) -> str:
+def instructions(run: Run, own: bool = True) -> str:
     """What the model must know and an engine does not load by itself: the folder's CLAUDE.md, the files it imports
     (only those the turn may read), the turn's own instructions, the skills and the MCP servers to reconnect. An
     ephemeral turn gets only its own instructions (no memory, no skills). For an engine that reads its
-    instructions from one file or one field."""
+    instructions from one file or one field. `own=False`: not the folder's own CLAUDE.md, for an engine that reads it
+    (and its parents') by itself, so that it is not in the prompt twice (its imports are still given)."""
     from maxxing.engines import skills
     spec, cwd = run.spec, run.cwd
     parts: list[str] = []
     if not spec.ephemeral:
-        own = own_text(str(Path(cwd) / "CLAUDE.md"), cwd, spec.policy)     # (not a file the turn may not read)
-        if own is not None:
-            parts.append(own)
+        text = own_text(str(Path(cwd) / "CLAUDE.md"), cwd, spec.policy) if own else None   # (not a file the turn may not read)
+        if text is not None:
+            parts.append(text)
         for f in imported_files(cwd, spec.policy):
             text = read_import(f)                                # never through a link put there since the check
             if text is not None:
