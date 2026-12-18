@@ -820,8 +820,9 @@ ONE active engine for the whole of Harness (docs/dev/ENGINES.md); a session may 
   guide, memory review, feedback), `state(id, ...)`. Claude Code has its row and goes through the same functions.
 - Session meta: `csid_engine` (thread key of `csid`), `engine_threads` `{key: {csid, fresh, thread_cost, log_at,
   seed?}}` (`Runner._switch_thread`), `thread_log_at` (log offset the current thread has seen: catch-up from
-  `runner.history_text`), `engine_usage` `{engine: {tokens, cost}}` (`store.add_usage(..., engine)`, read by
-  `stats._by_engine`, `health.engine_usage`).
+  `runner.history_text`), `catch_up_at` (same, for an engine switched to that has not answered yet; these byte marks
+  follow their lines when the log is rewritten: `service._move_log_marks`), `engine_usage`
+  `{engine: {tokens, cost}}` (`store.add_usage(..., engine)`, read by `stats._by_engine`, `health.engine_usage`).
 - `engines.module(id)`: the engine's module (`maxxing.engines.<id>`); every module has `info(cfg, keys)` (`installed`,
   `pinned`, `needs`), `SETTINGS`, `FORWARDED_ENV` and a `class Driver`; installed engines add `PIN`, `install()`,
   `version()`, `models()` (docs/dev/ENGINES.md 5.3). Outside `engines/`, nothing knows an engine's format.

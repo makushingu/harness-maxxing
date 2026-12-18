@@ -49,8 +49,8 @@ def fix_session(sid: str) -> str:
         last: dict[str, float] = {}                   # Claude thread -> its last running total
         total, days, changed = 0.0, {}, False
         last_thread: tuple[str, float] | None = None
-        marks = {int(meta.get("thread_log_at") or 0)} | {int(t.get("log_at") or 0) for t in
-                                                         (meta.get("engine_threads") or {}).values() if isinstance(t, dict)}
+        marks = {int(meta.get(k) or 0) for k in ("thread_log_at", "catch_up_at")}
+        marks |= {int(t.get("log_at") or 0) for t in (meta.get("engine_threads") or {}).values() if isinstance(t, dict)}
         moved: dict[int, int] = {}                    # the engines' byte marks -> where their line now starts
         old_at = new_at = 0
         with open(path, "rb") as src, open(tmp, "wb") as out:

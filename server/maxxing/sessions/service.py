@@ -1411,8 +1411,9 @@ def compact_log(sid: str, dry_run: bool = False) -> dict:
 
 def _log_marks(meta: dict) -> list[int]:
     """The byte offsets of the journal a session's meta keeps (what each engine's thread has seen: the catch-up of an
-    engine that takes the session back starts there)."""
-    out = [int(meta.get("thread_log_at") or 0)]
+    engine that takes the session back starts there; catch_up_at: that of an engine switched to that has not answered
+    yet)."""
+    out = [int(meta.get(k) or 0) for k in ("thread_log_at", "catch_up_at")]
     out += [int((t or {}).get("log_at") or 0) for t in (meta.get("engine_threads") or {}).values()
             if isinstance(t, dict)]
     return sorted({m for m in out if m > 0})
@@ -1423,8 +1424,9 @@ def _move_log_marks(sid: str, moved: dict[int, int]) -> None:
     if not any(k != v for k, v in moved.items()):
         return
     with store.edit(sid) as m:
-        if int(m.get("thread_log_at") or 0) in moved:
-            m["thread_log_at"] = moved[int(m["thread_log_at"])]
+        for k in ("thread_log_at", "catch_up_at"):
+            if m.get(k) is not None and int(m.get(k) or 0) in moved:
+                m[k] = moved[int(m[k])]
         for t in (m.get("engine_threads") or {}).values():
             if isinstance(t, dict) and int(t.get("log_at") or 0) in moved:
                 t["log_at"] = moved[int(t["log_at"])]

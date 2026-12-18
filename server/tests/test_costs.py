@@ -94,3 +94,23 @@ def test_costfix_moves_the_engines_log_marks_with_their_lines(client, topic):
     data, meta = path.read_bytes(), store.read(sid)
     for at in (meta["thread_log_at"], meta["engine_threads"]["codex"]["log_at"]):
         assert data[at:].startswith(after.encode()), data[at:at + 40]
+
+
+def test_costfix_moves_catch_up_at_too(client, topic):
+    """catch_up_at (an engine switched to that has not answered yet: what it is told when it starts) is a byte
+    mark of the log too: it follows its line like thread_log_at."""
+    s = client.post("/api/sessions", json={"path": topic, "message": "x NOTOOL"}).json()
+    wait_idle(client, s["id"])
+    sid = s["id"]
+    path = store.log_path(sid)
+    lines = [json.dumps({"type": "result", "session_id": "t1", "total_cost_usd": t, "usage": {}, "mx_at": 1.7e9})
+             for t in (1.0, 3.0)]
+    after = json.dumps({"type": "mx_user", "text": "later", "at": 1.7e9})
+    path.write_text("\n".join(lines) + "\n" + after + "\n")
+    mark = len(("\n".join(lines) + "\n").encode())
+    with store.edit(sid) as m:
+        m["cost_v"], m["csid"], m["thread_log_at"], m["catch_up_at"] = 1, "t1", mark, mark
+    assert costfix.fix_session(sid) == "fixed"
+    data, meta = path.read_bytes(), store.read(sid)
+    for at in (meta["thread_log_at"], meta["catch_up_at"]):
+        assert data[at:].startswith(after.encode()), data[at:at + 40]
