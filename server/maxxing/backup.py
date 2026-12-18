@@ -782,7 +782,8 @@ def _record(entry: dict) -> None:
     with _history_lock, open(p.with_name(p.name + ".lock"), "w") as lk:
         fcntl.flock(lk, fcntl.LOCK_EX)
         try:
-            lines = p.read_text(encoding="utf-8", errors="replace").splitlines() if p.exists() else []
+            # only \n ends a line: an entry holding U+2028 (a file name) is kept whole, not cut in two
+            lines = [ln for ln in p.read_text(encoding="utf-8", errors="replace").split("\n") if ln] if p.exists() else []
         except OSError:
             lines = []
         lines = (lines + [line])[-HISTORY_MAX:]
@@ -800,7 +801,7 @@ def history(limit: int = 100) -> list[dict]:
     """Most recent first."""
     out = []
     try:
-        for ln in _history_path().read_text(encoding="utf-8", errors="replace").splitlines():
+        for ln in _history_path().read_text(encoding="utf-8", errors="replace").split("\n"):   # not splitlines: U+2028
             try:
                 e = json.loads(ln)
             except ValueError:

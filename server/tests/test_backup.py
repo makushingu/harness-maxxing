@@ -1240,3 +1240,21 @@ def test_restore_keeps_the_executable_bit_of_a_script(gh, ws, mx_state):
     script.chmod(0o644)                              # same text, bit lost
     assert backup.restore()["ok"]
     assert os.access(script, os.X_OK)
+
+
+def test_a_history_entry_holding_a_line_separator_survives_the_next_backup(mx_state):
+    """json.dumps(ensure_ascii=False) keeps U+2028 / U+2029 / U+0085 raw: only \\n ends an entry, not splitlines()."""
+    for i, sep in enumerate(("\u2028", "\u2029", "\x85")):
+        backup._record({"at": 10 * i + 1, "ok": False, "error": f"secret found in notes{sep}draft.md"})
+        backup._record({"at": 10 * i + 2, "ok": True})
+    got = backup.history()
+    assert [h["at"] for h in got] == [22, 21, 12, 11, 2, 1]
+    assert got[1]["error"] == "secret found in notes\x85draft.md"
+
+
+def test_the_last_backup_of_the_health_check_holds_a_line_separator(mx_state):
+    from maxxing import health
+    backup._record({"at": 1, "ok": True})
+    backup._record({"at": 2, "ok": False, "error": "secret found in notes\u2028draft.md"})
+    last = health.last_backup()
+    assert last["at"] == 2 and last["ok"] is False

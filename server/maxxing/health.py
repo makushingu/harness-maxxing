@@ -257,7 +257,7 @@ def last_backup() -> dict | None:
         with open(p, "rb") as f:
             f.seek(0, os.SEEK_END)
             f.seek(max(0, f.tell() - 8192))
-            lines = f.read().decode("utf-8", "replace").splitlines()
+            lines = f.read().decode("utf-8", "replace").split("\n")   # not splitlines: an entry may hold U+2028
     except OSError:
         return None
     for line in reversed(lines):

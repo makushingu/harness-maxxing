@@ -10,6 +10,11 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 - `cmd_engines._accounts`: the "back at HH:MM" of a limited account goes through `_clock()` =
   `datetime.fromtimestamp(ts, crons.tz())` (was `time.localtime`, the server clock), as `sessions/limitretry.py`.
   Test `test_the_cli_tells_when_a_limit_ends_in_the_workspace_time_zone`.
+- `backup._record`, `backup.history` and `health.last_backup` split `history.jsonl` on `"\n"` only, not
+  `splitlines()`: entries are written with `ensure_ascii=False`, so U+2028 / U+2029 / U+0085 stay raw inside a
+  record (same fix as 9a137ecf5 for webhooks, agents and crons). Tests
+  `test_a_history_entry_holding_a_line_separator_survives_the_next_backup`,
+  `test_the_last_backup_of_the_health_check_holds_a_line_separator`.
 - `backup.LEAKS` "password": the value (8+ characters, one digit, one letter) is now printable ASCII only
   (`[!#-&*-;=?-_a-~]`, the old class minus non-ASCII bytes), so compressed PNG data (`pW:\x82\xc14…`) no longer
   matches; test `test_scanner_ignores_compressed_bytes_after_a_label`. A non-ASCII password next to a label is no
