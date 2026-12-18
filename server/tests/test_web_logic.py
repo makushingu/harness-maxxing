@@ -2068,6 +2068,15 @@ def test_the_terminal_shortcut_of_the_small_session_menu_is_hidden_on_touch_scre
     assert "pointer-coarse:hidden" in line
 
 
+def test_archive_and_delete_of_the_small_session_menu_are_tall_enough_for_a_finger():
+    # Tablet (820x600, touch): the popover's Archive and Delete were 22 px tall, too small for a finger.
+    src = (WEB / "pages" / "sessions" / "SessionOptions.tsx").read_text(encoding="utf-8")
+    for action in ("onArchive", "onDelete"):
+        m = re.search(r'<button type="button" onClick=\{run\(' + action + r'\)\} className="([^"]*)"', src)
+        assert m, action
+        assert "pointer-coarse:min-h-10" in m.group(1).split(), action
+
+
 WAKE = WEB / "features" / "voice" / "call" / "wake.ts"
 
 
