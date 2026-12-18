@@ -3943,9 +3943,13 @@ def test_the_vnc_stream_needs_a_one_use_token_the_cookie_and_the_same_origin(cli
     origin = {"origin": "http://testserver"}
 
     def code(url, headers):
+        opened = []
         with pytest.raises(WebSocketDisconnect) as e:
             with client.websocket_connect(url, headers=headers) as ws:
+                opened.append(True)
                 ws.receive_bytes()
+        # always accepted then closed: a refused handshake reaches the page as 1006, which noVNC retries forever
+        assert opened, e.value.code
         return e.value.code
     url = "/api/browser/vnc/main/ws?nav=me"
     assert code(url, origin) == 4403                                         # no token
@@ -3959,6 +3963,8 @@ def test_the_vnc_stream_needs_a_one_use_token_the_cookie_and_the_same_origin(cli
     client.cookies.delete(security.COOKIE)
     assert code(f"{url}&t={tok}", origin) == 4403                            # a token without the signed-in cookie
     client.cookies.set(security.COOKIE, security.make_cookie())
+    tok = client.post("/api/browser/live-token").json()["token"]
+    assert code(f"/api/browser/vnc/nosuch/ws?nav=me&t={tok}", origin) == 4404   # an unknown profile: final
     tok = client.post("/api/browser/live-token").json()["token"]
     later = time.time() + api_browser.LIVE_TOKEN_S + 1
     monkeypatch.setattr(api_browser.time, "time", lambda: later)

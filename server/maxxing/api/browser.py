@@ -1023,15 +1023,15 @@ async def vnc_ws(ws: WebSocket, pid: str):
     screen. A key or a click gives the person the hand on its tab, like in the live view."""
     # the same three keys as the live view and the terminal: the cookie, the page's own origin, and a one-use token
     # (POST /live-token, 30 s) - this stream drives a signed-in browser with the keyboard and the mouse
-    if not _live.take(ws.query_params.get("t", "")) or not cookie_valid(ws.cookies.get(COOKIE)) or not _same_origin(ws):
-        await ws.close(code=4403)
-        return
+    ok = _live.take(ws.query_params.get("t", "")) and cookie_valid(ws.cookies.get(COOKIE)) and _same_origin(ws)
     nav = ws.query_params.get("nav") or navs.ME
-    prof = browser.profile(pid)
-    if prof is None or not navs.valid(nav):
-        await ws.close(code=4404)
-        return
+    prof = browser.profile(pid) if ok else None
+    # accepted first, then closed: a refused handshake reaches the page as 1006, which noVNC retries forever
     await ws.accept(subprotocol="binary" if "binary" in (ws.scope.get("subprotocols") or []) else None)
+    if not ok:
+        return await ws.close(code=4403)
+    if prof is None or not navs.valid(nav):
+        return await ws.close(code=4404)
     p = pool_mod.pool()
     vid = id(ws)
     b = None
