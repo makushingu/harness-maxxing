@@ -5,6 +5,13 @@ Private, technical counterpart of `CHANGELOG.md`. `CHANGELOG.md` is **public**: 
 `maxxing update`. This file is for us: API, data formats, migrations, internals, gotchas. It is never
 shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
+## Unreleased
+
+- `backup.LEAKS` "password": the value (8+ characters, one digit, one letter) is now printable ASCII only
+  (`[!#-&*-;=?-_a-~]`, the old class minus non-ASCII bytes), so compressed PNG data (`pW:\x82\xc14…`) no longer
+  matches; test `test_scanner_ignores_compressed_bytes_after_a_label`. A non-ASCII password next to a label is no
+  longer caught (the format rules are unchanged).
+
 ## 2.3.0 - 2026-12-18
 
 - Browser stop: `unit.stop(slug, proc, run)` first asks Chromium to quit (`unit.close`: DevTools `Browser.close` sent

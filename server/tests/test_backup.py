@@ -116,6 +116,16 @@ def test_scanner_ignores_names():
         assert backup.scan_bytes(bad.encode()) == ["password"], bad
 
 
+def test_scanner_ignores_compressed_bytes_after_a_label():
+    # the compressed data of a real PNG screenshot: "pW:" then random bytes is not a password (backup blocked)
+    blob = bytes.fromhex("f24a94bad2a9271770573a82c134035417b63641091777948c1fa4ba2d4a77e8d4e71b68"
+                         "035556c39eb84795a6eb63e391e078a43ce0ada92a77bb85")
+    assert backup.scan_bytes(b"\x89PNG\r\n\x1a\n" + blob) == []
+    assert backup.scan_bytes(b"pass=\x82\xc14\x03T\x17\xb66A\t\x17w") == []
+    # a password in text is still caught, also inside a binary file
+    assert backup.scan_bytes(b"\x00\x82password: xK9fQ2mZtail\x00") == ["password"]
+
+
 def test_scanner_is_linear_on_a_crafted_token():
     t0 = time.monotonic()
     assert backup.scan_bytes(b"password:" * 25_000) == []          # ~220 kB, one token, no digit

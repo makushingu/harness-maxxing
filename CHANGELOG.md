@@ -3,6 +3,11 @@
 All notable changes to Harness Maxxing. Versions follow semantic versioning (the alphas of 2.0.0 are below).
 `maxxing update` prints the lines added here since your installed version.
 
+## Unreleased
+
+Fixed:
+- **Backup:** an image or another binary file (a screenshot in an extension's folder) no longer blocks the backup as if it held a password: random bytes after "pw:" or "pass=" are not one any more. A password written in text is still caught.
+
 ## 2.3.0 - 2026-12-18
 
 New:
