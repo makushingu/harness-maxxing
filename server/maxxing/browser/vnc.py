@@ -81,6 +81,7 @@ class Layout:
         self.sizes: dict[str, tuple[int, int]] = {}  # navigator -> the size of its window, fitted to who watches it
         self._lock = asyncio.Lock()
         self._pending: asyncio.Task | None = None
+        self._again = False                         # a window opened since the placing in progress started
 
     def _count(self) -> int:
         """How many tiles this screen has: the x11vnc sockets of its run folder (a browser started before the tiles
@@ -166,14 +167,18 @@ class Layout:
         self._win.pop(tid, None)
 
     def soon(self) -> None:
-        """A window may have just opened: place it (once, after the events of this moment)."""
+        """A window may have just opened: place it (once, after the events of this moment; again after the placing in
+        progress, which only sees the windows open when it started)."""
+        self._again = True
         if self._pending is None or self._pending.done():
             self._pending = asyncio.get_running_loop().create_task(self._later())
 
     async def _later(self) -> None:
-        await asyncio.sleep(0.15)
-        with contextlib.suppress(Exception):
-            await self.arrange()
+        while self._again:
+            self._again = False
+            await asyncio.sleep(0.15)
+            with contextlib.suppress(Exception):
+                await self.arrange()
 
     async def arrange(self) -> None:
         """The windows of each navigator of a tile on that tile, every other one beside the screen."""

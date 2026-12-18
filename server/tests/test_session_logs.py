@@ -184,6 +184,26 @@ def test_compact_log_moves_the_marks_of_what_each_engine_has_seen(client, topic)
     assert new[:na].endswith(b"\n") and json.loads(new[na:].split(b"\n", 1)[0])["type"] == json.loads(after_a)["type"]
 
 
+def test_compact_log_moves_catch_up_at_too(client, topic):
+    """catch_up_at (where the catch-up of an engine switched to that has not answered yet starts) is a byte mark of
+    the journal too: after the journal shrinks, it is still the start of the same line, not past the end."""
+    init = {"type": "system", "subtype": "init", "cwd": "/w", "session_id": "c1", "model": "claude-x",
+            "tools": ["Bash"] * 50, "skills": ["s" * 40] * 200, "slash_commands": ["/x"] * 300, "mx_at": 1.0}
+    head = _line(init) + _turn_lines(0)
+    mid = _line(init) + _turn_lines(1)
+    sid = _session_with_log(topic, head + mid + _turn_lines(2))
+    path = store.log_path(sid)
+    raw = path.read_bytes()
+    b = len((head + mid).encode())
+    with store.edit(sid) as m:
+        m["thread_log_at"] = m["catch_up_at"] = b
+    after_b = raw[b:].split(b"\n", 1)[0]
+    assert service.compact_log(sid)["status"] == "compacted"
+    m, new = store.read(sid), path.read_bytes()
+    for at in (m["thread_log_at"], m["catch_up_at"]):
+        assert at < b and new[at:].split(b"\n", 1)[0] == after_b, (at, len(new))
+
+
 def test_compact_log_keeps_what_the_server_appends_meanwhile(client, topic, monkeypatch):
     """A line the server appends while the log is being rewritten (a hidden message, a note) is not lost."""
     from maxxing.sessions import clip

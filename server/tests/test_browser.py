@@ -1747,6 +1747,25 @@ def test_claude_gives_a_page_only_files_of_its_folder(tmp_path, monkeypatch):
             pool_mod.claude_file(B(), "projects/acme/topics/blog", bad)
 
 
+def test_a_link_loop_or_a_nul_byte_in_a_given_path_is_a_tool_error(tmp_path, monkeypatch):
+    """upload_file: a link that points to itself or a NUL byte in a path is a clear refusal (BrowserError, a tool
+    error), never an exception that fails the whole call."""
+    from maxxing import browser, config
+    from maxxing.browser import pool as pool_mod
+    monkeypatch.setenv("MAXXING_BROWSER_LAUNCH", "direct")
+    ws = tmp_path / "ws"
+    topic = ws / "projects" / "acme" / "topics" / "blog"
+    topic.mkdir(parents=True)
+    (topic / "loop").symlink_to(topic / "loop")
+    monkeypatch.setattr(config, "workspace", lambda: ws)
+
+    class B:
+        run = tmp_path / "run" / "main"
+    for bad in ("loop", "a\x00b.pdf"):
+        with pytest.raises(browser.BrowserError):
+            pool_mod.claude_file(B(), "projects/acme/topics/blog", bad)
+
+
 def test_a_folder_swapped_for_a_link_never_carries_an_outside_file_to_a_page(tmp_path, monkeypatch):
     import io
     import threading
@@ -3555,6 +3574,59 @@ def test_the_window_of_the_navigator_watched_is_on_the_screen_the_others_beside_
     asyncio.run(run())
 
 
+def test_a_window_opened_while_the_windows_are_being_arranged_is_placed_too():
+    """soon() did nothing while a placing was running, and that placing worked on the windows open when it started:
+    a window opened meanwhile stayed where Chromium put it (often on the tile someone watches)."""
+    from maxxing.browser import unit, vnc
+    slow = asyncio.Event()
+
+    class Cdp:
+        def __init__(self):
+            self.bounds = {}
+            self.asked = asyncio.Event()
+
+        async def call(self, method, params=None, timeout=0, **kw):
+            if method == "Browser.getWindowForTarget":
+                if params["targetId"] == "t-a":                   # the first new window: the placing waits here
+                    self.asked.set()
+                    await slow.wait()
+                return {"windowId": {"t-me": 1, "t-a": 2, "t-b": 3}[params["targetId"]]}
+            if method == "Browser.setWindowBounds":
+                self.bounds[params["windowId"]] = params["bounds"]["left"]
+            return {}
+
+    class Watcher:
+        cdp = Cdp()
+        pages = {"t-me": {}}
+        navs = {"t-me": "me", "t-a": "session:one111", "t-b": "session:two222"}
+
+        def nav_of(self, tid):
+            return self.navs[tid]
+
+        def front(self, nav):
+            return next((t for t, n in self.navs.items() if n == nav and t in self.pages), None)
+
+    async def run():
+        w = Watcher()
+        lay = vnc.Layout(w)
+        await lay.join(1, "me")
+        assert w.cdp.bounds == {1: 0}
+        w.pages["t-a"] = {}
+        lay.soon()
+        await asyncio.wait_for(w.cdp.asked.wait(), 5)             # placing t-a
+        w.pages["t-b"] = {}                                       # a window opens meanwhile
+        lay.soon()
+        slow.set()
+        away = unit.VNC_SCREEN[0] * unit.VNC_TILES
+        for _ in range(100):
+            if 3 in w.cdp.bounds:
+                break
+            await asyncio.sleep(0.02)
+        assert w.cdp.bounds == {1: 0, 2: away, 3: away}
+
+    asyncio.run(run())
+
+
 def test_more_navigators_watched_than_tiles_the_oldest_gives_its_place(monkeypatch):
     from maxxing.browser import unit, vnc
     monkeypatch.setattr(unit, "VNC_TILES", 2)
@@ -3713,6 +3785,56 @@ def test_the_human_like_driving_is_asked_by_the_call_never_a_setting(mx, monkeyp
     asyncio.run(p.call("sess01", "click", {"uid": "1_2"}))
     asyncio.run(p.call("sess01", "click", {"uid": "1_2", "human": False}))
     assert handed == ["click"] and sent == [{"name": "click", "arguments": {"uid": "1_2"}}] * 2   # never "human"
+
+
+def test_type_text_fast_with_a_uid_clicks_the_field_before_typing(mx, monkeypatch):
+    """type_text mode "fast" goes to the tools child, whose type_text has no uid: the field of the uid is clicked
+    first, so the text never lands in whatever field has the focus; a failed click types nothing."""
+    from types import SimpleNamespace
+
+    from maxxing import browser
+    from maxxing.browser import pool as pool_mod, replays
+    sent: list[dict] = []
+    fail = {"click": False}
+
+    class _Child:
+        alive = True
+
+        async def call(self, method, params):
+            sent.append(params)
+            if params["name"] == "click" and fail["click"]:
+                return {"isError": True, "content": [{"type": "text", "text": "no such uid"}]}
+            return {"content": [{"type": "text", "text": "done"}]}
+
+    p = pool_mod.Pool()
+    b = SimpleNamespace(trail={}, tabs=None, watcher=None, last_use=0, pid="main")
+    t = pool_mod.Turn("sess01", f"topic:{T}")
+    t.child = _Child()
+
+    async def turn(*a):
+        return t
+
+    async def ensure(pid):
+        return b
+
+    async def nothing(*a, **k):
+        return None
+    monkeypatch.setattr(pool_mod, "read_turn", lambda sid: {"owner": f"topic:{T}", "profile": "main"})
+    monkeypatch.setattr(browser, "active_for", lambda *a, **k: True)
+    monkeypatch.setattr(browser, "profile", lambda *a, **k: {"id": "main"})
+    monkeypatch.setattr(replays, "log_action", lambda *a, **k: None)
+    for attr, fn in (("exit_ready", nothing), ("ensure", ensure), ("_turn", turn), ("_level", nothing)):
+        monkeypatch.setattr(p, attr, fn)
+    asyncio.run(p.call("sess01", "type_text", {"text": "hunter2", "uid": "1_5", "mode": "fast"}))
+    assert sent == [{"name": "click", "arguments": {"uid": "1_5"}},
+                    {"name": "type_text", "arguments": {"text": "hunter2"}}]
+    sent.clear()
+    fail["click"] = True
+    res = asyncio.run(p.call("sess01", "type_text", {"text": "hunter2", "uid": "1_9", "mode": "fast"}))
+    assert res["isError"] and sent == [{"name": "click", "arguments": {"uid": "1_9"}}]
+    sent.clear()
+    asyncio.run(p.call("sess01", "type_text", {"text": "hi", "mode": "fast"}))          # no uid: no click
+    assert sent == [{"name": "type_text", "arguments": {"text": "hi"}}]
 
 
 def test_the_human_like_hand_travels_presses_and_carries():
