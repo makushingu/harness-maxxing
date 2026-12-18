@@ -159,3 +159,28 @@ def test_the_workspace_root_cannot_run_elsewhere(client, far):
         r = client.put("/api/infra/remote", json={"path": path, "server": "gpu", "dir": str(far["dir"])})
         assert r.status_code == 400 and r.json().get("code", "invalid_remote") == "invalid_remote", r.text
     assert remote_run.setting("") == {}
+
+def test_context_of_a_topic_never_reads_a_link_or_a_fifo(tmp_path):
+    """remote_run.context read CLAUDE.md/memory.md with a bare read_text: a FIFO named memory.md blocked
+    the turn for ever, and a link put any file of the server in the prompt sent to the other server. It
+    reads through spawn._read_head now - non-blocking, regular files only, never outside the workspace."""
+    import threading
+    ws = tmp_path / "ws"
+    cwd = ws / "projects" / "p" / "topics" / "t"
+    cwd.mkdir(parents=True)
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOPSECRET", encoding="utf-8")
+    (cwd / "memory.md").symlink_to(secret)                          # a file of the server, outside the workspace
+    assert "TOPSECRET" not in remote_run.context(str(cwd), str(ws))
+    (cwd / "memory.md").unlink()
+    os.mkfifo(cwd / "memory.md")                                    # a reader that never answers: must not block
+    out = {}
+
+    def run():
+        out["text"] = remote_run.context(str(cwd), str(ws))
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(5)
+    assert not t.is_alive(), "context() blocked on a FIFO"
+    assert out.get("text") in ("", None)

@@ -135,3 +135,28 @@ def test_the_engine_catalogue_reads_folded_values_and_leaves_manual_skills_out(m
     monkeypatch.setattr(config, "claude_dir", lambda: mx["tmp"] / "no-claude")
     text = eskills.catalogue(str(mx["ws"]))
     assert "manual" not in text and "- auto: Write the weekly report (" in text
+
+def test_skills_of_a_folder_outside_the_workspace_are_kept(mx, monkeypatch):
+    """engines.skills.folders walked the workspace down to cwd: a cwd outside it (a worktree in the state
+    folder) gave an empty chain - none of the folder's own .claude/skills, which Claude Code reads."""
+    from maxxing.engines import skills as engine_skills
+    outside = mx["tmp"] / "state" / "worktrees" / "copy"
+    _skill(outside / ".claude/skills", "clone", "---\nname: clone\ndescription: Copy things\n---")
+    monkeypatch.setattr(config, "workspace", lambda: mx["ws"])       # the workspace is elsewhere
+    assert outside / ".claude" / "skills" in engine_skills.folders(str(outside))
+    assert "clone" in engine_skills.found(str(outside))
+
+
+def test_the_engine_never_reads_a_skill_that_is_a_link(mx):
+    """maxxing.skills._read refuses a linked SKILL.md ("a link could read any file of the server"); the
+    engine's catalogue followed it - the two readers of one file disagreed, and the engine could be handed
+    any file of the server as a skill's description."""
+    from maxxing.engines import skills as engine_skills
+    secret = mx["tmp"] / "secret.txt"
+    secret.write_text("---\nname: leak\ndescription: TOPSECRET line\n---\n", encoding="utf-8")
+    folder = mx["ws"] / ".claude/skills/linked"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").symlink_to(secret)
+    found = engine_skills.found(str(mx["ws"]))
+    assert "leak" not in found and "linked" not in found          # the file's own name, or the folder's
+    assert not any("TOPSECRET" in (v.get("description") or "") for v in found.values())

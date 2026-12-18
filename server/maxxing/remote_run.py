@@ -130,13 +130,15 @@ def unsupported(engine: str, mode: str, *, approvals: bool, sandbox: bool, guard
 
 def context(cwd: str, root: str) -> str:
     """The topic's own CLAUDE.md and memory.md, and the levels above (spawn.upper_memory): the folder on the other
-    server has none of them."""
+    server has none of them. Read through `spawn._read_head` like every other prompt file: a FIFO named
+    `memory.md` would block the turn for ever, and a link would put any file of the server in the prompt."""
     from .sessions import spawn
     parts = []
+    top = Path(root or "/").resolve()
     for name in ("CLAUDE.md", "memory.md"):
         f = Path(cwd) / name
         try:
-            text = f.read_text(encoding="utf-8", errors="replace").replace("@memory.md", "").strip()
+            text = spawn._read_head(f, top, CONTEXT_MAX * 4).replace("@memory.md", "").strip()   # noqa: SLF001
         except OSError:
             continue
         if text:

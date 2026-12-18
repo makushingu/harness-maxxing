@@ -61,3 +61,14 @@ def test_symlink_loop_memory_does_not_raise(tmp_path, monkeypatch):
     m = root / "projects/acme/memory.md"
     m.symlink_to(m)
     assert "MEM-GLOBAL" in spawn.upper_memory(str(topic), str(root))
+
+def test_a_missing_import_is_named_on_stderr(tmp_path, capsys):
+    """engines.helper.imported_files: an import that no longer exists (memory renamed, archive moved) was
+    left out with no message at all, while its docstring promises "the others are left out and named on
+    stderr" - the turn started without its memory and nothing said why."""
+    from maxxing.engines import helper
+    cwd = tmp_path / "t"
+    cwd.mkdir()
+    (cwd / "CLAUDE.md").write_text("@gone.md\n", encoding="utf-8")
+    assert helper.imported_files(str(cwd)) == []
+    assert "import not found: gone.md" in capsys.readouterr().err

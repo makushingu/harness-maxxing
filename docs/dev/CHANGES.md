@@ -7,6 +7,27 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- **Memory and skills guards** (found in an audit of the turn cycle):
+  - `remote_run.context` read the topic's `CLAUDE.md`/`memory.md` with a bare `Path.read_text`: a FIFO
+    named `memory.md` blocked the turn for ever (the case `spawn._head` exists for: "a FIFO would block
+    the turn forever"), and a link put any file of the server into the prompt sent to the other server.
+    It now reads through `spawn._read_head` (non-blocking, regular files only, never outside the
+    workspace) - the rule every other prompt file follows.
+  - `engines.skills.folders` walked the workspace down to `cwd`: outside it (a worktree in the state
+    folder) the chain was empty and none of the folder's own `.claude/skills` was offered - Claude Code
+    reads them. The folder itself is the chain now when the workspace is not above it.
+  - `engines.skills._head` opened a `SKILL.md` without `O_NOFOLLOW`, while `maxxing.skills._read`
+    refuses links for the reason it states ("a link could read any file of the server"): the two readers
+    of one file disagreed, and the engine's catalogue could carry any file of the server as a
+    description.
+  - `engines.helper.imported_files`: an import that no longer exists (memory renamed or archived) was
+    dropped with no message, while its docstring promises the others are "left out and named on stderr".
+    It writes `harness: import not found: <rel>` now.
+  - Tests: `test_context_of_a_topic_never_reads_a_link_or_a_fifo` (`test_remote_run.py`, the FIFO runs in
+    a thread with a join - a block fails it),
+    `test_skills_of_a_folder_outside_the_workspace_are_kept` and
+    `test_the_engine_never_reads_a_skill_that_is_a_link` (`test_skills.py`),
+    `test_a_missing_import_is_named_on_stderr` (`test_spawn_upper_memory.py`) - failing without the fixes.
 - `backup.LEAKS` "password": the value (8+ characters, one digit, one letter) is now printable ASCII only
   (`[!#-&*-;=?-_a-~]`, the old class minus non-ASCII bytes), so compressed PNG data (`pW:\x82\xc14…`) no longer
   matches; test `test_scanner_ignores_compressed_bytes_after_a_label`. A non-ASCII password next to a label is no

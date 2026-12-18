@@ -198,6 +198,8 @@ def imported_files(cwd: str, policy: "contract.Policy | None" = None) -> list[st
         if not ok:
             if os.path.lexists(p):
                 sys.stderr.write(f"harness: import not followed (outside the workspace, hidden or too large): {rel}\n")
+            else:                                  # renamed or deleted: named too, as the docstring promises
+                sys.stderr.write(f"harness: import not found: {rel}\n")
             continue
         if p not in out:
             out.append(p)
