@@ -136,3 +136,9 @@ def test_basic_and_password_rules_leave_plain_text_alone():
     assert logs.redact("password=secret") == "password=<redacted>"
     assert logs.redact("{'password': 'hunter2'}") == "{'password': '<redacted>'}"
     assert logs.redact('"client_secret":"abc123"') == '"client_secret":"<redacted>"'
+
+
+def test_basic_unpadded_base64_is_redacted():
+    # base64 without its "=" padding (user:passw0rd1): many clients and logs drop it
+    assert logs.redact("Authorization: Basic dXNlcjpwYXNzdzByZDE") == "Authorization: Basic <redacted>"
+    assert logs.redact("Authorization: Basic dXNlcjpzM2NyM3QtcGFzcw") == "Authorization: Basic <redacted>"

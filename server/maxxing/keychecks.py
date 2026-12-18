@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import json
 import logging
 import os
 import re
@@ -51,9 +52,13 @@ def _scrub(text: str, value: str) -> str:
     the logs hide."""
     if value:
         text = text.replace(value, "[hidden]")
-        encoded = {urllib.parse.quote(value, safe=""), urllib.parse.quote(value), urllib.parse.quote_plus(value)}
-        for shown in sorted(encoded - {value}, key=len, reverse=True):          # in a URL: ?key=ab%2Bcd%2F...
+        quoted = json.dumps(value)[1:-1]                                        # in JSON: "\u00e9", "ab\/cd" (PHP)
+        for shown in sorted({quoted, quoted.replace("/", "\\/"), value.replace("/", "\\/")} - {value}, key=len,
+                            reverse=True):
             text = text.replace(shown, "[hidden]")
+        encoded = {urllib.parse.quote(value, safe=""), urllib.parse.quote(value), urllib.parse.quote_plus(value)}
+        for shown in sorted(encoded - {value}, key=len, reverse=True):          # in a URL: ?key=ab%2Bcd%2F... or %2f
+            text = re.sub(re.escape(shown), "[hidden]", text, flags=re.I)
         parts = [value] if len(value) >= 6 else []
         for part in (p.strip() for p in value.splitlines()):
             if len(part) >= 8:

@@ -237,6 +237,17 @@ def test_keycheck_scrub_url_encoded_value():
         assert shown not in out and "[hidden]" in out and "401" in out, out
 
 
+
+def test_keycheck_scrub_json_escaped_and_lowercase_percent_encoded_value():
+    value = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+    chunks = {value[i:i + 5] for i in range(len(value) - 4)}
+    escaped = json.dumps({"secret": value}).replace("/", "\\/")                    # PHP json_encode: "\/"
+    lower = "".join(c if c.isalnum() else "%%%02x" % ord(c) for c in value)      # %2f, not %2F
+    for text in (escaped, f"GET /?k={lower} 401"):
+        out = keychecks._scrub(text, value)
+        assert not any(c in out for c in chunks) and "[hidden]" in out, out
+
+
 def test_key_check_api(client, mx):
     vault.put("API_TOKEN", "tok_abc_secret_9")
     assert client.put("/api/secrets/NOPE/check", json={"command": "true"}).status_code == 404

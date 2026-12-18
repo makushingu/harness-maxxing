@@ -3943,9 +3943,13 @@ def test_the_vnc_stream_needs_a_one_use_token_the_cookie_and_the_same_origin(cli
     origin = {"origin": "http://testserver"}
 
     def code(url, headers):
+        opened = []
         with pytest.raises(WebSocketDisconnect) as e:
             with client.websocket_connect(url, headers=headers) as ws:
+                opened.append(True)
                 ws.receive_bytes()
+        # always accepted then closed: a refused handshake reaches the page as 1006, which noVNC retries forever
+        assert opened, e.value.code
         return e.value.code
     url = "/api/browser/vnc/main/ws?nav=me"
     assert code(url, origin) == 4403                                         # no token
@@ -3959,6 +3963,8 @@ def test_the_vnc_stream_needs_a_one_use_token_the_cookie_and_the_same_origin(cli
     client.cookies.delete(security.COOKIE)
     assert code(f"{url}&t={tok}", origin) == 4403                            # a token without the signed-in cookie
     client.cookies.set(security.COOKIE, security.make_cookie())
+    tok = client.post("/api/browser/live-token").json()["token"]
+    assert code(f"/api/browser/vnc/nosuch/ws?nav=me&t={tok}", origin) == 4404   # an unknown profile: final
     tok = client.post("/api/browser/live-token").json()["token"]
     later = time.time() + api_browser.LIVE_TOKEN_S + 1
     monkeypatch.setattr(api_browser.time, "time", lambda: later)
@@ -4127,3 +4133,75 @@ def test_a_screen_that_could_not_be_installed_says_why_in_settings(client, mx, m
     api_browser._run_setup(False)
     st = client.get("/api/browser").json()["setup"]
     assert st["error"] is None and st["screen_error"] == "download failed" and st["running"] is False
+
+
+def test_the_server_stopping_while_a_profile_starts_still_kills_every_browser(monkeypatch):
+    """Server shutdown while another profile is starting (the start lock is held up to READY_TIMEOUT, longer than the
+    shutdown deadline): stop_all cut short while waiting for the lock still kills every profile, its tools child,
+    and closes its proxy."""
+    from types import SimpleNamespace
+
+    from maxxing.browser import pool as pool_mod, unit
+
+    killed: list[str] = []
+    monkeypatch.setattr(unit, "kill_now", lambda slug, proc: killed.append(slug))
+
+    class _Proxy:
+        def __init__(self):
+            self.listening = True
+
+        def close(self):
+            self.listening = False
+
+        async def stop(self):
+            self.close()
+
+    class _Proc:
+        returncode = None
+
+        def kill(self):
+            self.returncode = -9
+
+    async def go():
+        p = pool_mod.Pool()
+        bs = []
+        for pid in ("a", "b"):
+            t = SimpleNamespace(child=SimpleNamespace(proc=_Proc()))
+            b = SimpleNamespace(pid=pid, state="running", released=asyncio.Event(), turns={"s": t}, watcher=None,
+                                proc=None, run=None, proxy=_Proxy())
+            p.browsers[pid] = b
+            bs.append(b)
+        release = asyncio.Event()
+
+        async def starting():                                # another profile's start, waiting for its browser
+            async with p._start_lock:
+                await release.wait()
+        holder = asyncio.create_task(starting())
+        await asyncio.sleep(0.01)
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(p.stop_all(), 0.3)
+        release.set()
+        await holder
+        return bs, p
+    bs, p = asyncio.run(go())
+    assert not p.browsers and sorted(killed) == ["a", "b"]
+    assert all(not b.proxy.listening and b.turns["s"].child.proc.returncode == -9 for b in bs)
+
+
+def test_a_refused_upload_leaves_no_folder_in_uploads(monkeypatch, tmp_path):
+    """A copy refused for its size (413) leaves nothing behind: neither the file nor the folder made for it, that
+    unstage() never sees."""
+    import io
+    from types import SimpleNamespace
+
+    from maxxing import browser
+    from maxxing.browser import pool as pool_mod
+
+    monkeypatch.setenv("MAXXING_BROWSER_LAUNCH", "direct")
+    b = SimpleNamespace(run=tmp_path / "run" / "main")
+    ok = pool_mod.stage(b, "a.txt", data=b"hello")
+    with pytest.raises(browser.BrowserError) as e:
+        pool_mod.stage(b, "big.bin", src=io.BytesIO(b"x" * 100), limit=10)
+    assert e.value.status == 413
+    pool_mod.unstage(b, [ok])
+    assert list((b.run / "uploads").iterdir()) == []
