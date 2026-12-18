@@ -377,6 +377,21 @@ def test_odd_last_used_does_not_break_list_keys(mx):
     assert k["last_used"] is None and k["created"] == 0
 
 
+def test_new_default_key_vault_failure_leaves_no_half_state(mx, monkeypatch):
+    lm.ensure_default_key()
+    before, real_set = lm.default_key_value(), config.set_secret
+    assert before
+
+    def full(*a, **k):
+        raise OSError("disk full")
+    monkeypatch.setattr(config, "set_secret", full)
+    with pytest.raises(OSError):
+        lm.create_key("default", default=True)
+    monkeypatch.setattr(config, "set_secret", real_set)
+    lm.ensure_default_key()
+    assert lm.default_key_value() == before          # the old default key is kept, with its value
+
+
 def test_backends_are_checked_and_listed(on):
     assert on.put("/api/local-models/backends", json={"urls": ["ftp://x"]}).status_code == 400
     r = on.put("/api/local-models/backends", json={"urls": ["http://127.0.0.1:9/v1/", "http://127.0.0.1:9"]})

@@ -207,6 +207,7 @@ def create_key(name: str, default: bool = False) -> tuple[dict, str]:
     value = _new_value()
     with _locked():
         data = _load()
+        before = list(data["keys"])
         if default:                      # the new default key takes the place of the old one: never too many
             data["keys"] = [k for k in data["keys"] if not k.get("default")]
         if len(data["keys"]) >= MAX_KEYS:
@@ -216,7 +217,12 @@ def create_key(name: str, default: bool = False) -> tuple[dict, str]:
         data["keys"].append(k)
         _save(data)
         if default:                      # under the lock: the vault and the stored hash always match
-            config.set_secret(VAULT_KEY, value)
+            try:
+                config.set_secret(VAULT_KEY, value)
+            except BaseException:
+                data["keys"] = before    # the vault kept the old value: so does the file
+                _save(data)
+                raise
     return _public_key(k), value
 
 
