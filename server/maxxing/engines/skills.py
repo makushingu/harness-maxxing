@@ -21,8 +21,10 @@ def _front(text: str) -> dict:
 
 
 def _head(f: Path, n: int = 4000) -> str:
-    """The first n bytes of a regular file (never a pipe or a device that would block or never end)."""
-    fd = os.open(f, os.O_RDONLY | os.O_NONBLOCK)
+    """The first n bytes of a regular file (never a pipe or a device that would block or never end, and never
+    a link: `maxxing.skills._read` refuses those for the same reason - a link could read any file of the
+    server, and the two readers of one SKILL.md must agree)."""
+    fd = os.open(f, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
     with os.fdopen(fd, "rb") as fh:
         if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
             raise OSError(f"{f}: not a regular file")
@@ -30,7 +32,9 @@ def _head(f: Path, n: int = 4000) -> str:
 
 
 def folders(cwd: str) -> list[Path]:
-    """Where the skills are, farthest first: Claude Code's own folder, then the workspace down to `cwd`."""
+    """Where the skills are, farthest first: Claude Code's own folder, then the workspace down to `cwd` - and,
+    when `cwd` is outside the workspace (a worktree in the state folder, a topic launched elsewhere), its own
+    folder at least: the project's `.claude/skills` are never lost."""
     from maxxing import config
     out = [config.claude_dir() / "skills"]
     here = Path(cwd).resolve()
@@ -39,7 +43,7 @@ def folders(cwd: str) -> list[Path]:
         chain = [p for p in [here, *here.parents] if p == ws or ws in p.parents]
     except Exception:  # noqa: BLE001 - no workspace: the folder itself
         chain = [here]
-    out += [p / ".claude" / "skills" for p in reversed(chain)]
+    out += [p / ".claude" / "skills" for p in reversed(chain or [here])]
     return out
 
 

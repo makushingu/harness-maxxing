@@ -14,6 +14,10 @@ Fixed:
 - **A power cut no longer erases a session's information.** The session file was renamed before its bytes were on disk, so a cut at the wrong moment could leave the session missing from the list while its history was still there.
 - **A session deleted with its topic no longer comes back.** Deleting a topic while one of its sessions was finishing a turn could bring that session back in the list, next to its copy in the trash.
 - **The end of a turn no longer waits for the system log.** Repairing a dead turn asked `journalctl` (up to five seconds) while holding the session's lock: every write of that session waited behind it.
+- **A session on another server can no longer hang on a memory file.** A `memory.md` that is a pipe blocked the turn for ever, and one that is a link could send any file of the server to the other machine: both are read with the same guards as everywhere else now.
+- **A worktree keeps the skills of its folder.** A session running outside the workspace (a copy of the repository) lost every project skill: only the global ones were offered.
+- **The engine never reads a skill through a link.** Settings refused a linked `SKILL.md` ("a link could read any file of the server") while the engine followed it - the two disagreed on the same file.
+- **A memory import that no longer exists is named in the log.** It used to be dropped in silence, and the turn started without its memory with nothing saying why.
 - **Backup:** an image or another binary file (a screenshot in an extension's folder) no longer blocks the backup as if it held a password: random bytes after "pw:" or "pass=" are not one any more. A password written in text is still caught.
 
 ## 2.3.0 - 2026-12-18
