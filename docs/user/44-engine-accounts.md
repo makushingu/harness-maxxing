@@ -35,7 +35,7 @@ account in use once it has been seen again in a turn.
 The checkbox **Switch account automatically when the usage limit is reached** (off by default, shown from the second
 account) is valid for sessions, agents and scheduled jobs:
 
-- when a turn stops on the usage limit, that account is marked "limit reached, back at HH:MM" and Harness runs **the
+- when a turn stops on the usage limit, that account is marked "limit reached, back at HH:MM" (in the time zone of Settings -> General) and Harness runs **the
   same message again, once**, with the next account that is not limited. The conversation says it ("Usage limit reached
   on Work: switched to Home, the message runs again") and a notification is posted in the feed;
 - an agent run or a scheduled job that was switched does not also wait for the reset;
