@@ -368,6 +368,15 @@ def test_revoke_default_racing_new_default_keeps_vault(mx, monkeypatch):
     assert lm.default_key_value()        # the new default key's value is still in the vault
 
 
+def test_odd_last_used_does_not_break_list_keys(mx):
+    lm.ensure_default_key()
+    data = json.loads(lm._path().read_text())
+    data["keys"][0].update(last_used="2026-12-01", created=[1])      # edited by hand
+    lm._path().write_text(json.dumps(data))
+    k = lm.list_keys()[0]
+    assert k["last_used"] is None and k["created"] == 0
+
+
 def test_backends_are_checked_and_listed(on):
     assert on.put("/api/local-models/backends", json={"urls": ["ftp://x"]}).status_code == 400
     r = on.put("/api/local-models/backends", json={"urls": ["http://127.0.0.1:9/v1/", "http://127.0.0.1:9"]})

@@ -155,6 +155,9 @@ def _load() -> dict:
     for k in data["keys"]:
         if not isinstance(k.get("hash"), str) or not re.fullmatch(r"[0-9a-f]{64}", k["hash"]):
             k["hash"] = ""                   # a hash typed by hand (non-ASCII...) never makes a check fail
+        for f, empty in (("created", 0), ("last_used", None)):       # a date written as text never breaks the list
+            if isinstance(k.get(f), bool) or not isinstance(k.get(f), (int, float)):
+                k[f] = empty
     return data
 
 
