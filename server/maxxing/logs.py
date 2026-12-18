@@ -13,16 +13,18 @@ _NB = r"(?<![A-Za-z0-9])"     # not \b: a key right after "_" (MY_KEY_sk-...) mu
 
 
 def _basic(m: re.Match) -> str:
-    """Authorization: Basic <base64 of user:password>: a padded base64 that decodes to "user:pass", or a long one
-    with a digit, "+", "/" or "=" - never a plain word after "basic" ("basic auth/login failed", "basic src/main")."""
+    """Authorization: Basic <base64 of user:password>: a base64 (padded or not) that decodes to "user:pass", or a
+    long one with a digit, "+", "/" or "=" - never a plain word after "basic" ("basic auth/login failed", "basic
+    src/main")."""
     tok = m.group(2)
-    if len(tok) % 4 == 0:
+    raw = ""
+    if len(tok) % 4 != 1:                       # many clients and logs drop the "=" padding
         try:
-            raw = base64.b64decode(tok, validate=True).decode("utf-8")
+            raw = base64.b64decode(tok + "=" * (-len(tok) % 4), validate=True).decode("utf-8")
         except (ValueError, UnicodeDecodeError):
             raw = ""
-        if (":" in raw and raw.isprintable()) or (len(tok) >= 16 and re.search(r"[0-9+/=]", tok)):
-            return m.group(1) + "<redacted>"
+    if (":" in raw and raw.isprintable()) or (len(tok) >= 16 and re.search(r"[0-9+/=]", tok)):
+        return m.group(1) + "<redacted>"
     return m.group(0)
 
 
