@@ -2468,3 +2468,27 @@ def test_a_whole_agent_or_group_thread_is_captured_without_waiting_for_a_status(
     assert out[:3] == [[True, 3], [True, 5], [True, 4]]  # agent / group threads have no data-status
     assert out[3] == [False, 7500]                        # a session history still loading after 2 minutes
     assert out[4] == [False, 0]
+
+
+def test_the_last_shift_click_wins_while_the_selection_texts_load(tmp_path):
+    out = _run_ts_stubbed(tmp_path, WEB / "pages/sessions/selection.ts", """
+      const tree = { querySelectorAll: () => ['a', 'b', 'c', 'd', 'e'].map((r) => ({ dataset: { sessionRow: r } })) }
+      const row = { closest: () => tree }
+      const S = m.useSessionSelection
+      m.setAnchor('a')
+      const p1 = m.pickRange('b', row), p2 = m.pickRange('e', row)   // two clicks before the texts are loaded
+      globalThis.release(); await Promise.all([p1, p2])
+      const range = S.getState().ids
+      const p3 = m.pickAll(['x']), p4 = m.pickAll(['y'])
+      globalThis.release(); await Promise.all([p3, p4])
+      return [range, S.getState().ids]""",
+                          prelude="let gate\nglobalThis.loaded = new Promise((r) => (gate = r))\n"
+                                  "globalThis.release = () => gate()\n",
+                          swap={"import { create } from 'zustand'\n": """const create = (init: any) => {
+  let state = init(); const store: any = () => state
+  store.getState = () => state
+  store.setState = (p: any) => { state = { ...state, ...p } }
+  return store
+}
+""", "import { loadGroups } from '@/i18n'\n": "const loadGroups = (_: string[]) => (globalThis as any).loaded.then(() => undefined)\n"})
+    assert out == [["a", "b", "c", "d", "e"], ["a", "b", "c", "d", "e", "y"]]

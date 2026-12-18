@@ -21,13 +21,17 @@ export function clearSelection() {
 const rowsOf = (from: HTMLElement) =>
   [...(from.closest('[role="tree"]') ?? document).querySelectorAll<HTMLElement>('[data-session-row]:not([data-archived])')].map((el) => el.dataset.sessionRow!)
 
+/** The last Ctrl / Shift + click: only it applies once the texts are loaded. */
+let picks = 0
+
 /** Ctrl / Shift + click on a session row: every row from the starting one to this one, in the order shown. */
 export async function pickRange(id: string, from: HTMLElement) {
   // Read the rows and the starting point now: a click made while the texts load must win over this one.
+  const pick = ++picks
   const before = useSessionSelection.getState()
   const next = rangeOf(id, before.anchor, rowsOf(from))
   await loadGroups(['sel'])
-  if (useSessionSelection.getState() === before) useSessionSelection.setState(next)
+  if (pick === picks && useSessionSelection.getState() === before) useSessionSelection.setState(next)
 }
 
 /** The rows from the starting one to `id`, or `id` alone when the starting one is not shown. */
@@ -46,11 +50,12 @@ function rangeOf(id: string, anchor: string | null, rows: string[]): Partial<Sel
 /** Ctrl + click on a topic or a project: all its sessions, or none when they were all picked already. */
 export async function pickAll(ids: string[]) {
   if (!ids.length) return
+  const pick = ++picks
   const before = useSessionSelection.getState()
   const cur = before.ids
   const all = ids.every((id) => cur.includes(id))
   await loadGroups(['sel'])
-  if (useSessionSelection.getState() !== before) return // another click came first
+  if (pick !== picks || useSessionSelection.getState() !== before) return // another click came first
   useSessionSelection.setState({ ids: all ? cur.filter((id) => !ids.includes(id)) : [...new Set([...cur, ...ids])] })
 }
 
