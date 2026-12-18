@@ -22,6 +22,27 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   first, then `base_env()["PATH"]`: `print_pdf.mjs` needs the global `WebSocket` of Node.js 22 and `base_env()`
   only adds the managed Node.js when the server has none. Sessions and `render_cmd` (npx) are unchanged. Tests
   `test_pdf_node_prefers_the_managed_node_over_an_older_system_one`, `test_pdf_node_falls_back_to_the_system_node`.
+- **Journal and meta integrity** (`sessions/`, #309):
+  - `runner._write_line` now goes through a new `store.append_log_line` - the same flock, inode re-check
+    and 0600 opener as `append_log` (`append_log` calls it with the serialized line). The runner used a
+    plain `open(path, "a")`: a line over 8 KB is several `write()` calls, and a server append (`mx_note`,
+    `mx_hide`, `limitretry._note`) landing between two of them tore it - the reader skipped the corrupted
+    line (`json.loads` fails -> `continue`) and an event of the turn was lost with no error anywhere.
+  - `store._write` flushes and `fsync`s before `os.replace`, the rule `config._atomic_write` states ("a
+    power cut never leaves it empty"). Without it a cut could leave the meta empty: `read()` returns
+    `None`, the session vanishes from the list, nothing repairs it.
+  - `journal.events`: `e["type"]` after `legacy.translate` is read with `e.get` + `isinstance` (it was
+    outside the `try`): a dict without a `type` raised `KeyError` inside the generator and
+    `list_sessions`' `except Exception` dropped the session from the list. The `isinstance(t, str)` added
+    on `t in want` is defence in depth only - checked while writing the issue: the line pre-filter skips a
+    line whose text lacks the marker, which a JSON line with a non-text `type` can never contain, and
+    `want is None` short-circuits the membership (no repro without the fix).
+  - Tests (`test_session_logs.py`): `test_a_line_translate_gives_back_without_a_type_is_skipped`,
+    `test_the_runner_appends_through_the_logs_lock`, `test_the_meta_reaches_the_disk_before_the_rename` -
+    failing without the fixes.
+  - Not fixed here: `mx_user` is written after `_take` popped the item (a few ms window: a `kill -9` there
+    leaves the message neither queued nor logged). Closing it means writing it inside `_take`'s edit, which
+    the in-memory `_take` test (`test_inject.py`) would have to learn about - a separate change.
 - `backup.LEAKS` "password": the value (8+ characters, one digit, one letter) is now printable ASCII only
   (`[!#-&*-;=?-_a-~]`, the old class minus non-ASCII bytes), so compressed PNG data (`pW:\x82\xc14…`) no longer
   matches; test `test_scanner_ignores_compressed_bytes_after_a_label`. A non-ASCII password next to a label is no

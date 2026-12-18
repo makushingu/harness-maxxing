@@ -10,6 +10,8 @@ Fixed:
 - **Backup:** a backup whose message holds an unusual line break character (a file name with a Unicode line separator in a "secret found" error) no longer disappears from the backup history at the next run, and the health check no longer reports the backup before it as the last one.
 - **Agent groups:** renaming a topic or a project no longer loses a group message that holds an unusual line break character (often in a text pasted from a web page or a PDF).
 - **PDF:** `maxxing pdf` works again on a server whose own Node.js is older than 22 (Debian 12 ships 18): it prints with the Node.js Harness installs instead of failing with "WebSocket is not defined".
+- **The history of a session cannot be torn by a concurrent write.** The runner's events went through a plain append while the server's notes take the log's lock: a very long line could be cut in half by a note landing in between, and the lost event was never reported.
+- **A power cut no longer erases a session's information.** The session file was renamed before its bytes were on disk, so a cut at the wrong moment could leave the session missing from the list while its history was still there.
 - **Backup:** an image or another binary file (a screenshot in an extension's folder) no longer blocks the backup as if it held a password: random bytes after "pw:" or "pass=" are not one any more. A password written in text is still caught.
 
 ## 2.3.0 - 2026-12-18

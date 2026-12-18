@@ -369,6 +369,65 @@ def test_log_lines_with_huge_numbers_or_deep_nesting_are_skipped():
     assert all(e["duration_ms"] == 0 and e["usage"]["input"] == 0 for e in out if e["type"] == "result")
 
 
+def test_a_line_translate_gives_back_without_a_type_is_skipped():
+    """#309: the loop after `legacy.translate` did `e["type"]` outside the try that wraps it: a dict without
+    a `type` raised KeyError inside the generator, and `list_sessions` - whose `except Exception` caught it -
+    dropped the session from the list. One odd line hid the whole session; now it skips itself."""
+    from maxxing import engines
+    from maxxing.sessions import journal
+
+    class _Odd:
+        def translate(self, ev, seen):
+            return [{}, {"type": "note", "text": "still here"}]
+
+    real = engines.legacy
+    engines.legacy = lambda: _Odd()
+    try:
+        out = list(journal.events(['{"type": "system", "subtype": "x"}']))     # an old line, no `v`
+    finally:
+        engines.legacy = real
+    assert [e.get("text") for e in out] == ["still here"]
+
+
+def test_the_runner_appends_through_the_logs_lock(mx, monkeypatch):
+    """#309: the runner's events went through a plain `open(path, "a")` while every server append takes the
+    flock (`append_log`): a line over 8 KB is written in several `write()` calls, and a note landing between
+    two of them tore it - the reader skipped the corrupted line and an event of the turn was lost."""
+    from maxxing.sessions import runner as runner_mod
+    meta = store.new_meta("", "t")
+    store.create(meta)
+    seen = []
+    real = store.append_log_line
+
+    def spy(sid, line):
+        seen.append(line)
+        return real(sid, line)
+
+    monkeypatch.setattr(store, "append_log_line", spy)
+    runner_mod.Runner(meta["id"])._write_line('{"v": 2, "type": "mx_note", "text": "x"}')
+    assert seen and "mx_note" in seen[0]                                   # it went through the lock's path
+    assert store.log_path(meta["id"]).read_text(encoding="utf-8").strip().endswith('"x"}')
+
+
+def test_the_meta_reaches_the_disk_before_the_rename(mx, monkeypatch):
+    """#309: `store._write` renamed the temp file with no fsync, while `config.write_json` does it and says
+    why - "a power cut never leaves it empty". After a cut the meta read as None: the session vanished from
+    the list with its log still on disk, and nothing repairs that."""
+    meta = store.new_meta("", "t")
+    store.create(meta)
+    calls = []
+    real = os.fsync
+
+    def spy(fd):
+        calls.append(fd)
+        return real(fd)
+
+    monkeypatch.setattr(os, "fsync", spy)
+    store.update(meta["id"], title="x")
+    assert calls                                                            # on disk before os.replace
+    assert store.read(meta["id"])["title"] == "x"
+
+
 def test_non_finite_times_and_costs_render_as_json():
     """NaN / Infinity in at or cost (valid for Python's json.loads) used to break the events response (500)."""
     from maxxing.sessions.normalize import normalize_lines
