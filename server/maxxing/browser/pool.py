@@ -1561,8 +1561,8 @@ def claude_file(b: Browser, owner_path: str, raw: str) -> str:
     p = Path(raw).expanduser()
     try:
         p = (p if p.is_absolute() else (config.workspace() / owner_path / p)).resolve()
-    except OSError:                                         # a link removed while it is read
-        raise browser.BrowserError(404, "upload", f"No such file: {raw}") from None
+    except (OSError, RuntimeError, ValueError):             # a link removed while it is read, a link loop, a NUL
+        raise browser.BrowserError(404, "upload", f"No such file: {raw!r}") from None
     if not p.is_relative_to(root):
         raise browser.BrowserError(403, "upload", f"Only files of this folder ({root}) can be given to a page: copy the "
                                                   "file there first.")

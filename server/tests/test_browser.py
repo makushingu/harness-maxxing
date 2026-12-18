@@ -1747,6 +1747,25 @@ def test_claude_gives_a_page_only_files_of_its_folder(tmp_path, monkeypatch):
             pool_mod.claude_file(B(), "projects/acme/topics/blog", bad)
 
 
+def test_a_link_loop_or_a_nul_byte_in_a_given_path_is_a_tool_error(tmp_path, monkeypatch):
+    """upload_file: a link that points to itself or a NUL byte in a path is a clear refusal (BrowserError, a tool
+    error), never an exception that fails the whole call."""
+    from maxxing import browser, config
+    from maxxing.browser import pool as pool_mod
+    monkeypatch.setenv("MAXXING_BROWSER_LAUNCH", "direct")
+    ws = tmp_path / "ws"
+    topic = ws / "projects" / "acme" / "topics" / "blog"
+    topic.mkdir(parents=True)
+    (topic / "loop").symlink_to(topic / "loop")
+    monkeypatch.setattr(config, "workspace", lambda: ws)
+
+    class B:
+        run = tmp_path / "run" / "main"
+    for bad in ("loop", "a\x00b.pdf"):
+        with pytest.raises(browser.BrowserError):
+            pool_mod.claude_file(B(), "projects/acme/topics/blog", bad)
+
+
 def test_a_folder_swapped_for_a_link_never_carries_an_outside_file_to_a_page(tmp_path, monkeypatch):
     import io
     import threading
