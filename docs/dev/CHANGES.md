@@ -79,6 +79,17 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
     `test_skills_of_a_folder_outside_the_workspace_are_kept` and
     `test_the_engine_never_reads_a_skill_that_is_a_link` (`test_skills.py`),
     `test_a_missing_import_is_named_on_stderr` (`test_spawn_upper_memory.py`) - failing without the fixes.
+- **`tool_use` inputs are clipped for every driver** (`engines/contract.py`, `sessions/clip.py`, found in
+  an audit of the turn cycle): `contract.tool_use` - the path every driver builds its tool calls through -
+  put `input` in the journal as it arrived. Only `claude_code` clipped its inputs (`clip.clipped_input`),
+  so an OpenCode / acp / codex session writing a big file kept the whole file **per call** in `<sid>.log`,
+  served it whole to the browser (`/events` did not touch `input` either) and the nightly compaction said
+  `unchanged`: `clip.clip_event` only understood Claude's raw shape (`message.content` blocks), never
+  `{"v": 2, "type": "tool_use", ...}`. `tool_use` now runs `clip.clipped_input` (merging its line counts
+  into `input_lines`), and `clip_event` clips the contract's shape too - older journals are caught by the
+  compaction. Tests: `test_a_tool_use_of_any_driver_is_clipped_in_the_journal` (`test_engine_contract.py`),
+  `test_a_contract_tool_use_is_clipped_by_the_compaction` (`test_session_logs.py`) - failing without the
+  fixes (the raw input, 100 000 characters, came through unchanged).
 - `backup.LEAKS` "password": the value (8+ characters, one digit, one letter) is now printable ASCII only
   (`[!#-&*-;=?-_a-~]`, the old class minus non-ASCII bytes), so compressed PNG data (`pW:\x82\xc14…`) no longer
   matches; test `test_scanner_ignores_compressed_bytes_after_a_label`. A non-ASCII password next to a label is no

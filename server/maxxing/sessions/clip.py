@@ -110,6 +110,16 @@ def clip_event(ev: dict) -> bool:
     changed = False
     msg = ev.get("message")
     content = msg.get("content") if isinstance(msg, dict) else None
+    if t == "tool_use" and isinstance(ev.get("input"), dict) and not ev.get("mx_clipped"):
+        # an event of the contract (v2), written by any driver: the raw Claude blocks below are clipped in
+        # their own shape; without this the compaction never shrank a non-Claude journal (only claude_code
+        # clipped its inputs as it wrote them)
+        lines: dict = {}
+        if _clip_input(ev["input"], lines):
+            ev["mx_clipped"] = True
+            if lines:
+                ev["mx_lines"] = lines
+            changed = True
     if t == "system":
         return _slim_init(ev) if ev.get("subtype") == "init" else False
     if t == "user":

@@ -546,3 +546,15 @@ def test_a_huge_version_output_is_cut_before_it_is_kept_and_shown(tmp_path):
     v = helper.version_of(str(p))
     assert v == "a" * 200
     assert all(len(x) <= 200 for x in helper._versions.values())
+
+def test_a_tool_use_of_any_driver_is_clipped_in_the_journal():
+    """contract.tool_use put `input` in the journal as it arrived: only claude_code clipped its inputs, so
+    an OpenCode (or acp, codex...) session writing a big file kept the whole file per call in the log -
+    and nothing shrank it later (clip_event only knew Claude's raw shape)."""
+    big = "x" * 100_000
+    e = C.tool_use("t1", "Write", "write", {"content": big, "file_path": "/a/b"})
+    assert len(e["input"]["content"]) <= 20_100                    # INPUT_MAX plus the "clipped" marker
+    assert e["input"]["content"].startswith("x" * 1000) and "clipped by Harness Maxxing" in e["input"]["content"]
+    assert e["input_lines"]["content"] == big.count("\n") + 1       # the real line count is kept
+    assert e["input"]["file_path"] == "/a/b"                        # the small fields are untouched
+    assert C.tool_use("t2", "Grep", "grep", {"pattern": "hi"})["input"] == {"pattern": "hi"}   # nothing to clip
