@@ -157,3 +157,15 @@ def test_inject_after_a_resume_that_first_tells_a_task_the_previous_process_left
     assert not any(e["type"] == "note" and "could not be added" in e["text"] for e in evs)
     assert [x.get("continued", False) for x in calls(mx)] == [False, False, True]
     assert s["cost_usd"] == 0.0246                      # the empty turn cost nothing
+
+
+def test_a_steer_from_a_handover_never_cuts_the_next_turn():
+    """#307: _take wiped stop_flag, interrupted, inject_pending and injected_refs - not steer_pending. A
+    steer arriving while the runner hands its process over (the turn still `running` with a pid, so the
+    server accepts it) survived into the next turn, which was then interrupted on its first line with
+    "Interrupted to take your new message" although nothing was steered at it."""
+    r = runner_mod.Runner("x" * 12)
+    r.steer_pending = True                                  # set by on_steer during a handover
+    m = {"queue": [{"text": "hi", "attachments": [], "source": "web", "kind": "user"}]}
+    r._take(m, m["queue"], {}, time.time())
+    assert r.steer_pending is False                         # the next turn starts clean

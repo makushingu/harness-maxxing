@@ -6,6 +6,9 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 Fixed:
+- **A message sent while the logs are being compacted is no longer dropped.** The compaction held the session off without announcing itself, so the runner gave up in silence and the message was never sent. It now waits for the compaction instead.
+- **A steer that arrives as a turn hands over no longer cuts the next turn.** The next turn could be interrupted on its very first line with "Interrupted to take your new message", although nothing was steered at it.
+- **A voice message that fails to transcribe now shows its own error.** It kept the previous turn's result, and that previous turn was reported as ended twice.
 - **Backup:** an image or another binary file (a screenshot in an extension's folder) no longer blocks the backup as if it held a password: random bytes after "pw:" or "pass=" are not one any more. A password written in text is still caught.
 
 ## 2.3.0 - 2026-12-18
