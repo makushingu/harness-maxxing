@@ -7,6 +7,10 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `cmd_video._node()` (used by `maxxing pdf` and the video status) searches `<state>/tools/nodejs/current/bin`
+  first, then `base_env()["PATH"]`: `print_pdf.mjs` needs the global `WebSocket` of Node.js 22 and `base_env()`
+  only adds the managed Node.js when the server has none. Sessions and `render_cmd` (npx) are unchanged. Tests
+  `test_pdf_node_prefers_the_managed_node_over_an_older_system_one`, `test_pdf_node_falls_back_to_the_system_node`.
 - `backup.LEAKS` "password": the value (8+ characters, one digit, one letter) is now printable ASCII only
   (`[!#-&*-;=?-_a-~]`, the old class minus non-ASCII bytes), so compressed PNG data (`pW:\x82\xc14…`) no longer
   matches; test `test_scanner_ignores_compressed_bytes_after_a_label`. A non-ASCII password next to a label is no
