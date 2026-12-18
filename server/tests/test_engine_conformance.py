@@ -170,6 +170,7 @@ ENGINES = [
     _acp("vibe", "mistralai/devstral-2512", "estimated", "write_file"),
     _acp("grok", "x-ai/grok-4.3", "estimated", "write"),
     _acp("antigravity", "google/gemini-3.8-flash", "estimated", "write_file", activate=_activate_gemini),
+    _acp("unharnessed", "qwen/qwen3-coder-next", "none", "Python cell", tool_kinds={"shell"}),   # one tool: a Python cell
     {"id": "maxxing-code", "setup": _setup_maxxing_code, "activate": _activate_openrouter("maxxing-code"),
      "plain": "hello", "tool": "TOOL please", "slow": "SLOW work", "tool_kinds": {"write"}, "tool_names": {"write"},
      "cost_kind": "reported", "interrupted": ("interrupted",), "shell": "SHELL: {cmd}",
