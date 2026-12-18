@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 Fixed:
+- **PDF:** `maxxing pdf` works again on a server whose own Node.js is older than 22 (Debian 12 ships 18): it prints with the Node.js Harness installs instead of failing with "WebSocket is not defined".
 - **Backup:** an image or another binary file (a screenshot in an extension's folder) no longer blocks the backup as if it held a password: random bytes after "pw:" or "pass=" are not one any more. A password written in text is still caught.
 
 ## 2.3.0 - 2026-12-18
