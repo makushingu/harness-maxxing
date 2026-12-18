@@ -2452,3 +2452,19 @@ return { offline: await run({ status: 0 }, 3), signedOut: await run({ status: 40
     assert out["offline"] == {"prepared": 3, "waits": [2000, 4000, 8000], "phase": "failed"}
     # signed out: the sign-in page takes over, no new try
     assert out["signedOut"] == {"prepared": 1, "waits": [], "phase": "failed"}
+
+
+def test_a_whole_agent_or_group_thread_is_captured_without_waiting_for_a_status(tmp_path):
+    out = _run_ts(tmp_path, WEB / "components/shell/threadHistory.ts", """
+      const run = async (attrs, earlier = 0) => {
+        let t = 0, frames = 0
+        const btn = { disabled: false, click() { earlier-- } }
+        const el = { querySelector: () => (earlier > 0 ? btn : null), getAttribute: (k) => attrs[k] ?? null }
+        const whole = await m.loadWholeThread(el, async () => { t += 16; frames++ }, () => t)
+        return [whole, frames]
+      }
+      return [await run({}), await run({}, 2), await run({ 'data-status': 'ready' }, 1),
+              await run({ 'data-status': 'loading' }), await run({ 'data-status': 'error' })]""")
+    assert out[:3] == [[True, 3], [True, 5], [True, 4]]  # agent / group threads have no data-status
+    assert out[3] == [False, 7500]                        # a session history still loading after 2 minutes
+    assert out[4] == [False, 0]

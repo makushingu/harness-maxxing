@@ -11,6 +11,7 @@ import { Button, Spinner, toast } from '@/components/ui'
 import { useUI } from '@/stores/ui'
 import { inIosApp } from '@/features/files/download'
 import { useScreenshotTool } from './dialog-stores'
+import { loadWholeThread } from './threadHistory'
 
 type Box = { x: number; y: number; w: number; h: number }
 
@@ -117,21 +118,10 @@ async function render(node: Element, w: number, h: number): Promise<Blob[]> {
   return out
 }
 
-/** The whole conversation of a thread (`[data-thread]`): its "Show earlier" row (Thread.tsx) is pressed until there is
- *  none (local pages, then the server's), then its content is drawn. `partial`: the start could not be loaded
- *  (the history is in error, or still has earlier messages after 2 minutes): what is shown is drawn anyway. */
+/** The whole conversation of a thread (`[data-thread]`): its history is loaded (loadWholeThread), then its content is
+ *  drawn. `partial`: the start could not be loaded: what is shown is drawn anyway. */
 async function shootThread(thread: Element, loaded: () => void, partial: () => void): Promise<Blob[]> {
-  const until = Date.now() + 120_000
-  let gone = 0
-  while (gone < 3 && Date.now() < until) {
-    const btn = thread.querySelector<HTMLButtonElement>('[data-capture-earlier] button')
-    // no button counts only once the history is loaded (it is absent too while it loads or after an error)
-    gone = btn || thread.getAttribute('data-status') !== 'ready' ? 0 : gone + 1
-    if (btn && !btn.disabled) btn.click()
-    if (thread.getAttribute('data-status') === 'error') break
-    await new Promise(requestAnimationFrame)
-  }
-  if (gone < 3) partial()
+  if (!(await loadWholeThread(thread))) partial()
   loaded()
   const content = thread.firstElementChild!
   return render(content, content.scrollWidth, content.scrollHeight)
