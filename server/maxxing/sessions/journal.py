@@ -46,9 +46,9 @@ def events(lines: Iterable[str], types: Iterable[str] | None = None, sub: bool =
             continue
         t = ev.get("type")
         if isinstance(t, str) and t.startswith("mx_") or ev.get("v") == C.VERSION:
-            if (want is None or t in want) and (sub or not ev.get("sub")):
+            if isinstance(t, str) and (want is None or t in want) and (sub or not ev.get("sub")):
                 yield ev
-            continue
+            continue                                     # a line of ours whose `type` is not text: skipped, not raised
         if C.newer(ev):
             continue                                     # a later Harness wrote it: not ours to guess
         if legacy is None:
@@ -60,8 +60,10 @@ def events(lines: Iterable[str], types: Iterable[str] | None = None, sub: bool =
             continue                                     # a field of an unexpected type: that line is skipped
         at = ev.get("mx_at") if isinstance(ev.get("mx_at"), (int, float)) else ev.get("at")
         for e in out:
-            if (e.get("sub") and not sub) or e["type"] not in C.STORED or (want is not None and e["type"] not in want):
-                continue
+            et = e.get("type")                           # a line of an unexpected shape skips itself, never the
+            if (e.get("sub") and not sub) or not isinstance(et, str) or et not in C.STORED \
+                    or (want is not None and et not in want):
+                continue                                 # whole session (a TypeError here hid it from the list)
             if isinstance(at, (int, float)):
                 e.setdefault("at", at)
             yield e

@@ -1450,8 +1450,9 @@ class Runner:
         threading.Thread(target=answer, daemon=True).start()
 
     def _write_line(self, line: str) -> None:
-        with open(store.log_path(self.sid), "a") as f:
-            f.write(line + "\n")
+        """One event of the turn: through the log's lock like every other append (store.append_log), so a
+        server note landing while this line is written - several `write()` calls over 8 KB - cannot tear it."""
+        store.append_log_line(self.sid, line)
 
     def _write_raw(self, line: str | None) -> None:
         if line:

@@ -6,6 +6,8 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 Fixed:
+- **The history of a session cannot be torn by a concurrent write.** The runner's events went through a plain append while the server's notes take the log's lock: a very long line could be cut in half by a note landing in between, and the lost event was never reported.
+- **A power cut no longer erases a session's information.** The session file was renamed before its bytes were on disk, so a cut at the wrong moment could leave the session missing from the list while its history was still there.
 - **Backup:** an image or another binary file (a screenshot in an extension's folder) no longer blocks the backup as if it held a password: random bytes after "pw:" or "pass=" are not one any more. A password written in text is still caught.
 
 ## 2.3.0 - 2026-12-18

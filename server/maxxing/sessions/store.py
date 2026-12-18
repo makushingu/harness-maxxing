@@ -144,7 +144,9 @@ def _write(sid: str, data: dict) -> None:
     try:
         with open(tmp, "w") as f:
             json.dump(data, f, ensure_ascii=False)
-        os.chmod(tmp, 0o600)
+            f.flush()
+            os.fsync(f.fileno())                        # on disk before the rename: a power cut never leaves the
+        os.chmod(tmp, 0o600)                            # meta empty (the rule config.write_json follows)
         os.replace(tmp, p)
     finally:
         tmp.unlink(missing_ok=True)                    # a failed write (disk full) leaves no stray file
@@ -491,11 +493,14 @@ def _idle_since(m: dict, now: float, idle_s: float) -> bool:
 
 
 # ---- raw log -------------------------------------------------------------------------------
-def append_log(sid: str, obj: dict) -> None:
-    """One line at the end of the log. Under an flock of the file: a log compaction (service.compact_log) swaps the
-    file under the same lock, an append that waited for it reopens the new file instead of writing to the old one."""
-    line = json.dumps(obj, ensure_ascii=False) + "\n"
+def append_log_line(sid: str, line: str) -> None:
+    """One line already serialized, at the end of the log: the same lock and inode rules as `append_log`.
+    The runner's own events go through it too (`runner._write_line`), so a server append and a runner
+    append - or two runners of two sessions whose logs are swapped by a compaction - never tear each
+    other's line (a line over 8 KB is written in several `write()` calls)."""
     path = log_path(sid)
+    if not line.endswith("\n"):
+        line += "\n"
     for attempt in range(5):
         with open(path, "a", opener=_private) as f:
             fcntl.flock(f, fcntl.LOCK_EX)
@@ -506,6 +511,12 @@ def append_log(sid: str, obj: dict) -> None:
             if current or attempt == 4:
                 f.write(line)
                 return
+
+
+def append_log(sid: str, obj: dict) -> None:
+    """One line at the end of the log. Under an flock of the file: a log compaction (service.compact_log) swaps the
+    file under the same lock, an append that waited for it reopens the new file instead of writing to the old one."""
+    append_log_line(sid, json.dumps(obj, ensure_ascii=False) + "\n")
 
 
 def compacting_path(sid: str) -> Path:
