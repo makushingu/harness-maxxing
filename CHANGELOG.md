@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 Fixed:
+- **Agent groups:** renaming a topic or a project no longer loses a group message that holds an unusual line break character (often in a text pasted from a web page or a PDF).
 - **Backup:** an image or another binary file (a screenshot in an extension's folder) no longer blocks the backup as if it held a password: random bytes after "pw:" or "pass=" are not one any more. A password written in text is still caught.
 
 ## 2.3.0 - 2026-12-18
