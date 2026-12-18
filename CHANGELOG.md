@@ -12,6 +12,8 @@ Fixed:
 - **PDF:** `maxxing pdf` works again on a server whose own Node.js is older than 22 (Debian 12 ships 18): it prints with the Node.js Harness installs instead of failing with "WebSocket is not defined".
 - **The history of a session cannot be torn by a concurrent write.** The runner's events went through a plain append while the server's notes take the log's lock: a very long line could be cut in half by a note landing in between, and the lost event was never reported.
 - **A power cut no longer erases a session's information.** The session file was renamed before its bytes were on disk, so a cut at the wrong moment could leave the session missing from the list while its history was still there.
+- **A session deleted with its topic no longer comes back.** Deleting a topic while one of its sessions was finishing a turn could bring that session back in the list, next to its copy in the trash.
+- **The end of a turn no longer waits for the system log.** Repairing a dead turn asked `journalctl` (up to five seconds) while holding the session's lock: every write of that session waited behind it.
 - **Backup:** an image or another binary file (a screenshot in an extension's folder) no longer blocks the backup as if it held a password: random bytes after "pw:" or "pass=" are not one any more. A password written in text is still caught.
 
 ## 2.3.0 - 2026-12-18

@@ -84,6 +84,9 @@ def _effective(meta: dict) -> dict:
     sid = meta["id"]
     if meta.get("state") != "running" or store.runner_alive(sid, meta):
         return meta
+    # journalctl of the dead unit, up to 5 s: never called under the meta lock - every write of this session
+    # (its end, an appended note, a Stop) would wait behind it. The unit is read from the same meta.
+    oom = spawn.unit_end_reason(meta.get("unit")) == "oom"
     respawn = False
     try:
         with store.edit(sid) as m:
@@ -95,7 +98,7 @@ def _effective(meta: dict) -> dict:
                 m.update(spawned_at=time.time(), updated=time.time(), error=None)
                 respawn = True
             elif m.get("state") == "running" and not store.runner_alive(sid, m):
-                if spawn.unit_end_reason(m.get("unit")) == "oom":
+                if oom:
                     error = "The turn was stopped: the server ran out of memory."
                     text = ("The turn was stopped: the server ran out of memory (a command used too much RAM; "
                             "`journalctl -k | grep -i oom` shows which). Ask for a lighter way: a lower resolution, "
@@ -1694,22 +1697,26 @@ def remap_paths(old: str, new: str, sessions: list[dict]) -> None:
 
 
 def trash_sessions(ids: list[str], dest: Path) -> None:
-    """Move session files (meta + log) of a deleted topic into the trash."""
+    """Move session files (meta + log) of a deleted topic into the trash. Under each session's meta lock:
+    an edit already under way finishes before the move, and one waiting for the lock then finds no meta
+    (KeyError) instead of writing it back next to the trashed copy - the rule trash.trash_session follows,
+    and without which a session deleted during an end of turn resurrected in the list."""
     if not ids:
         return
     dest.mkdir(parents=True, exist_ok=True)
     for sid in ids:
-        moved = True
-        for ext in (".json", ".log"):
-            try:
-                shutil.move(str(store._path(sid, ext)), str(dest / f"{sid}{ext}"))
-            except (FileNotFoundError, KeyError):
-                pass
-            except OSError:
-                moved = False                           # disk full...: its history stays where it is
-                log.exception("moving session %s%s to the trash failed: kept", sid, ext)
-        if moved:
-            store.remove(sid)
+        with store._flock(sid):                     # noqa: SLF001
+            moved = True
+            for ext in (".json", ".log"):
+                try:
+                    shutil.move(str(store._path(sid, ext)), str(dest / f"{sid}{ext}"))
+                except (FileNotFoundError, KeyError):
+                    pass
+                except OSError:
+                    moved = False                   # disk full...: its history stays where it is
+                    log.exception("moving session %s%s to the trash failed: kept", sid, ext)
+            if moved:
+                store.remove(sid)
     bus.invalidate("sessions")
 
 

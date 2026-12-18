@@ -1021,3 +1021,26 @@ def test_a_file_written_at_the_place_during_a_restore_is_never_overwritten(clien
     assert (d / "race.txt").read_text() == "new"
     assert r.json()["restored_to"].endswith("race (restored).txt")
     assert (d / "race (restored).txt").read_text() == "a"
+
+def test_trashing_sessions_holds_the_meta_lock(mx, monkeypatch):
+    """trash_sessions moved the files with no meta lock: an edit under way (an end of turn, a rename) wrote
+    its meta back after the move - the session resurrected in the list next to its trashed copy, and the
+    trash then refused to restore it (its folder was no longer alone). The move runs under the lock, the
+    rule trash.trash_session follows."""
+    from maxxing.sessions import service, store
+    meta = store.new_meta("", "t")
+    store.create(meta)
+    sid = meta["id"]
+    seen = []
+    real = store._flock
+
+    def spy(s):
+        seen.append(s)
+        return real(s)
+
+    monkeypatch.setattr(store, "_flock", spy)
+    dest = mx["state"] / "trash-test"
+    service.trash_sessions([sid], dest)
+    assert seen == [sid]                                   # the move ran under the session's lock
+    assert not store.meta_path(sid).exists()               # and the session is gone
+    assert (dest / f"{sid}.json").is_file()                # ...into the trash

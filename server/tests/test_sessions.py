@@ -1546,3 +1546,43 @@ def test_a_session_that_cannot_reach_the_trash_keeps_its_history(mx, monkeypatch
     monkeypatch.setattr(service.shutil, "move", full)
     service.trash_sessions([sid], tmp_path / "trash")
     assert store._path(sid, ".log").read_text() == '{"type": "mx_note"}\n'
+
+def test_the_oom_check_does_not_hold_the_meta_lock(mx, monkeypatch):
+    """`unit_end_reason` runs journalctl (up to 5 s): inside `store.edit` every write of that session - its
+    end, an appended note, a Stop - waited behind it. The check now runs before the lock is taken."""
+    import threading
+    from maxxing.sessions import service, spawn
+    meta = store.new_meta("", "t")
+    meta.update(state="running", spawned_at=time.time() - 3600, pid=None, unit="maxxing-x.service")
+    store.create(meta)
+    sid = meta["id"]
+    started, release = threading.Event(), threading.Event()
+
+    def slow(unit):
+        started.set()
+        release.wait(5)                                    # journalctl "runs"
+        return None
+
+    monkeypatch.setattr(spawn, "unit_end_reason", slow)
+    passed = threading.Event()
+
+    def repair():
+        service.public(store.read(sid))
+
+    def write():
+        store.update(sid, title="x")
+        passed.set()
+
+    t, w = threading.Thread(target=repair), None
+    t.start()
+    try:
+        assert started.wait(5)                             # the check is under way
+        w = threading.Thread(target=write)
+        w.start()
+        ok = passed.wait(1.0)                              # the meta lock must be free meanwhile
+    finally:
+        release.set()
+        t.join(5)
+        if w is not None:
+            w.join(5)
+    assert ok, "the meta lock was held while journalctl ran"
