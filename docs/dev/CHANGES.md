@@ -7,6 +7,9 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `cmd_engines._accounts`: the "back at HH:MM" of a limited account goes through `_clock()` =
+  `datetime.fromtimestamp(ts, crons.tz())` (was `time.localtime`, the server clock), as `sessions/limitretry.py`.
+  Test `test_the_cli_tells_when_a_limit_ends_in_the_workspace_time_zone`.
 - `backup.LEAKS` "password": the value (8+ characters, one digit, one letter) is now printable ASCII only
   (`[!#-&*-;=?-_a-~]`, the old class minus non-ASCII bytes), so compressed PNG data (`pW:\x82\xc14…`) no longer
   matches; test `test_scanner_ignores_compressed_bytes_after_a_label`. A non-ASCII password next to a label is no
