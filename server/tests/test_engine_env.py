@@ -232,7 +232,15 @@ def test_the_sidebar_names_what_pays_codex(mx):
     assert health.engine_usage()["provider"] == "openai"     # the selected OpenAI key
     auth.write_text(json.dumps({"OPENAI_API_KEY": None, "tokens": {"access_token": "t"}}))
     assert health.engine_usage()["provider"] == "chatgpt"
+    codex.record_rate_limits({"primary": {"used_percent": 13, "window_minutes": 300},
+                              "secondary": {"used_percent": 16, "window_minutes": 10080}})
+    config.update_config(engine="claude-code")
+    assert "plan_usage" not in health.engine_usage()
+    assert [w["pct"] for w in health.engine_usage("codex")["plan_usage"]["windows"]] == [13, 16]
+    assert health.engine_usage("unknown")["id"] == health.engine_usage()["id"]
+    config.update_config(engine="codex")
     auth.unlink()
+    assert "plan_usage" not in health.engine_usage()
     config.update_config(providers={"openai": {"key": ""}})
     assert health.engine_usage()["provider"] == "chatgpt"    # nothing yet: the plan to sign in to
 

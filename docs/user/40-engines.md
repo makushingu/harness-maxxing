@@ -50,6 +50,10 @@ Code runs on your Claude subscription, and also on OpenRouter models with an Ope
   and the Sandbox).
 - Unsure: stay on Claude Code. You can look at the other engines and switch back at any time.
 
+The sidebar follows the focused session’s engine. On a ChatGPT subscription, Codex shows the percentages used
+over five hours and a week when reported by a turn. Hover over the indicator for reset times. API keys have no
+subscription gauges.
+
 ## What changes with a Beta engine
 
 The panel of Codex and OpenCode starts with the box **What changes with <engine>**. Each line is shown only when it
@@ -86,7 +90,7 @@ The same table as Settings -> Engine, from the capabilities Harness declares for
 | Models | its own list | any provider | its own list |
 | Effort levels | low, medium, high, xhigh, max | none | low, medium, high, xhigh |
 | Cost | in dollars | in dollars | estimated in dollars (list prices) |
-| Subscription usage limits | yes | no | no |
+| Subscription usage limits | yes | yes | no |
 | **In a conversation** | | | |
 | Continues the conversation | yes | yes | yes |
 | Steer (interrupt and redirect) | yes | yes | yes |

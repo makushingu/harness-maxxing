@@ -414,9 +414,9 @@ def changelog(limit: int = Query(10, ge=1, le=500)):
 
 
 @router.get("/usage")
-async def usage(force: bool = False):
+async def usage(force: bool = False, engine: str = ""):
     def run() -> dict:                                 # + the active engine and what pays it (the sidebar's quota)
-        return {**health.usage(force), "engine": health.engine_usage()}
+        return {**health.usage(force), "engine": health.engine_usage(engine)}
     return await asyncio.to_thread(run)
 
 

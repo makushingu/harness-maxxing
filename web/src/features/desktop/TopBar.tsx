@@ -1,5 +1,5 @@
 // The bar at the top of the desktop: the logo, the project spaces (focus.ts), the search, then the server at a
-// glance (CPU / RAM / disk and the Claude quota, the figures of the sidebar's status block, which opens under them),
+// glance (CPU / RAM / disk and the plan quota, the figures of the sidebar's status block, which opens under them),
 // the widgets of the desktop and the time.
 import * as React from 'react'
 import { useNavigate } from 'react-router'
@@ -14,7 +14,7 @@ import { healthTone, StatusBlock, useHealthRows } from '@/components/shell/Healt
 import { HelpMenu } from '@/components/shell/HelpMenu'
 import { Logo } from '@/components/shell/Logo'
 import { MeterBar, MeterIcon, MeterValue, RingArc } from '@/components/shell/Meter'
-import { useClaudeRing } from '@/components/shell/UsageIndicator'
+import { useFocusedRing } from '@/components/shell/UsageIndicator'
 import { UpdateIndicator } from '@/components/shell/UpdateIndicator'
 import { useFocusProject } from './focus'
 import { chooseFocusProject } from './unsaved'
@@ -76,7 +76,7 @@ function Spaces() {
   )
 }
 
-/** CPU / RAM / disk and the Claude quota, always on screen; a click opens the sidebar's own status block (the
+/** CPU / RAM / disk and the plan quota, always on screen; a click opens the sidebar's own status block (the
  *  health line, the same meters in full, the quota, theme, presentation mode, Help). */
 function Status() {
   const t = useT()
@@ -84,7 +84,7 @@ function Status() {
   const { data: health } = useHealth()
   const tone = healthTone(health)
   const rows = useHealthRows()
-  const claude = useClaudeRing()
+  const quota = useFocusedRing()
   const pct = (n: number) => (lang === 'en' ? `${n}%` : `${n} %`)
   return (
     <Popover>
@@ -100,18 +100,18 @@ function Status() {
                 <MeterBar pct={r.pct ?? 0} tone={r.tone} label={r.label} className="h-1 w-8 bg-muted-foreground/15" />
               </span>
             ))}
-            {claude && (
+            {quota && (
               <span className="flex items-center gap-1.5 text-xs max-md:hidden" data-testid="desk-quota">
                 <svg width={18} height={18} viewBox="0 0 18 18" aria-hidden className="shrink-0">
-                  <RingArc r={7.5} width={3} pct={claude.main.pct} tone={claude.main.tone} size={18} />
+                  <RingArc r={7.5} width={3} pct={quota.main.pct} tone={quota.main.tone} size={18} />
                 </svg>
                 <Sensitive length={8}>
                   <span className="whitespace-nowrap">
-                    {claude.main.label} <MeterValue pct={claude.main.pct} tone={claude.main.tone} render={pct} className="font-medium" />
-                    {claude.second && (
+                    {quota.main.label} <MeterValue pct={quota.main.pct} tone={quota.main.tone} render={pct} className="font-medium" />
+                    {quota.second && (
                       <span className="max-lg:hidden">
                         {' · '}
-                        {claude.second.label} <MeterValue pct={claude.second.pct} tone={claude.second.tone} render={pct} className="font-medium" />
+                        {quota.second.label} <MeterValue pct={quota.second.pct} tone={quota.second.tone} render={pct} className="font-medium" />
                       </span>
                     )}
                   </span>

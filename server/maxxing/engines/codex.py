@@ -48,7 +48,7 @@ CAPS: dict = {
     "vendor": "OpenAI", "status": "beta", "rules": "sandbox", "auth": ["subscription", "api_key"], "resume": True, "steer": True,
     "inject": False, "aside": False, "plan_mode": False, "approvals": False, "modes": ["bypass", "sandbox"],
     "sandbox": "harness", "memory": "injected", "skills": True, "mcp": True, "cost": "estimated", "quotas":
-    False, "effort": ["low", "medium", "high", "xhigh"], "models": "default", "images": False, "thinking": True,
+    True, "effort": ["low", "medium", "high", "xhigh"], "models": "default", "images": False, "thinking": True,
     "agents": True, "oneshot": True, "via": ["openrouter"],
     "subagents": False, "ask_user": False, "voice": True,
 }

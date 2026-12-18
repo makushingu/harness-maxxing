@@ -1314,7 +1314,7 @@ export type UsagePayload = {
   retry_at?: number
   /** The active engine and what pays its default model: provider "claude" = the plan above; "openrouter" = the credits
    *  of its key (`quota`, dollars). */
-  engine?: { id: string; label: string; model: string; provider: string; provider_label: string; quota: { used: number; limit: number | null; remaining: number | null } | null }
+  engine?: { id: string; label: string; model: string; provider: string; provider_label: string; plan_usage?: { windows: (UsageWindow & { minutes: number | null })[]; plan: string; seen_at: number } | null; quota: { used: number; limit: number | null; remaining: number | null } | null }
 }
 
 /* ---------------------------------------------------------------- Docs */
