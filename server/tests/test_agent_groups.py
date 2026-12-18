@@ -521,3 +521,16 @@ def test_a_failed_first_send_to_an_outside_member_starts_afresh_next_time(client
     assert R not in st.get("sessions", {}) and "s1" not in st["turns"]
     assert agent_rooms._start(P, R, item, st, g) == "s2"       # a new session, with the group's header
     assert len(made) == 2 and sent[-1][0] == "s2"
+
+
+def test_rename_keeps_a_message_holding_a_line_separator(client, topic, mx):
+    """A text pasted from a web page or a PDF may hold U+2028: a rename rewrites the conversation (authors follow)
+    and must keep that message whole, not cut in two lines that are no longer JSON."""
+    _setup(client, lead=W)
+    text = "@writer read this\u2028second line of the paste\nREPLY_AS writer: hello"
+    client.post(f"{G}/messages", json={"text": text})
+    _idle(client, 1)
+    assert client.patch("/api/workspace/projects/acme/topics/blog", json={"name": "news"}).status_code == 200
+    msgs = client.get(f"{G}/messages").json()["messages"]
+    assert [m["text"] for m in msgs][-2:] == [text, "hello"]
+    assert msgs[-1]["author"] == "projects/acme/topics/news/agents/writer"
