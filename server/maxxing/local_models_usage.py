@@ -24,6 +24,7 @@ import logging
 import math
 import threading
 import time
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -149,6 +150,12 @@ def _at_exit() -> None:
 atexit.register(_at_exit)
 
 
+def _sound(data: Any) -> bool:
+    """The shape _load() reads in full: {"days": {day: {...}}}. Anything else is kept before being written over."""
+    days = data.get("days", {}) if isinstance(data, dict) else None
+    return isinstance(days, dict) and all(isinstance(v, dict) for v in days.values())
+
+
 def _merge(pending: dict) -> None:
     data = _load()
     for day, rows in pending.items():
@@ -160,7 +167,8 @@ def _merge(pending: dict) -> None:
             cur[k] = {f: round(_num(row.get(f)) + add[f], 3) for f in FIELDS}
     for day in sorted(data["days"])[:-DAYS]:
         del data["days"][day]
-    config.keep_damaged(_path())             # a file that did not parse was read as empty: keep its history first
+    data["days"] = {d: v for d, v in data["days"].items() if isinstance(v, dict)}   # kept aside just below
+    config.keep_damaged(_path(), _sound)     # a file that did not parse (or had another shape) was read as empty: keep its history first
     config.write_json(_path(), data, mode=0o600)
 
 
@@ -180,8 +188,8 @@ def summary(days: int = 30) -> dict:
     days = max(1, min(DAYS, int(days)))
     data = _load()["days"]
     now = time.time()
-    wanted = [day_of(now - i * 86400) for i in range(days - 1, -1, -1)]
-    wanted = list(dict.fromkeys(wanted))                 # a DST day may repeat
+    today = date.fromisoformat(day_of(now))              # calendar days: a 23 h or 25 h (DST) day is neither skipped nor repeated
+    wanted = [(today - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
     zero = dict.fromkeys(FIELDS, 0.0)
     total = dict(zero)
     per_day = {d: dict(zero) for d in wanted}

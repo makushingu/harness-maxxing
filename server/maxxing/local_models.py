@@ -155,6 +155,9 @@ def _load() -> dict:
     for k in data["keys"]:
         if not isinstance(k.get("hash"), str) or not re.fullmatch(r"[0-9a-f]{64}", k["hash"]):
             k["hash"] = ""                   # a hash typed by hand (non-ASCII...) never makes a check fail
+        for f, empty in (("created", 0), ("last_used", None)):       # a date written as text never breaks the list
+            if isinstance(k.get(f), bool) or not isinstance(k.get(f), (int, float)):
+                k[f] = empty
     return data
 
 
@@ -204,6 +207,7 @@ def create_key(name: str, default: bool = False) -> tuple[dict, str]:
     value = _new_value()
     with _locked():
         data = _load()
+        before = list(data["keys"])
         if default:                      # the new default key takes the place of the old one: never too many
             data["keys"] = [k for k in data["keys"] if not k.get("default")]
         if len(data["keys"]) >= MAX_KEYS:
@@ -213,7 +217,12 @@ def create_key(name: str, default: bool = False) -> tuple[dict, str]:
         data["keys"].append(k)
         _save(data)
         if default:                      # under the lock: the vault and the stored hash always match
-            config.set_secret(VAULT_KEY, value)
+            try:
+                config.set_secret(VAULT_KEY, value)
+            except BaseException:
+                data["keys"] = before    # the vault kept the old value: so does the file
+                _save(data)
+                raise
     return _public_key(k), value
 
 
@@ -240,8 +249,9 @@ def revoke_key(kid: str) -> bool:
             return False
         data["keys"] = [k for k in data["keys"] if k["id"] != kid]
         _save(data)
-    if gone[0].get("default") and config.get_secret(VAULT_KEY, ""):
-        config.set_secret(VAULT_KEY, "")
+        value = config.get_secret(VAULT_KEY, "")     # under the lock, and only its own value: never a newer default key
+        if gone[0].get("default") and value and hmac.compare_digest(_hash(value), gone[0]["hash"]):
+            config.set_secret(VAULT_KEY, "")
     return True
 
 
