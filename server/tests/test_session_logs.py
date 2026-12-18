@@ -593,3 +593,17 @@ def test_a_stopped_turn_marks_its_note_stopped():
              {"type": "mx_note", "text": "Compacted.", "level": "warn"}]
     flags = [n.get("stopped") for n in normalize_lines([json.dumps(e) for e in lines])]
     assert flags == [True, True, True, None, None]
+
+def test_a_contract_tool_use_is_clipped_by_the_compaction():
+    """clip_event only understood Claude's raw shape (`message.content` blocks): a `{"v": 2, "type":
+    "tool_use", "input": {...}}` line was never shrunk, so the nightly compaction answered "unchanged" on
+    a journal full of whole files written by another engine."""
+    from maxxing.sessions import clip
+    ev = {"v": 2, "type": "tool_use", "id": "t", "name": "Write", "kind": "write",
+          "input": {"content": "y\n" * 50_000, "file_path": "/a"}}     # 100 000 characters, 50 000 lines
+    line = json.dumps(ev).encode()
+    assert clip.worth_clipping(line)                                 # the compaction considers it
+    out = json.loads(clip.clip_line(line))
+    assert len(out["input"]["content"]) <= 20_100 and out["mx_clipped"] is True
+    assert out["mx_lines"]["content"] > 1 and out["input"]["file_path"] == "/a"
+    assert clip.clip_line(json.dumps(out).encode()) == json.dumps(out).encode()   # once is enough

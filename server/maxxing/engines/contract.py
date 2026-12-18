@@ -187,8 +187,13 @@ def summary(name: str, kind: str, inp: dict, server: str = "") -> str:
 def tool_use(id: str, name: str, kind: str, inp: dict | None = None, *, server: str = "", paths: Iterable[str] = (),
              summary_text: str = "", input_lines: dict | None = None, sub: bool = False) -> dict:
     """A tool call. `kind` outside TOOL_KINDS becomes "other"."""
+    from maxxing.sessions import clip           # lazy: the helper programs of the engines import this module
     inp = inp if isinstance(inp, dict) else {}
     kind = kind if kind in TOOL_KINDS else "other"
+    if input_lines is None:                     # this driver did not clip (only claude_code does): the journal
+        inp, clipped = clip.clipped_input(inp)  # never carries a whole file - clipping again an input already
+        if clipped:                             # clipped would only shorten its marker and lose the real counts
+            input_lines = clipped
     out = ev("tool_use", id=str(id or ""), name=str(name or ""), kind=kind, input=inp,
              summary=summary_text or summary(str(name or ""), kind, inp, server))
     if server:
