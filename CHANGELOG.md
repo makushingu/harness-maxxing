@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 Fixed:
+- **Claude sign-in:** the date and time a stored Claude sign-in ends, shown in Settings -> Engine, the bell and `maxxing doctor`, are now in the time zone of your workspace (Settings -> General) instead of the server's clock. The time of the last sign-in check in `maxxing doctor` too.
 - **Backup:** an image or another binary file (a screenshot in an extension's folder) no longer blocks the backup as if it held a password: random bytes after "pw:" or "pass=" are not one any more. A password written in text is still caught.
 
 ## 2.3.0 - 2026-12-18
