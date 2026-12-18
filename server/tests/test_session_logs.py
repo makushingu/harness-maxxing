@@ -685,6 +685,8 @@ def test_context_windows_are_recorded_under_a_lock(mx, monkeypatch):
     store.record_windows({"a-model": 200_000})
     assert seen                                          # the cycle runs under a lock
     assert store.known_windows()["a-model"] == 200_000
+
+
 def test_a_contract_tool_use_is_clipped_by_the_compaction():
     """clip_event only understood Claude's raw shape (`message.content` blocks): a `{"v": 2, "type":
     "tool_use", "input": {...}}` line was never shrunk, so the nightly compaction answered "unchanged" on
@@ -696,5 +698,17 @@ def test_a_contract_tool_use_is_clipped_by_the_compaction():
     assert clip.worth_clipping(line)                                 # the compaction considers it
     out = json.loads(clip.clip_line(line))
     assert len(out["input"]["content"]) <= 20_100 and out["mx_clipped"] is True
-    assert out["mx_lines"]["content"] > 1 and out["input"]["file_path"] == "/a"
+    assert out["input_lines"]["content"] > 1 and out["input"]["file_path"] == "/a"
     assert clip.clip_line(json.dumps(out).encode()) == json.dumps(out).encode()   # once is enough
+
+
+def test_a_tool_use_clipped_as_it_was_written_is_not_clipped_again():
+    """contract.tool_use already clips the input of a driver and records the real counts in input_lines:
+    the compaction clipped it a second time, its marker then gave the length of the first marker instead of
+    the size of the file."""
+    from maxxing.engines import contract
+    from maxxing.sessions import clip
+    ev = contract.tool_use("t", "Write", "write", {"content": "y\n" * 50_000, "file_path": "/a"})
+    assert ev["input_lines"]["content"] == 50_001
+    line = json.dumps(ev).encode()
+    assert clip.clip_line(line) == line
