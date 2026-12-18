@@ -4,8 +4,9 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+from datetime import datetime
 
-from maxxing import claude_auth, config, health
+from maxxing import claude_auth, config, crons, health
 from maxxing.engines import claude_doctor
 
 from conftest import wait_idle
@@ -142,7 +143,7 @@ def test_stored_sign_in_about_to_end_is_told(mx, tmp_path, monkeypatch):
     claude_auth.record(True, None, "turn", time.strftime("%Y-%m-%dT%H:%M:%S.730Z", time.gmtime(soon)))
     st = claude_auth.status()
     assert abs(st["ends_at"] - soon) < 2 and st["ok"]
-    day = time.strftime("%Y-%m-%d %H:%M", time.localtime(st["ends_at"]))
+    day = datetime.fromtimestamp(st["ends_at"], crons.tz()).strftime("%Y-%m-%d %H:%M")
     issue = next(i for i in health.collect(True)["issues"] if i["code"] == "claude_login_ends")
     assert issue["level"] == "warn" and day in issue["text"]
     c = claude_doctor.check_auth(False)

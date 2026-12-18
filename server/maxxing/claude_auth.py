@@ -177,7 +177,8 @@ def ending(st: dict, now: float | None = None) -> str | None:
     end = st.get("ends_at")
     if not st.get("ok") or not end or end - (now or time.time()) > ENDS_WARN_S:
         return None
-    return time.strftime("%Y-%m-%d %H:%M", time.localtime(end))
+    from . import crons                                  # the workspace time zone, not the server's clock
+    return datetime.fromtimestamp(end, crons.tz()).strftime("%Y-%m-%d %H:%M")
 
 
 def needs_check(now: float | None = None) -> bool:
