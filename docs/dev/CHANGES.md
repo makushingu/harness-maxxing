@@ -15,6 +15,9 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   record (same fix as 9a137ecf5 for webhooks, agents and crons). Tests
   `test_a_history_entry_holding_a_line_separator_survives_the_next_backup`,
   `test_the_last_backup_of_the_health_check_holds_a_line_separator`.
+- `agent_rooms._swap_messages` (authors follow a renamed topic / project) splits the room JSONL on `"\n"` only, not
+  `splitlines()`: `post()` writes with `ensure_ascii=False`, so a U+2028 inside a message cut it in two lines that
+  `_rewrite` then saved as two broken records. Test `test_rename_keeps_a_message_holding_a_line_separator`.
 - `backup.LEAKS` "password": the value (8+ characters, one digit, one letter) is now printable ASCII only
   (`[!#-&*-;=?-_a-~]`, the old class minus non-ASCII bytes), so compressed PNG data (`pW:\x82\xc14…`) no longer
   matches; test `test_scanner_ignores_compressed_bytes_after_a_label`. A non-ASCII password next to a label is no

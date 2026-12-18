@@ -974,7 +974,7 @@ def _swap_messages(path: str, old: str, new: str) -> None:
     others', and the page shows them without face or run)."""
     f = _state_file(path, "jsonl")
     try:
-        lines = f.read_text(errors="replace").splitlines()
+        lines = [ln for ln in f.read_text(errors="replace").split("\n") if ln]   # not splitlines: U+2028 stays inside
     except OSError:
         return
     out, changed = [], False
