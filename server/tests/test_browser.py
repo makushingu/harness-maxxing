@@ -4180,3 +4180,22 @@ def test_the_server_stopping_while_a_profile_starts_still_kills_every_browser(mo
     bs, p = asyncio.run(go())
     assert not p.browsers and sorted(killed) == ["a", "b"]
     assert all(not b.proxy.listening and b.turns["s"].child.proc.returncode == -9 for b in bs)
+
+
+def test_a_refused_upload_leaves_no_folder_in_uploads(monkeypatch, tmp_path):
+    """A copy refused for its size (413) leaves nothing behind: neither the file nor the folder made for it, that
+    unstage() never sees."""
+    import io
+    from types import SimpleNamespace
+
+    from maxxing import browser
+    from maxxing.browser import pool as pool_mod
+
+    monkeypatch.setenv("MAXXING_BROWSER_LAUNCH", "direct")
+    b = SimpleNamespace(run=tmp_path / "run" / "main")
+    ok = pool_mod.stage(b, "a.txt", data=b"hello")
+    with pytest.raises(browser.BrowserError) as e:
+        pool_mod.stage(b, "big.bin", src=io.BytesIO(b"x" * 100), limit=10)
+    assert e.value.status == 413
+    pool_mod.unstage(b, [ok])
+    assert list((b.run / "uploads").iterdir()) == []

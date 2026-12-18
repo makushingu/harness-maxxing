@@ -1497,6 +1497,7 @@ def stage(b: Browser, name: str, data: bytes | None = None, src: BinaryIO | None
                     left -= len(chunk)
                 if not left:
                     os.unlink(safe, dir_fd=d)
+                    os.rmdir(sub, dir_fd=root)          # its folder too: unstage() never sees a refused copy
                     raise browser.BrowserError(413, "upload", f"{safe} is larger than {limit // 1024 // 1024} MB.")
             else:
                 out.write(data or b"")
