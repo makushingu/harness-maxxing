@@ -7,6 +7,14 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- **A queue left by a dead turn runs again** (`sessions/service.py`, #305): `_effective` - the repair of a
+  session whose runner died - now starts a runner for the queue it left behind instead of waiting for a new
+  message (`_queue_respawn`, at most `RESPAWN_MAX = 3` tries; the count is dropped by `runner._take` when a
+  turn really starts, so a session that recovers recovers again - and a spawn that keeps failing leaves the
+  error state standing, no spawn storm). The same repair drops `held` from those messages: the summary that
+  held them died with it, and a held message was invisible - not counted in `queue`, not in `sent_items` -
+  while the thread showed it as sent and nothing would ever run it. `stop()` does the same for the `held` it
+  keeps when no runner is left to take it back. Three tests in `test_sessions.py`, failing without the fix.
 - `backup.LEAKS` "password": the value (8+ characters, one digit, one letter) is now printable ASCII only
   (`[!#-&*-;=?-_a-~]`, the old class minus non-ASCII bytes), so compressed PNG data (`pW:\x82\xc14…`) no longer
   matches; test `test_scanner_ignores_compressed_bytes_after_a_label`. A non-ASCII password next to a label is no

@@ -6,6 +6,7 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 ## Unreleased
 
 Fixed:
+- **Messages waiting in a session run again after a crash.** When a turn process died (server reboot, out of memory), the messages queued behind it stayed there until you wrote again - and one held behind a summary disappeared from view entirely. The session now starts them by itself.
 - **Backup:** an image or another binary file (a screenshot in an extension's folder) no longer blocks the backup as if it held a password: random bytes after "pw:" or "pass=" are not one any more. A password written in text is still caught.
 
 ## 2.3.0 - 2026-12-18

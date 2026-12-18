@@ -447,6 +447,51 @@ def test_dead_runner_out_of_memory_says_so(client, topic, monkeypatch):
     assert spawn.unit_end_reason("maxxing-deadbeef") == "oom"
 
 
+def test_a_queue_left_by_a_dead_turn_runs_again(client, topic, monkeypatch):
+    """#305: a turn that dies with messages waiting (crash, OOM, kill) leaves them queued with nothing ever
+    to run them - the repair starts a runner for them instead of waiting for a new message. A spawn that
+    keeps failing is tried a bounded number of times, then the error state is the truth (no spawn storm)."""
+    from maxxing.sessions import service
+    s = client.post("/api/sessions", json={"path": topic}).json()
+    store.update(s["id"], state="running", spawned_at=time.time() - 3600, pid=None,
+                 queue=[{"text": "one", "attachments": []}, {"text": "two", "attachments": []}])
+    spawned = []
+    monkeypatch.setattr(service, "_spawn", lambda sid: spawned.append(sid))
+    got = client.get(f"/api/sessions/{s['id']}").json()          # the read repairs the session
+    assert got["state"] == "error" and spawned == [s["id"]]      # ...and starts a runner for its queue
+    m = store.read(s["id"])
+    assert m["respawn_attempts"] == 1 and len(m["queue"]) == 2   # one try used, its messages still there
+    for _ in range(service.RESPAWN_MAX - 1):                     # the spawn failed: the next reads try again
+        client.get(f"/api/sessions/{s['id']}")
+    assert len(spawned) == service.RESPAWN_MAX
+    client.get(f"/api/sessions/{s['id']}")
+    assert len(spawned) == service.RESPAWN_MAX                    # the cap: a spawn that keeps failing stops
+
+
+def test_a_held_message_left_by_a_dead_summary_is_plain_again(client, topic, monkeypatch):
+    """#305: a message held behind an idle-compaction summary whose runner died is invisible - not counted
+    as waiting, not shown as sent - and never runs, although the thread shows it as sent. The repair drops
+    the flag: the summary that held it is gone with its runner."""
+    from maxxing.sessions import service
+    s = client.post("/api/sessions", json={"path": topic}).json()
+    store.update(s["id"], state="running", spawned_at=time.time() - 3600, pid=None,
+                 queue=[{"text": "mine", "attachments": [], "held": True}])
+    monkeypatch.setattr(service, "_spawn", lambda sid: None)
+    got = client.get(f"/api/sessions/{s['id']}").json()
+    assert got["queue"] == 1 and got["queue_items"][0]["text"] == "mine"   # visible: counted as waiting
+    assert store.read(s["id"])["queue"][0].get("held") is None             # the summary is gone
+
+
+def test_stop_releases_a_held_message_when_no_runner_is_left(client, topic):
+    """#305: a Stop on a session with no runner left (its summary died, or it never ran) leaves the held
+    message as a plain queued one instead of invisible for ever."""
+    s = client.post("/api/sessions", json={"path": topic}).json()
+    store.update(s["id"], state="idle", queue=[{"text": "mine", "attachments": [], "held": True}])
+    client.post(f"/api/sessions/{s['id']}/stop")
+    m = store.read(s["id"])
+    assert m["queue"] and m["queue"][0].get("held") is None
+
+
 def test_bad_path(client):
     assert client.post("/api/sessions", json={"path": "projects/nope/topics/x"}).status_code == 400
     assert client.post("/api/sessions", json={"path": "../etc"}).status_code == 400
