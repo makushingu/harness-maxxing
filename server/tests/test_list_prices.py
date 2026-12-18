@@ -138,6 +138,18 @@ def test_a_broken_kept_price_file_is_no_list_not_an_error(mx, monkeypatch, conte
     assert pricelist.cost_of("mistral/mistral-large", USAGE) == 0.0
 
 
+@pytest.mark.parametrize("row", ["bad", {"prompt": 1}, {"prompt": "x", "completion": 1, "cache_read": 1}, None, [1]])
+def test_a_hand_edited_price_row_costs_nothing_not_an_error(mx, monkeypatch, row):
+    """A fresh prices.json with one row that is not prices (edited by hand, damaged) made the cost of a turn throw
+    (TypeError, KeyError) instead of being unknown; the other rows keep their price."""
+    monkeypatch.setattr(pricelist, "_mem", {"at": 0.0, "models": None, "failed": 0.0})
+    f = pricelist._file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"at": time.time(), "models": {"m": row, "ok": {"prompt": 1, "completion": 2, "cache_read": 1}}}))
+    assert pricelist.cost("m", USAGE) == 0.0
+    assert pricelist.cost("ok", {"input": 1, "output": 1}) == 3.0
+
+
 def test_a_failed_fetch_keeps_a_fresh_list_written_meanwhile(mx, monkeypatch):
     """A fetch that failed wrote back the old list read before it, over the fresh one another process wrote while this
     one waited: every process stayed on the old prices."""

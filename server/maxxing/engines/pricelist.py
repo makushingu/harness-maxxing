@@ -118,11 +118,15 @@ def cost(model: str, usage: dict) -> float:
     """Tokens (contract.usage: fresh input, cached input, cache writes, output) of the catalogue's model `model` at list prices;
     0.0 = unknown model."""
     p = table().get(model)
-    if not p:
+    if not isinstance(p, dict) or not p:
         return 0.0
-    return round(int(usage.get("input") or 0) * p["prompt"] + int(usage.get("cache_read") or 0) * p["cache_read"]
-                 + int(usage.get("cache_write") or 0) * p.get("cache_write", p["prompt"])     # (a list kept before it)
-                 + int(usage.get("output") or 0) * p["completion"], 6)
+    try:                                         # a row edited by hand or damaged: unknown, not an error
+        prompt, completion, read = float(p["prompt"]), float(p["completion"]), float(p["cache_read"])
+        write = float(p.get("cache_write", prompt))                                       # (a list kept before it)
+    except (KeyError, TypeError, ValueError):
+        return 0.0
+    return round(int(usage.get("input") or 0) * prompt + int(usage.get("cache_read") or 0) * read
+                 + int(usage.get("cache_write") or 0) * write + int(usage.get("output") or 0) * completion, 6)
 
 
 def _direct_ids() -> list[str]:
