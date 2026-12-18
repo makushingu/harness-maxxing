@@ -102,6 +102,21 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
   held them died with it, and a held message was invisible - not counted in `queue`, not in `sent_items` -
   while the thread showed it as sent and nothing would ever run it. `stop()` does the same for the `held` it
   keeps when no runner is left to take it back. Three tests in `test_sessions.py`, failing without the fix.
+- **Three windows in a turn** (`sessions/`, #307):
+  - `service.compact_log` touches the `.compacting` marker as soon as it takes the run lock - in `dry_run`
+    too (it used to appear only after the whole log was read, and never in dry_run). A runner arriving in
+    that window failed `hold_run_lock(20s)`, found no marker and gave up in silence (`runner.run` returns 0):
+    the session stayed `running` with no runner and the message was never taken.
+  - `runner._take` clears `steer_pending` with the other flags of the previous turn. A steer arriving while
+    the runner hands its process over (`keep_proc`) survived into the next turn and ran `_steer_step` on its
+    first line: interrupted at once, truncated answer, a note for a message that never came.
+  - `runner.turn` records the end of a voice turn that fails or is stopped (`_record`, like the five other
+    error paths): state `error` used to keep the previous turn's `error`, `last_turn` and `finished_at`, so
+    the watcher reported a **died** end for that previous turn - its notifications fired again and
+    `limitretry.plan` re-evaluated a turn the user had just cancelled.
+  - Tests: `test_the_compaction_marker_exists_while_the_lock_is_held` and
+    `test_a_failed_voice_turn_records_its_own_end` (`test_sessions.py`),
+    `test_a_steer_from_a_handover_never_cuts_the_next_turn` (`test_inject.py`) - failing without the fixes.
 - `backup.LEAKS` "password": the value (8+ characters, one digit, one letter) is now printable ASCII only
   (`[!#-&*-;=?-_a-~]`, the old class minus non-ASCII bytes), so compressed PNG data (`pW:\x82\xc14…`) no longer
   matches; test `test_scanner_ignores_compressed_bytes_after_a_label`. A non-ASCII password next to a label is no

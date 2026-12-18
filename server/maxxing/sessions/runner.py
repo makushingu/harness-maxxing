@@ -500,7 +500,8 @@ class Runner:
         self.inject_pending = False                    # one meant for the previous turn: its item runs now anyway
         self.injected_refs = []
         m.pop("respawn_attempts", None)                # a turn really starts: the repair's tries count again from 0
-        m["turn_kind"] = item.get("kind") or "user"
+        self.steer_pending = False                     # a steer that arrived in a handover of the last turn: never
+        m["turn_kind"] = item.get("kind") or "user"    # cuts this one on its first line (#307)
         m["turn_refs"] = list(item.get("refs") or [])  # the caller's ids of this message (Telegram)
         # sends in a row that led to this message (maxxing sessions send): the turn's own sends are one more
         m["turn_hops"] = int((item.get("relay") or {}).get("hops") or 0)
@@ -548,6 +549,13 @@ class Runner:
         if voices:
             heard, err = self._voice(item, voices)
             if heard is None:                          # stopped, or nothing to send: no Claude call
+                # Every other path out of here records its end: without this one the state went to `error`
+                # with `error`, `last_turn` and `finished_at` still describing the turn before it, and the
+                # watcher reported a died end for THAT turn (notifications, a usage-limit retry again).
+                if err:                                # _voice already wrote its note
+                    self._record(Attempt(rc=1, stderr=err), item)
+                else:                                  # stopped by the user: an end, not an error
+                    self._record(Attempt(rc=1, stderr="", stopped=True), item)
                 return err
             item = heard
         cwd = self._cwd(cfg, meta)

@@ -490,6 +490,44 @@ def test_stop_releases_a_held_message_when_no_runner_is_left(client, topic):
     client.post(f"/api/sessions/{s['id']}/stop")
     m = store.read(s["id"])
     assert m["queue"] and m["queue"][0].get("held") is None
+def test_the_compaction_marker_exists_while_the_lock_is_held(mx, monkeypatch):
+    """#307: a runner arriving during a compaction waits on the marker (runner.run); compact_log held the
+    run lock before touching it - never in dry_run - so the runner gave up in silence and its message was
+    dropped. The marker is touched as soon as the lock is taken."""
+    from maxxing.sessions import service
+    meta = store.new_meta("", "t")
+    store.create(meta)
+    sid = meta["id"]
+    store.log_path(sid).write_text('{"v": 2, "type": "mx_user", "text": "x"}\n' * 50, encoding="utf-8")
+    seen = {}
+    real = service._log_marks
+
+    def spy(m):
+        seen["marker"] = store.compacting_path(sid).exists()   # the lock is held right here
+        return real(m)
+
+    monkeypatch.setattr(service, "_log_marks", spy)
+    service.compact_log(sid, dry_run=True)                     # the exact window: lock taken, no copy at all
+    assert seen.get("marker") is True
+
+
+def test_a_failed_voice_turn_records_its_own_end(mx, monkeypatch):
+    """#307: a transcription failure (or a Stop during it) returned from turn() without _record, unlike the
+    five other error paths: state `error` while `error`, `last_turn` and `finished_at` still described the
+    turn before it - the watcher then reported a died end for THAT turn (notifications again, a usage-limit
+    retry planned again for it)."""
+    from maxxing.sessions import runner as runner_mod
+    meta = store.new_meta("", "t")
+    store.create(meta)
+    sid = meta["id"]
+    r = runner_mod.Runner(sid)
+    monkeypatch.setattr(r, "_voice", lambda item, voices: (None, "could not transcribe"))
+    item = {"text": "", "attachments": [], "source": "web", "kind": "user",
+            "voice": [{"id": "v1", "path": "/x.ogg"}]}
+    assert r.turn(item) == "could not transcribe"
+    m = store.read(sid)
+    assert m["turns"] == 1                                     # its own end was recorded...
+    assert "could not transcribe" in (m.get("error") or "")    # ...with its own error
 
 
 def test_bad_path(client):

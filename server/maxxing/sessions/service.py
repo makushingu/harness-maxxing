@@ -1386,12 +1386,14 @@ def compact_log(sid: str, dry_run: bool = False) -> dict:
     tmp = path.with_name(f"{path.name}.compact.tmp")
     marker = store.compacting_path(sid)
     try:
+        # The lock is held, so a runner arriving now waits on this marker instead of giving up in silence
+        # (runner.run: no marker = another runner owns the session). Touch it first, in `dry_run` too - the
+        # lock is taken there as well, and until now the marker only appeared after the whole log was read.
+        marker.touch()
         if not dry_run and not _log_shrinks(path, before):   # most logs (clipped when written): no copy at all
             return {"id": sid, "status": "unchanged", "before": before, "after": before}
         if not dry_run and shutil.disk_usage(path.parent).free < before + COMPACT_FREE_MARGIN:
             return {"id": sid, "status": "no_space", "before": before, "after": before}
-        if not dry_run:
-            marker.touch()
         after = 0
         consumed = 0                                   # bytes of the log read so far
         marks = _log_marks(meta)                       # offsets kept in the session's meta: where they land after

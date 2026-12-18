@@ -21,6 +21,9 @@ Fixed:
 - **A session on another engine no longer fills the disk with its tool calls.** Only Claude Code's calls were shortened: a session writing a big file kept the whole file in its history for every call, and the nightly compaction never shrank it. Every engine's calls are shortened as they are written now, and the compaction catches the older ones too.
 - **Claude sign-in:** the date and time a stored Claude sign-in ends, shown in Settings -> Engine, the bell and `maxxing doctor`, are now in the time zone of your workspace (Settings -> General) instead of the server's clock. The time of the last sign-in check in `maxxing doctor` too.
 - **Messages waiting in a session run again after a crash.** When a turn process died (server reboot, out of memory), the messages queued behind it stayed there until you wrote again - and one held behind a summary disappeared from view entirely. The session now starts them by itself.
+- **A message sent while the logs are being compacted is no longer dropped.** The compaction held the session off without announcing itself, so the runner gave up in silence and the message was never sent. It now waits for the compaction instead.
+- **A steer that arrives as a turn hands over no longer cuts the next turn.** The next turn could be interrupted on its very first line with "Interrupted to take your new message", although nothing was steered at it.
+- **A voice message that fails to transcribe now shows its own error.** It kept the previous turn's result, and that previous turn was reported as ended twice.
 - **Backup:** an image or another binary file (a screenshot in an extension's folder) no longer blocks the backup as if it held a password: random bytes after "pw:" or "pass=" are not one any more. A password written in text is still caught.
 
 ## 2.3.0 - 2026-12-18
