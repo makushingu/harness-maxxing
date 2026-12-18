@@ -3574,6 +3574,59 @@ def test_the_window_of_the_navigator_watched_is_on_the_screen_the_others_beside_
     asyncio.run(run())
 
 
+def test_a_window_opened_while_the_windows_are_being_arranged_is_placed_too():
+    """soon() did nothing while a placing was running, and that placing worked on the windows open when it started:
+    a window opened meanwhile stayed where Chromium put it (often on the tile someone watches)."""
+    from maxxing.browser import unit, vnc
+    slow = asyncio.Event()
+
+    class Cdp:
+        def __init__(self):
+            self.bounds = {}
+            self.asked = asyncio.Event()
+
+        async def call(self, method, params=None, timeout=0, **kw):
+            if method == "Browser.getWindowForTarget":
+                if params["targetId"] == "t-a":                   # the first new window: the placing waits here
+                    self.asked.set()
+                    await slow.wait()
+                return {"windowId": {"t-me": 1, "t-a": 2, "t-b": 3}[params["targetId"]]}
+            if method == "Browser.setWindowBounds":
+                self.bounds[params["windowId"]] = params["bounds"]["left"]
+            return {}
+
+    class Watcher:
+        cdp = Cdp()
+        pages = {"t-me": {}}
+        navs = {"t-me": "me", "t-a": "session:one111", "t-b": "session:two222"}
+
+        def nav_of(self, tid):
+            return self.navs[tid]
+
+        def front(self, nav):
+            return next((t for t, n in self.navs.items() if n == nav and t in self.pages), None)
+
+    async def run():
+        w = Watcher()
+        lay = vnc.Layout(w)
+        await lay.join(1, "me")
+        assert w.cdp.bounds == {1: 0}
+        w.pages["t-a"] = {}
+        lay.soon()
+        await asyncio.wait_for(w.cdp.asked.wait(), 5)             # placing t-a
+        w.pages["t-b"] = {}                                       # a window opens meanwhile
+        lay.soon()
+        slow.set()
+        away = unit.VNC_SCREEN[0] * unit.VNC_TILES
+        for _ in range(100):
+            if 3 in w.cdp.bounds:
+                break
+            await asyncio.sleep(0.02)
+        assert w.cdp.bounds == {1: 0, 2: away, 3: away}
+
+    asyncio.run(run())
+
+
 def test_more_navigators_watched_than_tiles_the_oldest_gives_its_place(monkeypatch):
     from maxxing.browser import unit, vnc
     monkeypatch.setattr(unit, "VNC_TILES", 2)
