@@ -6,6 +6,8 @@ import os
 import time
 from datetime import datetime
 
+import pytest
+
 from maxxing import claude_auth, config, crons, health
 from maxxing.engines import claude_doctor
 
@@ -212,3 +214,44 @@ def test_doctor_accepts_claude_code_through_a_provider(mx, tmp_path, monkeypatch
     assert c["level"] == "ok" and "zai" in c["title"]
     monkeypatch.setattr(providers, "connected", lambda cfg, pid: False)
     assert claude_doctor.check_auth(False)["level"] == "fail"
+
+
+@pytest.fixture
+def utc_server():
+    """The server's own clock in UTC, so a workspace zone that differs from it shows."""
+    previous = os.environ.get("TZ")
+    os.environ["TZ"] = "UTC"
+    time.tzset()
+    yield
+    if previous is None:
+        os.environ.pop("TZ", None)
+    else:
+        os.environ["TZ"] = previous
+    time.tzset()
+
+
+def test_sign_in_end_is_told_in_the_workspace_time_zone(mx, tmp_path, monkeypatch, utc_server):
+    _creds(tmp_path, monkeypatch)
+    monkeypatch.setattr(claude_doctor, "home", lambda: tmp_path / "home")
+    config.update_config(timezone="Asia/Tokyo")
+    end = 1797000000.0                                   # 2026-12-11 14:40 UTC = 23:40 in Tokyo
+    st = {"ok": True, "ends_at": end}
+    assert claude_auth.ending(st, now=end - 86400) == "2026-12-11 23:40"
+    claude_auth.record(True, None, "turn", time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() + 86400)))
+    st = claude_auth.status()
+    tokyo = datetime.fromtimestamp(st["ends_at"], crons.tz()).strftime("%Y-%m-%d %H:%M")
+    utc = time.strftime("%Y-%m-%d %H:%M", time.gmtime(st["ends_at"]))
+    title = claude_doctor.check_auth(False)["title"]
+    assert tokyo in title and utc not in title
+
+
+def test_doctor_tells_the_last_check_in_the_workspace_time_zone(mx, tmp_path, monkeypatch, utc_server):
+    _creds(tmp_path, monkeypatch)
+    monkeypatch.setattr(claude_doctor, "home", lambda: tmp_path / "home")
+    config.update_config(timezone="Asia/Tokyo")
+    claude_auth.record(True, None, "check")
+    at = claude_auth.status()["checked_at"]
+    tokyo = datetime.fromtimestamp(at, crons.tz()).strftime("%Y-%m-%d %H:%M")
+    utc = time.strftime("%Y-%m-%d %H:%M", time.gmtime(at))
+    title = claude_doctor.check_auth(False)["title"]
+    assert f"verified {tokyo}" in title and utc not in title
