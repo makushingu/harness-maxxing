@@ -240,8 +240,9 @@ def revoke_key(kid: str) -> bool:
             return False
         data["keys"] = [k for k in data["keys"] if k["id"] != kid]
         _save(data)
-    if gone[0].get("default") and config.get_secret(VAULT_KEY, ""):
-        config.set_secret(VAULT_KEY, "")
+        value = config.get_secret(VAULT_KEY, "")     # under the lock, and only its own value: never a newer default key
+        if gone[0].get("default") and value and hmac.compare_digest(_hash(value), gone[0]["hash"]):
+            config.set_secret(VAULT_KEY, "")
     return True
 
 

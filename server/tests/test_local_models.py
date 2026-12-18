@@ -347,6 +347,27 @@ def test_a_key_revoked_by_another_process_while_the_server_saves_last_use_stays_
     assert lm.check_key(value) is None
 
 
+def test_revoke_default_racing_new_default_keeps_vault(mx, monkeypatch):
+    lm.ensure_default_key()
+    old = next(k for k in lm.list_keys() if k["default"])
+    real_get, other = config.get_secret, []
+
+    def get_secret(name, default=None):
+        if name == lm.VAULT_KEY and not other:        # revoke_key looks at the vault: a new default key is made now
+            other.append(threading.Thread(target=lm.ensure_default_key))
+            other[0].start()
+            other[0].join(1)             # done at once outside the lock; with it, it waits for the revoke
+        return real_get(name, default)
+    monkeypatch.setattr(config, "get_secret", get_secret)
+    assert lm.revoke_key(old["id"])
+    other[0].join()
+    monkeypatch.setattr(config, "get_secret", real_get)
+    new = [k for k in lm.list_keys() if k["default"]]
+    assert new and new[0]["id"] != old["id"]
+    lm.ensure_default_key()
+    assert lm.default_key_value()        # the new default key's value is still in the vault
+
+
 def test_backends_are_checked_and_listed(on):
     assert on.put("/api/local-models/backends", json={"urls": ["ftp://x"]}).status_code == 400
     r = on.put("/api/local-models/backends", json={"urls": ["http://127.0.0.1:9/v1/", "http://127.0.0.1:9"]})
