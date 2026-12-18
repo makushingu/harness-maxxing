@@ -7,6 +7,9 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `agent_rooms._swap_messages` (authors follow a renamed topic / project) splits the room JSONL on `"\n"` only, not
+  `splitlines()`: `post()` writes with `ensure_ascii=False`, so a U+2028 inside a message cut it in two lines that
+  `_rewrite` then saved as two broken records. Test `test_rename_keeps_a_message_holding_a_line_separator`.
 - `backup.LEAKS` "password": the value (8+ characters, one digit, one letter) is now printable ASCII only
   (`[!#-&*-;=?-_a-~]`, the old class minus non-ASCII bytes), so compressed PNG data (`pW:\x82\xc14…`) no longer
   matches; test `test_scanner_ignores_compressed_bytes_after_a_label`. A non-ASCII password next to a label is no
