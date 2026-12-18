@@ -244,3 +244,16 @@ def test_a_damaged_usage_file_is_kept_before_it_is_written_over(engine):
     kept = [x for x in p.parent.iterdir() if x.name.startswith(p.name + ".damaged-")]
     assert len(kept) == 1 and kept[0].read_text() == damaged
     assert lmu.summary(1)["total"]["out"] == 1
+
+
+def test_summary_window_never_skips_a_dst_day(engine, monkeypatch):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    assert engine.put("/api/settings", json={"timezone": "Europe/Paris"}).status_code == 200
+    z = ZoneInfo("Europe/Paris")
+    lmu.record("qwen3:4b", tokens_out=7, when=datetime(2026, 3, 29, 12, 0, tzinfo=z).timestamp())   # a 23 h day
+    now = datetime(2026, 4, 2, 0, 30, tzinfo=z).timestamp()                                          # 00:30, four days later
+    monkeypatch.setattr(lmu.time, "time", lambda: now)
+    u = lmu.summary(7)
+    assert [d["date"] for d in u["per_day"]] == [f"2026-03-{d}" for d in range(27, 32)] + ["2026-04-01", "2026-04-02"]
+    assert u["total"]["out"] == 7

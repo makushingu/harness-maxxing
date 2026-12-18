@@ -24,6 +24,7 @@ import logging
 import math
 import threading
 import time
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -180,8 +181,8 @@ def summary(days: int = 30) -> dict:
     days = max(1, min(DAYS, int(days)))
     data = _load()["days"]
     now = time.time()
-    wanted = [day_of(now - i * 86400) for i in range(days - 1, -1, -1)]
-    wanted = list(dict.fromkeys(wanted))                 # a DST day may repeat
+    today = date.fromisoformat(day_of(now))              # calendar days: a 23 h or 25 h (DST) day is neither skipped nor repeated
+    wanted = [(today - timedelta(days=i)).isoformat() for i in range(days - 1, -1, -1)]
     zero = dict.fromkeys(FIELDS, 0.0)
     total = dict(zero)
     per_day = {d: dict(zero) for d in wanted}
