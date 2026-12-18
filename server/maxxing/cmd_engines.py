@@ -52,10 +52,16 @@ def _configure(p) -> None:
     s.add_argument("--json", action="store_true")
 
 
+def _clock(ts: float) -> str:
+    """"14:05" in the workspace time zone (Settings -> General), as the limit retry says it, not the server's clock."""
+    from datetime import datetime
+
+    from . import crons
+    return datetime.fromtimestamp(ts, crons.tz()).strftime("%H:%M")
+
+
 def _accounts(a) -> int:
     """Never prints a credential: id, name, state."""
-    import time
-
     from . import engines
     from .engines import accounts
     w = list(a.words)
@@ -97,8 +103,7 @@ def _accounts(a) -> int:
         if not d["accounts"]:
             print("  no account (not signed in)")
         for i in d["accounts"]:
-            lim = f"  limit reached, back at {time.strftime('%H:%M', time.localtime(i['limited_until']))}" \
-                if i["limited_until"] else ""
+            lim = f"  limit reached, back at {_clock(i['limited_until'])}" if i["limited_until"] else ""
             print(f"  {i['id']}  {i['label']}{'  [active]' if i['active'] else ''}{lim}")
     return 0
 
