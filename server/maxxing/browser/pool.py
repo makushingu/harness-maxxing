@@ -570,6 +570,8 @@ class Pool:
         args = {k: v for k, v in args.items() if k != "human"} if "human" in args else args
         keyed = cdm.keyed(name, args) or (human and name in ("fill", "fill_form") and args.get("mode") != "fast")
         handed = human and name in human_mod.TOOLS
+        # type_text "fast" with a uid: the field is clicked first (the tools child's type_text has no uid)
+        click_first = args.get("uid") if name == "type_text" and not keyed else None
         if not keyed:
             args = cdm.child_args(name, args)
         staged: list[str] | None = None
@@ -613,6 +615,10 @@ class Pool:
                     else:
                         # None: the hand leaves it to the tools child (an element in a frame, covered, out of reach)
                         res = await self._human(b, t, name, args) if handed else None
+                        if res is None and isinstance(click_first, str) and click_first:
+                            r = await t.child.call("tools/call", {"name": "click",   # type: ignore[union-attr]
+                                                                  "arguments": {"uid": click_first}})
+                            res = r if r.get("isError") else None
                         if res is None:
                             res = await t.child.call("tools/call", {"name": name, "arguments": args})  # type: ignore[union-attr]
                 except RuntimeError as e:

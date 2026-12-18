@@ -3734,6 +3734,56 @@ def test_the_human_like_driving_is_asked_by_the_call_never_a_setting(mx, monkeyp
     assert handed == ["click"] and sent == [{"name": "click", "arguments": {"uid": "1_2"}}] * 2   # never "human"
 
 
+def test_type_text_fast_with_a_uid_clicks_the_field_before_typing(mx, monkeypatch):
+    """type_text mode "fast" goes to the tools child, whose type_text has no uid: the field of the uid is clicked
+    first, so the text never lands in whatever field has the focus; a failed click types nothing."""
+    from types import SimpleNamespace
+
+    from maxxing import browser
+    from maxxing.browser import pool as pool_mod, replays
+    sent: list[dict] = []
+    fail = {"click": False}
+
+    class _Child:
+        alive = True
+
+        async def call(self, method, params):
+            sent.append(params)
+            if params["name"] == "click" and fail["click"]:
+                return {"isError": True, "content": [{"type": "text", "text": "no such uid"}]}
+            return {"content": [{"type": "text", "text": "done"}]}
+
+    p = pool_mod.Pool()
+    b = SimpleNamespace(trail={}, tabs=None, watcher=None, last_use=0, pid="main")
+    t = pool_mod.Turn("sess01", f"topic:{T}")
+    t.child = _Child()
+
+    async def turn(*a):
+        return t
+
+    async def ensure(pid):
+        return b
+
+    async def nothing(*a, **k):
+        return None
+    monkeypatch.setattr(pool_mod, "read_turn", lambda sid: {"owner": f"topic:{T}", "profile": "main"})
+    monkeypatch.setattr(browser, "active_for", lambda *a, **k: True)
+    monkeypatch.setattr(browser, "profile", lambda *a, **k: {"id": "main"})
+    monkeypatch.setattr(replays, "log_action", lambda *a, **k: None)
+    for attr, fn in (("exit_ready", nothing), ("ensure", ensure), ("_turn", turn), ("_level", nothing)):
+        monkeypatch.setattr(p, attr, fn)
+    asyncio.run(p.call("sess01", "type_text", {"text": "hunter2", "uid": "1_5", "mode": "fast"}))
+    assert sent == [{"name": "click", "arguments": {"uid": "1_5"}},
+                    {"name": "type_text", "arguments": {"text": "hunter2"}}]
+    sent.clear()
+    fail["click"] = True
+    res = asyncio.run(p.call("sess01", "type_text", {"text": "hunter2", "uid": "1_9", "mode": "fast"}))
+    assert res["isError"] and sent == [{"name": "click", "arguments": {"uid": "1_9"}}]
+    sent.clear()
+    asyncio.run(p.call("sess01", "type_text", {"text": "hi", "mode": "fast"}))          # no uid: no click
+    assert sent == [{"name": "type_text", "arguments": {"text": "hi"}}]
+
+
 def test_the_human_like_hand_travels_presses_and_carries():
     import random
     from maxxing.browser import human
