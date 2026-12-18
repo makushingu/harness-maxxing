@@ -5,6 +5,9 @@ All notable changes to Harness Maxxing. Versions follow semantic versioning (the
 
 ## Unreleased
 
+New:
+- **Unharnessed, a new engine in beta.** The open source coding agent of unharnessed.dev, whose one tool is a persistent Python session, can now run Harness: install it in Settings -> Engine, select a key in Settings -> Providers (OpenRouter, Anthropic, OpenAI, Gemini, Mistral, xAI, DeepSeek or Groq) and switch. Its box *What changes with Unharnessed* says what differs: it says no cost (a budget is refused) and the Changes view does not list the files its Python wrote.
+
 Fixed:
 - **Backup:** an image or another binary file (a screenshot in an extension's folder) no longer blocks the backup as if it held a password: random bytes after "pw:" or "pass=" are not one any more. A password written in text is still caught.
 
