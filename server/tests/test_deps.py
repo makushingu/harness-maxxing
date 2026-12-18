@@ -440,6 +440,33 @@ def test_session_path_keeps_the_node_the_server_has(st, monkeypatch, tmp_path):
     assert str(st / "tools/nodejs/current/bin") not in spawn.base_env()["PATH"].split(":")
 
 
+
+def _fake_node(folder: Path) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "node").write_text("#!/bin/sh\n")
+    (folder / "node").chmod(0o755)
+    return folder / "node"
+
+
+def test_pdf_node_prefers_the_managed_node_over_an_older_system_one(st, monkeypatch, tmp_path):
+    """print_pdf.mjs needs Node.js 22 (global WebSocket): a server with an older system Node.js (Debian 12 ships 18)
+    and the managed one installed prints with the managed one, not with the first `node` of the PATH."""
+    from maxxing import cmd_video
+    managed = _fake_node(st / "tools/nodejs/current/bin")
+    monkeypatch.setenv("PATH", str(_fake_node(tmp_path / "sysbin").parent))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert cmd_video._node() == str(managed)
+
+
+def test_pdf_node_falls_back_to_the_system_node(st, monkeypatch, tmp_path):
+    from maxxing import cmd_video
+    if shutil.which("node", path="/usr/local/bin"):
+        pytest.skip("this box has a Node.js in /usr/local/bin")
+    system = _fake_node(tmp_path / "sysbin")
+    monkeypatch.setenv("PATH", str(system.parent))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert cmd_video._node() == str(system)
+
 # ---- uninstall -------------------------------------------------------------------------------------------------
 def test_uninstall_purge_removes_what_the_manifest_lists(st, tmp_path, monkeypatch):
     monkeypatch.setattr(cmd_core, "systemctl", lambda *a, timeout=60: (0, ""))

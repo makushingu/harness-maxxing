@@ -21,8 +21,11 @@ from . import cli, config
 
 
 def _node() -> str | None:
+    """The managed Node.js first (deps.toml: <state>/tools/nodejs/current), else the server's: print_pdf.mjs needs
+    Node.js 22 (global WebSocket) and base_env() keeps an older system Node.js (Debian 12 ships 18) ahead of ours."""
     from .sessions.spawn import base_env
-    return shutil.which("node", path=base_env()["PATH"])
+    managed = config.STATE / "tools" / "nodejs" / "current" / "bin"
+    return shutil.which("node", path=f"{managed}:{base_env()['PATH']}")
 
 HINT = "run `maxxing deps update` (as root) to install Node.js, Frame Maxxing, Remotion and the browser"
 FM_HINT = "run `maxxing deps update frame-maxxing` (as root)"
