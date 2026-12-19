@@ -667,3 +667,25 @@ def test_csv_export_of_a_hook_with_a_non_latin_name(client):
     assert r.status_code == 200, r.status_code
     cd = r.headers["content-disposition"]
     assert 'filename="Ventes.csv"' in cd and "filename*=UTF-8''Ventes-%E6%9D%B1%E4%BA%AC.csv" in cd
+
+
+def test_csv_export_is_streamed_page_by_page(client, monkeypatch):
+    h = client.post("/api/webhooks", json={"name": "big", "trigger": {"kind": "in", "unsigned": True},
+                                           "action": {"kind": "store", "fields": {"n": "n"}, "keep": 100}}).json()
+    webhooks._db(h["id"]).close()
+    import sqlite3
+    with sqlite3.connect(webhooks._dir("data") / f"{h['id']}.db") as c:
+        c.executemany("INSERT INTO rows(at, call, data) VALUES (?,?,?)",
+                      [(1_800_000_000 + i, "c", json.dumps({"n": i})) for i in range(7)])
+    monkeypatch.setattr(webhooks, "CSV_PAGE", 2)
+    read = []
+    real_row = webhooks._row
+    monkeypatch.setattr(webhooks, "_row", lambda hk, r: read.append(r[0]) or real_row(hk, r))
+    chunks = webhooks.data_csv_chunks(h["id"], limit=5)
+    assert next(chunks) == "id,at,n\r\n" and read == []
+    first = next(chunks)
+    assert read == [3, 4] and [line.split(",")[2] for line in first.splitlines()] == ["2", "3"]
+    rest = list(chunks)
+    assert read == [3, 4, 5, 6, 7] and len(rest) == 2
+    r = client.get(f"/api/webhooks/{h['id']}/data?format=csv")
+    assert r.status_code == 200 and [line.split(",")[2] for line in r.text.splitlines()[1:]] == ["0", "1", "2", "3", "4", "5", "6"]

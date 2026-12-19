@@ -12,7 +12,7 @@ import os
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from .. import bus, webhooks
@@ -152,9 +152,8 @@ def _attachment(name: str, ext: str) -> str:
 async def data(hid: str, after: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=1000),
                format: str = Query("json", pattern="^(json|csv)$")):
     if format == "csv":
-        text = await asyncio.to_thread(_call, webhooks.data_csv, hid)
         name = (await asyncio.to_thread(_call, webhooks.get, hid))["name"]
-        return Response(text, media_type="text/csv; charset=utf-8",
+        return StreamingResponse(webhooks.data_csv_chunks(hid), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": _attachment(name, "csv")})
     rows = await asyncio.to_thread(_call, webhooks.data, hid, after, limit)
     return {"rows": rows, "stats": await asyncio.to_thread(webhooks.data_stats, hid)}
