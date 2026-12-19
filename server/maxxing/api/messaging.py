@@ -189,7 +189,10 @@ async def new_link(cid: str):
         raise HTTPException(409, detail={"error": "not_configured", "message": "Set the app up first"})
     if not store.settings(cid)["enabled"]:             # an app turned off never reads the code
         raise HTTPException(409, detail={"error": "off", "message": "Turn the app on first"})
-    link = await asyncio.to_thread(store.new_link, cid)
+    try:
+        link = await asyncio.to_thread(store.new_link, cid)
+    except store.StateUnreadable as e:
+        raise HTTPException(409, detail={"error": "state_unreadable", "message": str(e)}) from None
     if running() and cid not in core().channels:
         await core().start_channel(cid)
     return link

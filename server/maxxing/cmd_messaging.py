@@ -55,7 +55,11 @@ def _handler(a) -> int:
         print(f"{name} is off: turn it on first (maxxing messaging on {a.app}).")
         return 1
     if a.mx_cmd == "link":
-        link = store.new_link(a.app)
+        try:
+            link = store.new_link(a.app)
+        except store.StateUnreadable as e:
+            print(f"No code: {e}. A copy was kept next to it.")
+            return 1
         left = int(link["expires"] - time.time()) // 60
         print(f"Send this code to the {name} bot in a private conversation (valid {left} min): {link['code']}")
         return 0
