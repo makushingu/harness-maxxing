@@ -521,3 +521,20 @@ def test_a_failed_first_send_to_an_outside_member_starts_afresh_next_time(client
     assert R not in st.get("sessions", {}) and "s1" not in st["turns"]
     assert agent_rooms._start(P, R, item, st, g) == "s2"       # a new session, with the group's header
     assert len(made) == 2 and sent[-1][0] == "s2"
+
+
+def test_the_end_of_a_stopped_turn_does_not_take_the_next_answer(client, topic, monkeypatch):
+    # Stop during @writer's turn in s1, then "@writer Y" is sent to s1 while the stopped turn still settles
+    _setup(client)
+    P = "projects/acme/groups/team"
+    monkeypatch.setattr(agent_rooms, "pump", lambda path: None)
+    agent_rooms._write_state(P, {"current": {"path": W, "session": "s1", "at": 1000.0, "origin": "o2", "wave": 1},
+                                 "origin": "o2", "turns": {"s1": {"outside": False}}, "sessions": {W: "s1"}})
+    agent_rooms.on_turn_end(P, W, "s1", "partial answer to X AT @reviewer", True, 0.0, at=990.0)
+    st = agent_rooms._read_state(P)
+    assert st["current"]["session"] == "s1" and not st.get("queue") and not st.get("replies")
+    agent_rooms.on_turn_end(P, W, "s1", "ANSWER TO Y", True, 0.0, at=1001.0)
+    assert [m["text"] for m in agent_rooms.room(P) if m["author"] == W] == ["partial answer to X AT @reviewer",
+                                                                             "ANSWER TO Y"]
+    st = agent_rooms._read_state(P)
+    assert st["current"] is None and st["replies"] == 1
