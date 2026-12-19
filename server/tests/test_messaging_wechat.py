@@ -398,3 +398,18 @@ async def test_damaged_state_file_never_stops_receiving(ilink):
     assert ilink.of("sendmessage")[-1]["msg"]["context_token"] == "CTX9"
     await ch.stop()
     assert p.read_text().startswith('{"cursor": "C0"')                        # never written over
+
+
+async def test_msgs_that_is_not_a_list_never_stops_receiving(ilink):
+    """A getupdates answer whose msgs is not a list is skipped: the long poll goes on to the next batch."""
+    connected()
+    nxt = {"message_id": 301, "from_user_id": "u@im.wechat", "message_type": 1,
+           "item_list": [{"type": 1, "text_item": {"text": "next poll"}}]}
+    ilink.updates = [{"ret": 0, "msgs": 5, "get_updates_buf": "C1"},
+                     {"ret": 0, "msgs": [nxt], "get_updates_buf": "C2"}]
+    core = StubCore()
+    ch = wechat.WeChatChannel(core)
+    await ch.start()
+    await until(lambda: [i.text for i in core.received] == ["next poll"])
+    assert ch.health()["state"] != "failed"
+    await ch.stop()
