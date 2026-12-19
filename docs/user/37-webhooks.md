@@ -101,7 +101,7 @@ NFC tag can start the Shortcut or the task. Harness gives you the exact steps fo
 ## Good to know
 
 - **Limits**: a body of 1 MB by default (up to 50 MB per webhook, 20 MB for a phone), 20 files, 120 calls a minute per
-  webhook (then `429`). Calls run one at a time by default; when 50 are already waiting, the service gets `503`
+  webhook, wrong keys and signatures included (then `429`). Calls run one at a time by default; when 50 are already waiting, the service gets `503`
   with *Retry-After* and sends it again later. A caller that waits for the result waits 30 seconds at most (then
   `504`; the work goes on), and 4 callers can wait at once.
 - **Nothing is lost**: a call is written down before it runs; if the server restarts, it is resumed. A delivery that a

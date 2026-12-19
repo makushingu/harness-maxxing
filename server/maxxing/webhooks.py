@@ -856,15 +856,13 @@ def receive(token: str, method: str, headers: dict, query: dict, body: bytes,
         return {"status": 405, "json": {"error": "method_not_allowed", "allowed": t["methods"]}}
     if len(body) > t["max_mb"] * MB:
         return {"status": 413, "json": {"error": "too_big"}}
-    if not s.get("secret") and _limited(h["id"]):
+    if _limited(h["id"]):              # before the key / signature check: wrong keys count too (no guessing)
         return {"status": 429, "json": {"error": "rate_limited"}, "retry_after": 60}
     bad = _check_auth(h, s, headers, query, body)
     if bad:
         return {"status": bad[0], "json": bad[1]}
     if t["source"] == "phone" and s.get("secret"):       # the access key of ?key= is not data: never stored nor passed on
         query = {k: v for k, v in query.items() if k != "key"}
-    if s.get("secret") and _limited(h["id"]):
-        return {"status": 429, "json": {"error": "rate_limited"}, "retry_after": 60}
     from . import feed, feedhooks
     low = {k.lower(): v for k, v in headers.items()}
     claim = None
