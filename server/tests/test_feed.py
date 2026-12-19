@@ -669,3 +669,20 @@ def test_load_more_cursor_keeps_the_date_shown_when_its_alert_repeats(client, mx
     # an older client sends the id alone: still accepted
     old = client.get("/api/feed", params={"limit": 3, "before": p2["events"][0]["id"]}).json()["events"]
     assert [e["title"] for e in old] == ["sale 1", "sale 0"]
+
+
+def test_mark_all_read_reads_the_open_alerts_at_once(mx, monkeypatch):
+    """Mark all as read with many open alerts: not one connection and one settings read per alert (3,000 = 4 s)."""
+    for i in range(30):
+        feed.post(f"Request {i}", source="agents", ref=f"x:{i}", actions=[{"id": "ok"}], notify=False)
+    calls = {"get": 0, "settings": 0}
+    real_get, real_settings = feed.get, feed.settings
+    monkeypatch.setattr(feed, "get", lambda i: calls.__setitem__("get", calls["get"] + 1) or real_get(i))
+    monkeypatch.setattr(feed, "settings", lambda: calls.__setitem__("settings", calls["settings"] + 1)
+                        or real_settings())
+    out = []
+    monkeypatch.setattr(feed, "_alert_out", lambda ev, new, s=None: out.append(ev) or True)
+    assert feed.mark_read(everything=True) == 0
+    assert sorted(e["title"] for e in out) == sorted(f"Request {i}" for i in range(30))
+    assert all(e["read"] == 1 for e in out)
+    assert calls["get"] == 0 and calls["settings"] <= 1, calls

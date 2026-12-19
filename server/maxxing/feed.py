@@ -463,12 +463,12 @@ def act(event_id: int, action: str, by: str = "web") -> dict:
     return get(event_id) or ev
 
 
-def _alert_out(ev: dict, new: bool) -> bool:
+def _alert_out(ev: dict, new: bool, s: dict | None = None) -> bool:
     """Hand an alert to Telegram's `post_alert` / `update_alert` when that bridge has them (in a thread: never blocks
     the caller). False when it does not: the caller keeps the older way. The other messaging apps get it too."""
     try:
         from .messaging import notify as mx
-        mx.feed_alert({**ev, "telegram": _alert_rule(ev)}, new)
+        mx.feed_alert({**ev, "telegram": _alert_rule(ev, s)}, new)
     except Exception:  # noqa: BLE001 - the other apps are optional
         log.exception("feed: messaging alert failed")
     try:
@@ -478,7 +478,7 @@ def _alert_out(ev: dict, new: bool) -> bool:
     fn = getattr(gateway, "post_alert" if new else "update_alert", None)
     if fn is None:
         return False
-    out = {**ev, "telegram": _alert_rule(ev)}
+    out = {**ev, "telegram": _alert_rule(ev, s)}
 
     def run() -> None:
         try:
@@ -492,11 +492,11 @@ def _alert_out(ev: dict, new: bool) -> bool:
     return True
 
 
-def _alert_rule(ev: dict) -> str:
+def _alert_rule(ev: dict, s: dict | None = None) -> str:
     """How Telegram should post an alert: an agent waiting for an answer is always loud, the rest follows the rules."""
     if (ev.get("ref") or "").startswith(ASKS):
         return "loud"
-    s = settings()
+    s = s or settings()
     return rule_for(ev["source"], ev["level"], s) if s["telegram"] else "off"
 
 
@@ -712,10 +712,14 @@ def mark_read(ids: list[int] | None = None, source: str | None = None, everythin
             out = [r[0] for r in c.execute("SELECT id FROM events WHERE read=0 AND ref IS NOT NULL "
                                            "AND resolved IS NULL" + where, args)]
             c.execute("UPDATE events SET read=1 WHERE read=0" + where, args)
+        # the alerts read, in one query per 500 (not one connection each: 3,000 open alerts took seconds)
+        read = [_row(r) for i in range(0, len(out), 500) for r in c.execute(
+            f"SELECT * FROM events WHERE id IN ({','.join('?' * len(out[i:i + 500]))}) ORDER BY id",
+            out[i:i + 500])]
     bus.invalidate("feed")
-    read = [ev for ev in map(get, out) if ev]
+    s = settings() if read else None
     for ev in read:
-        _alert_out(ev, new=False)
+        _alert_out(ev, new=False, s=s)
     _agent_failures_read(read)
     return unread_count()
 
