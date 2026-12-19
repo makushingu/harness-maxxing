@@ -32,7 +32,7 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .. import bus, config
 from . import CHANNELS, adapter_class, store
@@ -60,6 +60,14 @@ _CMD = re.compile(r"^[/!]([a-zA-Z]{2,10})(?:@\S+)?(?:\s+(.*))?$", re.S)
 def _service():
     from ..sessions import service
     return service
+
+
+async def _remember(fn: Callable[..., Any], *args: Any) -> Any:
+    """A write of the app's memory (last session, bindings, places) that never stops a message: with a damaged
+    messaging/<id>.json (kept as it is, StateUnreadable) the message still reaches its session (None is returned)."""
+    with contextlib.suppress(store.StateUnreadable):
+        return await asyncio.to_thread(fn, *args)
+    return None
 
 
 def _lang() -> str:
@@ -325,7 +333,7 @@ class Core:
                 out.append(s)
             k += 1
         if bind and out:
-            await asyncio.to_thread(store.bind, ch.id, chat, [s.msg_id for s in out], bind)
+            await _remember(store.bind, ch.id, chat, [s.msg_id for s in out], bind)
         if choice:
             self._choices[(ch.id, chat)] = (time.time(), choice, [s.msg_id for s in out], False)
         elif out and (got := self._choices.get((ch.id, chat))) and not got[3]:
@@ -481,7 +489,7 @@ class Core:
         path = default_path() if path is None else path
         s = await asyncio.to_thread(svc.create_session, path, source=ch.id, title=title or None,
                                     auto_title=not title)
-        await asyncio.to_thread(store.set_last, ch.id, inc.chat, s["id"])
+        await _remember(store.set_last, ch.id, inc.chat, s["id"])
         if take and inc.thread and ch.caps.threads:
             # written in a thread / channel: it becomes the session's (simple mode: a thread = a session; places on:
             # a channel the user made becomes the session's place). The places of the reports stay theirs; /new in
@@ -489,8 +497,8 @@ class Core:
             # going back to simple mode never closes a thread the user made.
             got = await asyncio.to_thread(store.place_of, ch.id, inc.thread)
             if got is None or got[0] == "session":
-                await asyncio.to_thread(store.set_thread, ch.id, s["id"], inc.chat, inc.thread, s.get("title") or "",
-                                        None, ch.place_kind or "")
+                await _remember(store.set_thread, ch.id, s["id"], inc.chat, inc.thread, s.get("title") or "",
+                                None, ch.place_kind or "")
         return s
 
     async def _converse(self, ch: Channel, inc: Incoming, sid: str, text: str) -> None:
@@ -526,7 +534,7 @@ class Core:
         if inc.quote and not inc.thread:
             q = inc.quote.strip()
             text = f"> {q[:500]}{'…' if len(q) > 500 else ''}\n\n{text}"
-        t = await asyncio.to_thread(store.wrote, ch.id, inc.chat, inc.msg_id, sid)
+        t = await _remember(store.wrote, ch.id, inc.chat, inc.msg_id, sid)
         ref = secrets.token_hex(6)
         chat, thread = inc.chat, inc.thread
         places = ch.caps.threads and places_on(ch)
@@ -868,7 +876,7 @@ class Core:
         s = await asyncio.to_thread(_service().get_session, sid)
         if not s:
             return
-        await asyncio.to_thread(store.set_last, ch.id, chat, sid)
+        await _remember(store.set_last, ch.id, chat, sid)
         md = w("opened", _lang(), title=s.get("title") or "…")
         got = await self.sync.ensure_place(ch.id, sid) if ch.caps.threads and places_on(ch) else None
         if got:                                        # places on: the session goes on in its own place
