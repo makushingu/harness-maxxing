@@ -152,3 +152,9 @@ def test_password_names_with_a_prefix_are_redacted():
     assert logs.redact("DB_PASSWORD=x") == "DB_PASSWORD=<redacted>"
     for plain in ("PASSWORD_FILE=/run/secrets/db", "mypassword=reset", "db_password: required"):
         assert logs.redact(plain) == plain, plain
+
+
+def test_url_password_without_a_user_is_redacted():
+    assert logs.redact("REDIS_URL=redis://:fake-Pass-123@redis:6379/0") == "REDIS_URL=redis://:<redacted>@redis:6379/0"
+    for plain in ("http://:8080/x", "see https://host:8443/a@b", "ws://:9000"):
+        assert logs.redact(plain) == plain, plain

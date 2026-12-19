@@ -45,8 +45,9 @@ _PATTERNS = [
     # JSON Web Tokens; "_" and "-" are in the token's alphabet: with _NB every "-eyJ" of a long run rescans to its end
     (re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+"), "<jwt>"),
     (re.compile(r"(?i)(\bbasic\s+)([A-Za-z0-9+/]{8,}={0,2})"), _basic),                        # Basic auth
-    # user:pass@ in a URL; the scheme is bounded: an unbounded one rescans the whole run from every "a." or "a-" in it
-    (re.compile(r"(?i)(\b[a-z][a-z0-9+.-]{0,63}://[^\s:/@'\"]+:)[^\s@/'\"]+(@)"), r"\1<redacted>\2"),
+    # user:pass@ (or :pass@, REDIS_URL) in a URL; the scheme is bounded: an unbounded one rescans the whole run from
+    # every "a." or "a-" in it
+    (re.compile(r"(?i)(\b[a-z][a-z0-9+.-]{0,63}://[^\s:/@'\"]*:)[^\s@/'\"]+(@)"), r"\1<redacted>\2"),
     # "password": "..." / password=... / DB_PASSWORD=... ; never "password: <word>" (prose: "password: reset link sent")
     (re.compile(r"""(?i)(["']?(?<![A-Za-z0-9])(?:password|passwd|client_secret)["']?\s*(?:=\s*["']?|:\s*["']))[^"'\s&,}]+"""),
      r"\1<redacted>"),
