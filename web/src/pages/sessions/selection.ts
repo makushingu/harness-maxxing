@@ -7,8 +7,12 @@ import { loadGroups } from '@/i18n'
 type Sel = { ids: string[]; anchor: string | null }
 export const useSessionSelection = create<Sel>(() => ({ ids: [], anchor: null }))
 
+/** The last click: only the last Ctrl / Shift + click applies once the texts are loaded, and none after a plain one. */
+let picks = 0
+
 /** A plain click: the row is where the next Ctrl + click starts; nothing stays picked. */
 export function setAnchor(id: string) {
+  picks++ // a range still waiting for its texts is dropped, even when this click changes nothing (its row is the anchor)
   const s = useSessionSelection.getState()
   if (s.anchor !== id || s.ids.length) useSessionSelection.setState({ anchor: id, ids: [] })
 }
@@ -20,9 +24,6 @@ export function clearSelection() {
 /** The live session rows shown, in order (archived rows are not picked: the bar acts on live sessions). */
 const rowsOf = (from: HTMLElement) =>
   [...(from.closest('[role="tree"]') ?? document).querySelectorAll<HTMLElement>('[data-session-row]:not([data-archived])')].map((el) => el.dataset.sessionRow!)
-
-/** The last Ctrl / Shift + click: only it applies once the texts are loaded. */
-let picks = 0
 
 /** Ctrl / Shift + click on a session row: every row from the starting one to this one, in the order shown. */
 export async function pickRange(id: string, from: HTMLElement) {

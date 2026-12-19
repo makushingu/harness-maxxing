@@ -2503,6 +2503,28 @@ def test_the_last_shift_click_wins_while_the_selection_texts_load(tmp_path):
     assert out == [["a", "b", "c", "d", "e"], ["a", "b", "c", "d", "e", "y"]]
 
 
+def test_a_plain_click_on_the_starting_row_while_the_texts_load_drops_the_range(tmp_path):
+    out = _run_ts_stubbed(tmp_path, WEB / "pages/sessions/selection.ts", """
+      const tree = { querySelectorAll: () => ['a', 'b', 'c'].map((r) => ({ dataset: { sessionRow: r } })) }
+      const row = { closest: () => tree }
+      const S = m.useSessionSelection
+      m.setAnchor('a')
+      const p1 = m.pickRange('c', row)
+      m.setAnchor('a')                                   // a plain click on the starting row before the texts are loaded
+      globalThis.release(); await p1
+      return [S.getState().ids, S.getState().anchor]""",
+                          prelude="let gate\nglobalThis.loaded = new Promise((r) => (gate = r))\n"
+                                  "globalThis.release = () => gate()\n",
+                          swap={"import { create } from 'zustand'\n": """const create = (init: any) => {
+  let state = init(); const store: any = () => state
+  store.getState = () => state
+  store.setState = (p: any) => { state = { ...state, ...p } }
+  return store
+}
+""", "import { loadGroups } from '@/i18n'\n": "const loadGroups = (_: string[]) => (globalThis as any).loaded.then(() => undefined)\n"})
+    assert out == [[], "a"]
+
+
 def test_a_topic_server_hides_the_project_one_of_the_same_name_as_claude_code_does(tmp_path):
     out = _run_ts(tmp_path, WEB / "features/mcp/visible.ts", """
       const srv = (name, scope, rel, state) => ({ name, scope, state, type: 'http', where: { rel } })
