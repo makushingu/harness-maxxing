@@ -907,7 +907,8 @@ def on_turn_end(path: str, member: str, sid: str, text: str, ok: bool, cost: flo
         # same member while the stopped turn was settling): posted, hands over to nobody, the group still waits
         older = mine and at is not None and at < float(cur.get("at") or 0)
         mine = mine and not older
-        if mine or cur.get("path") == member and not older:
+        # the same member's other session (an older one, ended late after New topic): freed only if not running
+        if mine or cur.get("path") == member and not older and not _alive(cur):
             st["current"] = None
         g = load(path)
         t = (text or "").strip()

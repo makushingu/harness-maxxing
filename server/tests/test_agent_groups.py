@@ -538,3 +538,15 @@ def test_the_end_of_a_stopped_turn_does_not_take_the_next_answer(client, topic, 
                                                                              "ANSWER TO Y"]
     st = agent_rooms._read_state(P)
     assert st["current"] is None and st["replies"] == 1
+
+
+def test_a_late_end_of_an_older_session_of_the_member_keeps_its_turn(client, topic, monkeypatch):
+    # New topic stopped s1 and emptied the sessions; the next message started s2 for the same member
+    _setup(client)
+    P = "projects/acme/groups/team"
+    monkeypatch.setattr(agent_rooms, "pump", lambda path: None)
+    agent_rooms._write_state(P, {"current": {"path": W, "session": "s2", "at": 1e12, "origin": "o", "wave": 1},
+                                 "origin": "o", "turns": {"s2": {"outside": False}}, "sessions": {W: "s2"}})
+    agent_rooms.on_turn_end(P, W, "s1", "late answer before New topic", True, 0.0)
+    assert agent_rooms._read_state(P)["current"]["session"] == "s2"
+    assert not [m for m in agent_rooms.room(P) if m["author"] == W]
