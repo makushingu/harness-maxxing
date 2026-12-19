@@ -99,8 +99,15 @@ export function useMemoryReviewAction() {
 export function useCompactMemory() {
   return useMut(() => api.post<{ session: Session }>('/api/memory/compact'), { invalidate: [qk.sessions.all, qk.workspace] })
 }
-export function useUsage(enabled = true, poll = false, engine = "") {
-  return useQuery({ queryKey: engine ? [...qk.system.usage, engine] : qk.system.usage, queryFn: () => api.get<UsagePayload>(engine ? `/api/usage?engine=${encodeURIComponent(engine)}` : "/api/usage"), enabled, staleTime: 60_000, refetchInterval: poll ? 60_000 : false })
+export function useUsage(enabled = true, poll = false, engine = '', model = '') {
+  const params = new URLSearchParams()
+  if (engine) params.set('engine', engine)
+  if (model) params.set('model', model)
+  return useQuery({
+    queryKey: engine || model ? [...qk.system.usage, engine, model] : qk.system.usage,
+    queryFn: () => api.get<UsagePayload>(engine || model ? `/api/usage?${params}` : '/api/usage'),
+    enabled, staleTime: 60_000, refetchInterval: poll ? 60_000 : false,
+  })
 }
 export function useServiceAction() {
   return useMut(({ name, action }: { name: string; action: ServiceAction }) => api.post<Ok>(`/api/system/services/${seg(name)}/${action}`), {

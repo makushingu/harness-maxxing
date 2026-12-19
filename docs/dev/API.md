@@ -524,7 +524,7 @@ the capabilities, for an engine it has no translated text for).
 | PATCH | `/api/engines/{id}/accounts/{aid}` | `{label}` | the same object · `400 invalid` (empty), `404 not_found` |
 | DELETE | `/api/engines/{id}/accounts/{aid}` | – | the same object - removes it (the active one: another takes its place; the last one: signed out); `aid` = `pending` cancels an "Add an account" · `404 not_found` |
 
-Bus topic `engines` (also on a provider change). `/api/usage` accepts an optional `engine` override for the focused session. For ChatGPT, `engine.plan_usage` contains the last reported `{windows: [{minutes, pct, resets_at}], plan, seen_at}` or null. The response includes `engine`: the active engine and what pays its default model, `{id, label, model, provider, provider_label, quota}` (`provider` `claude` = the Claude plan of the same payload; `openrouter` = `quota` `{used, limit, remaining}` in dollars of the selected key, `limit` / `remaining` null without a limit; another provider: `quota` null).
+Bus topic `engines` (also on a provider change). `/api/usage` accepts optional `engine` and `model` overrides for the focused session. For ChatGPT, `engine.plan_usage` contains the last reported `{windows: [{minutes, pct, resets_at}], plan, seen_at}` or null. The response includes `engine`: the active engine and what pays its default model, `{id, label, model, provider, provider_label, quota}` (`provider` `claude` = the Claude plan of the same payload; `openrouter` = `quota` `{used, limit, remaining}` in dollars of the selected key, `limit` / `remaining` null without a limit; another provider: `quota` null).
 
 ## Providers
 `maxxing/providers.py` + `api/providers.py`: who the models are paid to (a subscription its engine signs in to, or an

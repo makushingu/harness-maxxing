@@ -574,16 +574,19 @@ def usage(force: bool = False) -> dict:
     return {**_usage_any(force), "plan": claude_auth.plan_name()}
 
 
-def engine_usage(engine: str = "") -> dict:
-    """The active engine and what pays its default model (the sidebar's quota): `provider` "claude" = the Claude
-    plan above; "openrouter" = the credits of the selected key ({used, limit, remaining} in dollars); another
-    provider = nothing to show (`quota` None)."""
+def engine_usage(engine: str = "", model: str = "") -> dict:
+    """Resolve the focused session's provider, falling back to the configured engine and model.
+    ChatGPT reports plan windows, Claude uses the top-level plan and OpenRouter reports key credits."""
     from . import engines, providers
     cfg = config.load_config()
     eng = engine if engines.usable(engine) else engines.active(cfg)
-    model = engines.settings_of(cfg, eng)["model"]
+    if not model or not engines.model_fits(eng, model):
+        model = engines.settings_of(cfg, eng)["model"]
     via = engines.provider_of(model)
-    if not via:
+    if via and (providers.get(via) or {}).get("kind") == "subscription":
+        # A custom provider prefix is not a sign-in to another engine's subscription.
+        pid = ""
+    elif not via:
         pid = _own_provider(cfg, eng)
     else:
         pid = via
@@ -602,6 +605,8 @@ def _own_provider(cfg: dict, eng: str) -> str:
     key when one is selected (Codex on an OpenAI key: "openai", never "ChatGPT subscription"), else the subscription
     (to sign in to)."""
     from . import engines, providers
+    if eng == engines.DEFAULT:
+        return providers.billing(cfg, eng)
     subs = [p["id"] for p in providers.for_engine(eng) if p["kind"] == "subscription"]
     keys = [p["id"] for p in providers.for_engine(eng)
             if p["kind"] == "key" and not (p.get("anthropic") or p.get("openai")) and providers.connected(cfg, p["id"])]

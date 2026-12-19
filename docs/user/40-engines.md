@@ -50,9 +50,9 @@ Code runs on your Claude subscription, and also on OpenRouter models with an Ope
   and the Sandbox).
 - Unsure: stay on Claude Code. You can look at the other engines and switch back at any time.
 
-The sidebar follows the focused session’s engine. On a ChatGPT subscription, Codex shows the percentages used
-over five hours and a week when reported by a turn. Hover over the indicator for reset times. API keys have no
-subscription gauges.
+The sidebar and the Windows layout follow the focused session's engine and model. On a ChatGPT subscription, Codex shows the percentages used
+over five hours and a week when reported by a turn. Hover over the indicator for reset times. For OpenRouter, the sidebar shows the key's remaining credit or spending, with a percentage when the key
+has a positive spending limit. Other API keys show the provider and model without a subscription percentage.
 
 ## What changes with a Beta engine
 

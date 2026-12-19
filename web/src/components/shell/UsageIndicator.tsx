@@ -14,7 +14,7 @@ function useFocusedUsage() {
   const sessions = useMatch('/sessions/*')
   const col = useSessionsUI((s) => s.cols.find((c) => c.key === s.focused))
   const { data: session } = useSessionSeeded(sessions && col?.kind === 'session' ? col.id : null)
-  return useUsage(true, true, session?.engine_choice)
+  return useUsage(true, true, session?.engine_choice, session?.model)
 }
 
 function usePlanUsage(payload?: UsagePayload) {
@@ -69,14 +69,21 @@ function usePlanRing(payload?: UsagePayload) {
 }
 
 export function useFocusedRing() {
-  return usePlanRing(useFocusedUsage().data)
+  const { data } = useFocusedUsage()
+  const plan = usePlanRing(data)
+  const pct = creditPercent(data?.engine?.quota)
+  return pct == null ? plan : { main: { label: data?.engine?.provider_label, pct, tone: tone({ pct }) }, second: null }
+}
+
+function creditPercent(q?: NonNullable<UsagePayload['engine']>['quota']) {
+  return q && q.limit != null && q.limit > 0 && Number.isFinite(q.used) ? used({ pct: 100 * q.used / q.limit }) : null
 }
 
 /** Plan usage as a ring: the main window's arc with its percentage counting in the centre, an optional thin
  *  inner arc (the week). Arcs glide (500 ms) and change colour smoothly (70 % warning, 90 % critical), the ring pops
  *  once when the main level changes; all instant under reduced motion. Presentational: see `useFocusedRing`. */
 function PlanRing({
-  codex,
+  showMark = false,
   pct,
   tone: mainTone,
   second,
@@ -84,7 +91,7 @@ function PlanRing({
   label,
   className,
 }: {
-  codex: boolean
+  showMark?: boolean
   pct: number
   tone: MeterTone
   /** a thin inner ring (the week) */
@@ -107,7 +114,7 @@ function PlanRing({
         {second && <RingArc r={r2} width={w2} pct={second.pct} tone={second.tone} size={size} />}
       </svg>
       {/* Claude's sparkle as a faint watermark behind the figure */}
-      {!codex && <ClaudeMark className="mx-claude-mark absolute" style={{ width: Math.round(size * 0.52), height: Math.round(size * 0.52) }} />}
+      {showMark && <ClaudeMark className="mx-claude-mark absolute" style={{ width: Math.round(size * 0.52), height: Math.round(size * 0.52) }} />}
       <span
         aria-hidden
         className={cn('relative font-semibold tabular-nums leading-none transition-colors duration-[400ms] ease-out motion-reduce:transition-none', mainTone ? toneText(mainTone) : 'text-foreground')}
@@ -150,10 +157,11 @@ export function ClaudeStatus({ collapsed }: { collapsed?: boolean }) {
 function EngineQuota({ e, collapsed }: { e: NonNullable<UsagePayload['engine']>; collapsed?: boolean }) {
   const t = useT()
   const q = e.quota
-  const pct = q && q.limit ? Math.min(100, Math.max(0, Math.round((q.used / q.limit) * 100))) : null
+  const pct = creditPercent(q)
   const usd = (n: number) => '$' + n.toFixed(2)
-  const detail = q ? (q.remaining != null ? t('providers.left', { left: usd(q.remaining) }) : t('providers.spent', { used: usd(q.used) })) : e.model || ''
-  const heading = `${e.label} · ${e.provider_label}`
+  const credit = q ? (q.remaining != null ? t('providers.left', { left: usd(q.remaining) }) : t('providers.spent', { used: usd(q.used) })) : e.model || ''
+  const detail = pct == null ? credit : `${pct}% · ${credit}`
+  const heading = e.provider_label ? `${e.label} · ${e.provider_label}` : e.label
   return (
     <Tooltip content={<span className="grid gap-1 text-xs"><span className="font-medium">{heading}</span>{detail && <span>{detail}</span>}</span>} side="right">
       <Link
@@ -165,10 +173,9 @@ function EngineQuota({ e, collapsed }: { e: NonNullable<UsagePayload['engine']>;
           collapsed && 'w-11 justify-center px-0',
         )}
       >
-        <svg viewBox="0 0 40 40" className="size-10 shrink-0 -rotate-90" aria-hidden>
+        {pct != null ? <PlanRing pct={pct} tone={tone({ pct })} /> : <svg viewBox="0 0 40 40" className="size-10 shrink-0 -rotate-90" aria-hidden>
           <circle cx="20" cy="20" r="16" fill="none" strokeWidth="4" className="stroke-muted" />
-          {pct != null && <circle cx="20" cy="20" r="16" fill="none" strokeWidth="4" strokeLinecap="round" className={pct >= 90 ? 'stroke-destructive' : pct >= 70 ? 'stroke-warning' : 'stroke-primary'} strokeDasharray={`${Math.max(2, (pct / 100) * 100.5)} 100.5`} />}
-        </svg>
+        </svg>}
         {!collapsed && (
           <span className="mx-side-reveal grid h-9 min-w-0 flex-1 content-center gap-0.5 leading-tight">
             <span className="truncate text-[13px] font-medium text-foreground">{heading}</span>
@@ -205,7 +212,7 @@ function PlanStatus({ c, collapsed }: { c: NonNullable<ReturnType<typeof usePlan
           collapsed && 'w-11 justify-center px-0',
         )}
       >
-        <PlanRing codex={c.codex} pct={c.main.pct} tone={c.main.tone} second={c.second} size={40} />
+        <PlanRing showMark={!c.codex} pct={c.main.pct} tone={c.main.tone} second={c.second} size={40} />
         {!collapsed && (
           <span className="mx-side-reveal grid h-9 min-w-0 flex-1 content-center gap-0.5 leading-tight">
             <span className="truncate text-[13px] font-medium text-foreground">{heading}</span>

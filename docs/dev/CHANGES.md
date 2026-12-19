@@ -7,6 +7,9 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `GET /api/usage` accepts an engine and model for the focused session. Resolve the provider before showing
+  Claude or Codex plan windows or OpenRouter credit. Cache the readings separately for each selection.
+
 - `cmd_engines._accounts`: the "back at HH:MM" of a limited account goes through `_clock()` =
   `datetime.fromtimestamp(ts, crons.tz())` (was `time.localtime`, the server clock), as `sessions/limitretry.py`.
   Test `test_the_cli_tells_when_a_limit_ends_in_the_workspace_time_zone`.

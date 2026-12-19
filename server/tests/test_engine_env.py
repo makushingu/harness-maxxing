@@ -365,3 +365,39 @@ def test_an_approved_mcp_json_reaches_other_engines_without_a_claude_json(claude
     (folder / ".claude" / "settings.json").write_text(json.dumps({"enabledMcpjsonServers": ["projecttools"]}))
     out, _ = mcp_bridge.servers(contract.TurnSpec(session="s", cwd=str(folder)), str(folder), "grok")
     assert out.get("projecttools", {}).get("command") == "pt-mcp", out
+
+
+@pytest.mark.parametrize("engine", [e for e in engines.registry() if engines.usable(e)])
+def test_sidebar_follows_each_engines_session_provider(mx, monkeypatch, engine):
+    credits = {"used": 3, "limit": 10, "remaining": 7}
+    monkeypatch.setattr(providers, "openrouter_usage", lambda key: credits)
+    default = health.engine_usage(engine)
+    assert default["id"] == engine and default["quota"] is None
+    assert default["provider"] == (engines.provider_of(default["model"]) or
+                                   engines.module(engine).SUBSCRIPTION["id"])
+    _keys(mx, openrouter=("TEST_ROUTER", "fixture"))
+    for provider in providers.for_engine(engine):
+        model = provider["id"] + "/sample"
+        if provider["kind"] != "key" or not engines.model_fits(engine, model):
+            continue
+        row = health.engine_usage(engine, model)
+        assert row["provider"] == provider["id"] and row["model"] == model
+        assert row["quota"] == (credits if provider["id"] == "openrouter" else None)
+        assert "plan_usage" not in row
+
+
+def test_sidebar_api_overrides_default_provider_and_does_not_borrow_plan(client, monkeypatch):
+    config.update_config(engine="codex", engines={"codex": {"model": "openrouter/vendor/sample"}})
+    monkeypatch.setattr(providers, "openrouter_usage", lambda key: None)
+
+    def read(**params):
+        return client.get("/api/usage", params=params).json()["engine"]
+
+    assert read()["provider"] == "openrouter"
+    assert read(model="gpt-5")["provider"] == "chatgpt"
+    assert read(engine="claude-code", model="sonnet")["provider"] == "claude"
+    for prefix in ("chatgpt", "claude"):
+        row = read(engine="opencode", model=prefix + "/custom")
+        assert row["provider"] == "openrouter" and "plan_usage" not in row
+    config.set_secrets({"anthropic_api_key": "fixture", "claude_oauth_token": ""})
+    assert read(engine="claude-code")["provider"] == "anthropic"
