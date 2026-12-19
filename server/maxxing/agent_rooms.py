@@ -1064,8 +1064,11 @@ def recover() -> int:
     """At server start: a group waiting for a turn that ended while the server was down goes on."""
     n = 0
     for gr in list_groups():
-        st = _read_state(gr["path"])
-        if st.get("current") or st.get("queue"):
-            pump(gr["path"])
-            n += 1
+        try:                                            # one damaged group never holds the ones after it
+            st = _read_state(gr["path"])
+            if st.get("current") or st.get("queue"):
+                pump(gr["path"])
+                n += 1
+        except Exception:  # noqa: BLE001
+            log.exception("group %s: recovery", gr["path"])
     return n

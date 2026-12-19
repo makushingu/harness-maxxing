@@ -567,3 +567,21 @@ def test_a_damaged_count_in_the_state_file_does_not_stop_the_queue(client, topic
     agent_rooms.pump(g["path"])
     cur = agent_rooms._read_state(g["path"])["current"]
     assert cur["session"] == "s9" and cur["wave"] == 1
+
+
+def test_a_group_failing_at_start_does_not_hold_the_next_ones(client, topic, monkeypatch):
+    g = _setup(client)
+    r = client.post("/api/agent-groups", json={"project": "acme", "name": "other", "members": [{"path": W}, {"path": R}]})
+    assert r.status_code == 200
+    paths = [g["path"], r.json()["path"]]
+    for p in paths:
+        agent_rooms._write_state(p, {"queue": [{"path": W, "wave": 1}]})
+    pumped = []
+
+    def pump(path):
+        pumped.append(path)
+        if len(pumped) == 1:
+            raise RuntimeError("damaged group")
+    monkeypatch.setattr(agent_rooms, "pump", pump)
+    assert agent_rooms.recover() == 1
+    assert sorted(pumped) == sorted(paths)
