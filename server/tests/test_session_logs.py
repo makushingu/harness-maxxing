@@ -727,3 +727,27 @@ def test_a_line_after_a_torn_tail_is_kept(client, topic):
     store.append_log(s["id"], {"type": "mx_note", "text": "next"})   # a log ending well: no blank line added
     assert not store.log_path(s["id"]).read_text().endswith("\n\n")
     assert '\n\n' not in store.log_path(s["id"]).read_text().split("x" * 9000, 1)[1]
+
+
+def test_a_multiedit_clipped_once_keeps_its_real_size():
+    """A MultiEdit whose only long field is an edit of `edits` (no line counts) is clipped once: neither the reading
+    of a raw Claude journal nor the log compaction of a contract event cuts it again (the marker would give the
+    size of the first cut, not the real one)."""
+    from maxxing.engines import claude_code
+    big = "x" * 25_000 + "\n" * 4
+
+    def total(s: str) -> str:
+        return s.rsplit("characters in total", 1)[0].rsplit(":", 1)[1].strip()
+    raw = {"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "t1", "name": "MultiEdit",
+         "input": {"file_path": "/a", "edits": [{"old_string": "a", "new_string": big}]}}]}}
+    assert clip.clip_event(raw)                                      # as the runner writes it
+    b = raw["message"]["content"][0]
+    assert total(b["input"]["edits"][0]["new_string"]) == "25,004"
+    ev = claude_code._tool_use(json.loads(json.dumps(b)))            # read back from the journal
+    assert total(ev["input"]["edits"][0]["new_string"]) == "25,004"
+    ev = C.tool_use("t1", "edit", "edit", {"path": "/a", "edits": [{"old_string": "a", "new_string": big}]})
+    assert total(ev["input"]["edits"][0]["new_string"]) == "25,004" and C.check(ev) == ""
+    ev = json.loads(json.dumps(ev))
+    clip.clip_event(ev)                                              # maxxing sessions compact-logs
+    assert total(ev["input"]["edits"][0]["new_string"]) == "25,004"

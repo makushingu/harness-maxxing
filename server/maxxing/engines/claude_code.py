@@ -446,6 +446,8 @@ def _tool_use(b: dict, sub: bool = False) -> dict:
     paths = [target] if kind in C.WRITE_KINDS and isinstance(target, str) and target else []
     if b.get("mx_clipped"):                              # an old journal: clipped when it was written
         lines = b.get("mx_lines")
+        if not isinstance(lines, dict):                  # only an edit of `edits` was cut: no line counts, but
+            lines = {}                                   # clipped all the same - C.tool_use must not cut it again
     else:
         inp, lines = clip.clipped_input(inp)
     return C.tool_use(b.get("id") or "", name, kind, inp, server=mcp_server(name), paths=paths, summary_text=text,

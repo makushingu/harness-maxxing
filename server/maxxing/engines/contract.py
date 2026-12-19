@@ -190,12 +190,17 @@ def tool_use(id: str, name: str, kind: str, inp: dict | None = None, *, server: 
     from maxxing.sessions import clip           # lazy: the helper programs of the engines import this module
     inp = inp if isinstance(inp, dict) else {}
     kind = kind if kind in TOOL_KINDS else "other"
+    clipped_here = False
     if input_lines is None:                     # this driver did not clip (only claude_code does): the journal
-        inp, clipped = clip.clipped_input(inp)  # never carries a whole file - clipping again an input already
-        if clipped:                             # clipped would only shorten its marker and lose the real counts
+        new, clipped = clip.clipped_input(inp)  # never carries a whole file - clipping again an input already
+        clipped_here = new is not inp           # clipped would only shorten its marker and lose the real counts
+        inp = new
+        if clipped:
             input_lines = clipped
     out = ev("tool_use", id=str(id or ""), name=str(name or ""), kind=kind, input=inp,
              summary=summary_text or summary(str(name or ""), kind, inp, server))
+    if clipped_here:                            # even when only an edit of `edits` was cut (no input_lines): the
+        out["mx_clipped"] = True                # log compaction (clip.clip_event) does not clip it again
     if server:
         out["server"] = server
     files = [str(p) for p in paths if isinstance(p, str) and p]

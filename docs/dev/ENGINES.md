@@ -128,7 +128,7 @@ carries `"v": 2` and `at`. In a helper, `helper.emit` stamps `v` and, for an eve
 | `init` | `model`, `cwd`, `engine`, `same?` | a turn starts; `same` (set by the runner): in a process that already ran one, its background tasks still run |
 | `assistant` | `text`, `error?` | markdown; `error` = the API refused the call (a short code) |
 | `thinking` | `text` | |
-| `tool_use` | `id`, `name`, `kind`, `input`, `summary`, `server?`, `paths?`, `input_lines?` | `name` = the engine's own tool name (a label); `kind` = what it does; `server` = the MCP server (kind `mcp`); `paths` = files written (kinds `write`, `edit`: the Changes view) |
+| `tool_use` | `id`, `name`, `kind`, `input`, `summary`, `server?`, `paths?`, `input_lines?` | `name` = the engine's own tool name (a label); `kind` = what it does; `server` = the MCP server (kind `mcp`); `paths` = files written (kinds `write`, `edit`: the Changes view); `input` text fields over 20 000 characters are clipped once by `contract.tool_use` (`mx_clipped`: never clipped again, the marker keeps the real size) |
 | `tool_result` | `tool_use_id`, `text`, `is_error` | `text` clipped at 20 000 characters (`contract.clip_text`) |
 | `task` | `id`, `state?`, `kind?`, `background?`, `description?`, ... | background work (a command, a sub-agent), partial updates merged on `id` |
 | `note` | `text`, `level` | something the engine tells the reader (a retry, its own compaction) |
