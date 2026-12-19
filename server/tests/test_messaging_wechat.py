@@ -54,7 +54,8 @@ class Ilink:
         if name == "getupdates":
             self.cursor = body.get("get_updates_buf")
             if self.updates:
-                return httpx.Response(200, json=self.updates.pop(0))
+                u = self.updates.pop(0)
+                return httpx.Response(200, content=u) if isinstance(u, bytes) else httpx.Response(200, json=u)
             await asyncio.sleep(0.01)
             return httpx.Response(200, json={"ret": 0, "msgs": [], "get_updates_buf": self.cursor})
         if name == "sendmessage":
@@ -411,5 +412,19 @@ async def test_msgs_that_is_not_a_list_never_stops_receiving(ilink):
     ch = wechat.WeChatChannel(core)
     await ch.start()
     await until(lambda: [i.text for i in core.received] == ["next poll"])
+    assert ch.health()["state"] != "failed"
+    await ch.stop()
+
+
+async def test_deeply_nested_answer_never_stops_receiving(ilink):
+    """A getupdates body nested too deep for the JSON decoder (RecursionError) is a bad answer: retried, not fatal."""
+    connected()
+    nxt = {"message_id": 302, "from_user_id": "u@im.wechat", "message_type": 1,
+           "item_list": [{"type": 1, "text_item": {"text": "after"}}]}
+    ilink.updates = [b"[" * 200000 + b"]" * 200000, {"ret": 0, "msgs": [nxt], "get_updates_buf": "C2"}]
+    core = StubCore()
+    ch = wechat.WeChatChannel(core)
+    await ch.start()
+    await until(lambda: [i.text for i in core.received] == ["after"])
     assert ch.health()["state"] != "failed"
     await ch.stop()

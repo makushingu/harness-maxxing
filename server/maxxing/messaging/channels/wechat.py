@@ -638,7 +638,7 @@ class WeChatChannel(Channel):
             raise ChannelError(f"WeChat: HTTP {r.status_code}", f"http_{r.status_code}")
         try:
             data = r.json() if r.content.strip() else {}
-        except ValueError:
+        except (ValueError, RecursionError):              # a deeply nested body raises RecursionError
             raise ChannelError(f"WeChat: HTTP {r.status_code} (not JSON)", "bad_answer") from None
         return data if isinstance(data, dict) else {}
 
