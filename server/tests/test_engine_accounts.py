@@ -519,3 +519,20 @@ def test_the_cli_tells_when_a_limit_ends_in_the_workspace_time_zone(mx, capsys, 
     tokyo = datetime.fromtimestamp(until, crons.tz()).strftime("%H:%M")
     utc = time.strftime("%H:%M", time.gmtime(until))
     assert f"limit reached, back at {tokyo}" in out and utc not in out
+
+
+def test_the_switch_note_tells_the_hour_in_the_workspace_time_zone(client, topic, mx, monkeypatch, utc_server):
+    """The turn's runner runs with the server's clock (UTC here): the "back at" hour of its note is the workspace's."""
+    from datetime import datetime
+    ids = _two()
+    accounts.use("claude-code", ids["Account 1"])
+    config.update_config(timezone="Asia/Tokyo")
+    until = time.time() + 7200
+    accounts.mark_limited("claude-code", until)
+    _limit_on(mx, monkeypatch)
+    sid = client.post("/api/sessions", json={"path": topic, "message": "Hello NOTOOL"}).json()["id"]
+    wait_idle(client, sid)
+    tokyo = datetime.fromtimestamp(until, crons.tz()).strftime("%H:%M")
+    utc = time.strftime("%H:%M", time.gmtime(until))
+    note = next(n for n in _notes(client, sid) if "reached its usage limit" in n)
+    assert f"back at {tokyo}" in note and utc not in note, note
