@@ -604,3 +604,16 @@ def test_same_group_posted_by_several_processes_is_one_row(mx):
     rows = c.execute("SELECT id, count FROM events WHERE grp='job-y'").fetchall()
     c.close()
     assert len(rows) == 1 and rows[0][1] == 80, rows
+
+
+def test_event_posted_after_the_clock_stepped_back_is_first_and_marked_read(mx, monkeypatch):
+    for i in range(5):
+        feed.post(f"sale {i}", source="shop", notify=False)
+    real = time.time
+    monkeypatch.setattr(feed.time, "time", lambda: real() - 120)     # NTP steps the clock back 2 min
+    late = feed.post("Backup failed", level="error", source="system", notify=False)
+    monkeypatch.setattr(feed.time, "time", real)
+    shown = feed.list_events(limit=3)["events"]
+    assert shown[0]["id"] == late["id"]
+    assert feed.mark_read(everything=True, upto=max(e["id"] for e in shown),
+                          upto_at=max(e["at"] for e in shown)) == 0
