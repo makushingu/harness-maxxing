@@ -648,3 +648,24 @@ def test_feed_filtered_by_source_is_read_in_index_order(mx):
     plan = " ".join(r[3] for r in c.execute("EXPLAIN QUERY PLAN " + marks[0]))
     assert "events_src " in plan + " ", plan
     c.close()
+
+
+def test_load_more_cursor_keeps_the_date_shown_when_its_alert_repeats(client, mx):
+    """The last alert of page 1 repeated before Load more: page 2 must go on after it, not start page 1 again."""
+    for i in range(3):
+        feed.post(f"sale {i}", source="shop", notify=False)
+    g = feed.post("Disk full", level="warning", source="system", group="disk", notify=False)
+    time.sleep(0.01)
+    for i in range(3, 5):
+        feed.post(f"sale {i}", source="shop", notify=False)
+    p1 = client.get("/api/feed", params={"limit": 3}).json()["events"]
+    last = p1[-1]
+    assert last["id"] == g["id"]
+    time.sleep(0.01)
+    feed.post("Disk full", level="warning", source="system", group="disk", notify=False)   # repeats meanwhile
+    p2 = client.get("/api/feed", params={"limit": 3, "before": last["id"], "before_at": repr(last["at"])}).json()
+    assert {e["id"] for e in p1}.isdisjoint(e["id"] for e in p2["events"])
+    assert [e["title"] for e in p2["events"]] == ["sale 2", "sale 1", "sale 0"]
+    # an older client sends the id alone: still accepted
+    old = client.get("/api/feed", params={"limit": 3, "before": p2["events"][0]["id"]}).json()["events"]
+    assert [e["title"] for e in old] == ["sale 1", "sale 0"]

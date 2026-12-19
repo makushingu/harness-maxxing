@@ -19,10 +19,14 @@ export function useFeed(source: string | null = null, unread = false, limit = 30
 
 export const feedPagesQuery = (source: string | null = null, unread = false, pending = false) => ({
   queryKey: qk.feed.pages(source, unread, pending),
-  initialPageParam: 0,
-  queryFn: ({ pageParam }: { pageParam: number }) =>
-    api.get<FeedList>(withQuery('/api/feed', { source: source || undefined, unread: unread || undefined, pending: pending || undefined, limit: 50, before: pageParam || undefined })),
-  getNextPageParam: (last: FeedList) => (last.more && last.events.length ? last.events[last.events.length - 1].id : undefined),
+  initialPageParam: null as { id: number; at: number } | null,
+  // the cursor is the last event shown with its date as shown: repeated since (newer date), it must not restart page 1
+  queryFn: ({ pageParam }: { pageParam: { id: number; at: number } | null }) =>
+    api.get<FeedList>(withQuery('/api/feed', { source: source || undefined, unread: unread || undefined, pending: pending || undefined, limit: 50, before: pageParam?.id, before_at: pageParam?.at })),
+  getNextPageParam: (last: FeedList) => {
+    const e = last.more ? last.events[last.events.length - 1] : undefined
+    return e ? { id: e.id, at: e.at } : undefined
+  },
 })
 /** Every event, page by page (the "See all" page). `pending`: only the alerts waiting for a click. */
 export function useFeedPages(source: string | null = null, unread = false, pending = false) {

@@ -522,7 +522,7 @@ def release_delivery(hook: str, key: str) -> None:
 
 # ---- read ----------------------------------------------------------------------------------
 def list_events(source: str | None = None, unread: bool = False, before: int | None = None,
-                limit: int = 50, pending: bool = False) -> dict:
+                limit: int = 50, pending: bool = False, before_at: float | None = None) -> dict:
     """Newest first. `pending`: only the alerts waiting for a click (buttons, not resolved). The totals of every
     source come along, with `pending` = how many alerts wait (first page only: "Load more" does not need it)."""
     limit = max(1, min(int(limit or 50), 200))
@@ -538,9 +538,14 @@ def list_events(source: str | None = None, unread: bool = False, before: int | N
     with _conn() as c:
         if before:
             # newest date first (a repeated grouped alert keeps its old id with a newer date: it must be on the
-            # first page, or Mark all as read's upto_at leaves it unread); `before` = the last id of the page
+            # first page, or Mark all as read's upto_at leaves it unread); `before` = the last id of the page,
+            # `before_at` = its date as shown: that alert may have been repeated since (newer date), its date read
+            # again here would start the next page from the top. Without it (older clients), its current date.
             before = min(max(int(before), -_ID_MAX), _ID_MAX)
-            r = c.execute("SELECT at FROM events WHERE id=?", (before,)).fetchone()
+            if isinstance(before_at, (int, float)) and not isinstance(before_at, bool) and math.isfinite(before_at):
+                r = (float(before_at),)
+            else:
+                r = c.execute("SELECT at FROM events WHERE id=?", (before,)).fetchone()
             if r is None:
                 where.append("id<?")
                 args.append(before)
