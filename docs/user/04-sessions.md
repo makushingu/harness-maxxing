@@ -226,6 +226,8 @@ sub-agents it started in the background keep running. While a sub-agent is at wo
 others stay in the composer. The **×** of the card empties the queue at once too (it comes back if the server
 refuses). **Stop** still cancels the turn
 and the queue (background work included).
+A message, and all the messages waiting behind a turn together, hold at most 4 000 000 characters in
+all: a bigger text is refused ("too long") and goes as a file instead.
 
 **Add to the task, without interrupting.** **Add to task** (in the same card) hands the waiting messages to the
 task that runs, without stopping anything: Claude reads them at its next step, between two actions, and goes on
