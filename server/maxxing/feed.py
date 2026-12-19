@@ -166,6 +166,8 @@ def _open(path: Path, key: str) -> sqlite3.Connection:
             c.execute("CREATE INDEX IF NOT EXISTS events_ref ON events(ref) WHERE ref IS NOT NULL")
             # the feed filtered by source, newest first: read in index order, never the whole source sorted
             c.execute("CREATE INDEX IF NOT EXISTS events_src_id ON events(source, id)")
+            # ... listed by date (ORDER BY at DESC, id DESC): (source, id) cannot give that order, SQLite sorted it all
+            c.execute("CREATE INDEX IF NOT EXISTS events_src_at ON events(source, at)")
             # post(group=...): the open alert of the same group, without going through the source's unread ones
             c.execute("CREATE INDEX IF NOT EXISTS events_grp ON events(source, grp, read, id) WHERE grp IS NOT NULL")
             # agent_alerts (the agents list), and the alerts waiting for a click (`pending` of list_events)
@@ -281,6 +283,14 @@ def _post(title: str, body: str, level: str, source: str, url: str, dedupe: str 
     url = _clean_url(url)
     now = time.time()
     with _conn() as c:
+        # the lookup of the open row of a group and the insert, under the write lock: the server, `maxxing feed` and
+        # the crons posting the same alert at once would each add a row (one Telegram alert each, never "x N")
+        c.execute("BEGIN IMMEDIATE")
+        # never dated before the newest one (the clock stepped back by NTP): the feed lists by date, it would be
+        # buried under older ones, and Mark all as read (upto = newest id shown) would leave it unread
+        last = c.execute("SELECT MAX(at) FROM events").fetchone()[0]
+        if isinstance(last, (int, float)) and last > now:
+            now = float(last)
         if dedupe:
             if c.execute("SELECT 1 FROM events WHERE source=? AND dedupe=?", (source, dedupe)).fetchone() or \
                     c.execute("SELECT 1 FROM hook_seen WHERE hook=? AND key=?", (_DEDUPE + source, dedupe)).fetchone():
@@ -288,7 +298,8 @@ def _post(title: str, body: str, level: str, source: str, url: str, dedupe: str 
         row = None
         if group:
             # never into a resolved one: a new failure after a recovery is a new alert, not a hidden "x2"
-            row = c.execute("SELECT * FROM events WHERE source=? AND grp=? AND read=0 AND level=? AND at>? "
+            # (+at: not through events_src_at, the date is checked on the few rows of the group)
+            row = c.execute("SELECT * FROM events WHERE source=? AND grp=? AND read=0 AND level=? AND +at>? "
                             "AND resolved IS NULL ORDER BY id DESC LIMIT 1", (source, group, level, now - GROUP_WINDOW_S)).fetchone()
         if row is not None:
             if dedupe:                                 # the row keeps its own key: this one is remembered apart
@@ -452,12 +463,12 @@ def act(event_id: int, action: str, by: str = "web") -> dict:
     return get(event_id) or ev
 
 
-def _alert_out(ev: dict, new: bool) -> bool:
+def _alert_out(ev: dict, new: bool, s: dict | None = None) -> bool:
     """Hand an alert to Telegram's `post_alert` / `update_alert` when that bridge has them (in a thread: never blocks
     the caller). False when it does not: the caller keeps the older way. The other messaging apps get it too."""
     try:
         from .messaging import notify as mx
-        mx.feed_alert({**ev, "telegram": _alert_rule(ev)}, new)
+        mx.feed_alert({**ev, "telegram": _alert_rule(ev, s)}, new)
     except Exception:  # noqa: BLE001 - the other apps are optional
         log.exception("feed: messaging alert failed")
     try:
@@ -467,7 +478,7 @@ def _alert_out(ev: dict, new: bool) -> bool:
     fn = getattr(gateway, "post_alert" if new else "update_alert", None)
     if fn is None:
         return False
-    out = {**ev, "telegram": _alert_rule(ev)}
+    out = {**ev, "telegram": _alert_rule(ev, s)}
 
     def run() -> None:
         try:
@@ -481,11 +492,11 @@ def _alert_out(ev: dict, new: bool) -> bool:
     return True
 
 
-def _alert_rule(ev: dict) -> str:
+def _alert_rule(ev: dict, s: dict | None = None) -> str:
     """How Telegram should post an alert: an agent waiting for an answer is always loud, the rest follows the rules."""
     if (ev.get("ref") or "").startswith(ASKS):
         return "loud"
-    s = settings()
+    s = s or settings()
     return rule_for(ev["source"], ev["level"], s) if s["telegram"] else "off"
 
 
@@ -511,7 +522,7 @@ def release_delivery(hook: str, key: str) -> None:
 
 # ---- read ----------------------------------------------------------------------------------
 def list_events(source: str | None = None, unread: bool = False, before: int | None = None,
-                limit: int = 50, pending: bool = False) -> dict:
+                limit: int = 50, pending: bool = False, before_at: float | None = None) -> dict:
     """Newest first. `pending`: only the alerts waiting for a click (buttons, not resolved). The totals of every
     source come along, with `pending` = how many alerts wait (first page only: "Load more" does not need it)."""
     limit = max(1, min(int(limit or 50), 200))
@@ -527,9 +538,14 @@ def list_events(source: str | None = None, unread: bool = False, before: int | N
     with _conn() as c:
         if before:
             # newest date first (a repeated grouped alert keeps its old id with a newer date: it must be on the
-            # first page, or Mark all as read's upto_at leaves it unread); `before` = the last id of the page
+            # first page, or Mark all as read's upto_at leaves it unread); `before` = the last id of the page,
+            # `before_at` = its date as shown: that alert may have been repeated since (newer date), its date read
+            # again here would start the next page from the top. Without it (older clients), its current date.
             before = min(max(int(before), -_ID_MAX), _ID_MAX)
-            r = c.execute("SELECT at FROM events WHERE id=?", (before,)).fetchone()
+            if isinstance(before_at, (int, float)) and not isinstance(before_at, bool) and math.isfinite(before_at):
+                r = (float(before_at),)
+            else:
+                r = c.execute("SELECT at FROM events WHERE id=?", (before,)).fetchone()
             if r is None:
                 where.append("id<?")
                 args.append(before)
@@ -689,16 +705,21 @@ def mark_read(ids: list[int] | None = None, source: str | None = None, everythin
             where, args = where + " AND id<=?", [*args, _id(upto)]
         if (everything or source) and isinstance(upto_at, (int, float)) and not isinstance(upto_at, bool) \
                 and math.isfinite(upto_at):
-            where, args = where + " AND at<=?", [*args, float(upto_at)]
+            # (+at: through the unread ones of events_src, not the whole source by date through events_src_at)
+            where, args = where + " AND +at<=?", [*args, float(upto_at)]
         out = []
         if everything or source or args:
             out = [r[0] for r in c.execute("SELECT id FROM events WHERE read=0 AND ref IS NOT NULL "
                                            "AND resolved IS NULL" + where, args)]
             c.execute("UPDATE events SET read=1 WHERE read=0" + where, args)
+        # the alerts read, in one query per 500 (not one connection each: 3,000 open alerts took seconds)
+        read = [_row(r) for i in range(0, len(out), 500) for r in c.execute(
+            f"SELECT * FROM events WHERE id IN ({','.join('?' * len(out[i:i + 500]))}) ORDER BY id",
+            out[i:i + 500])]
     bus.invalidate("feed")
-    read = [ev for ev in map(get, out) if ev]
+    s = settings() if read else None
     for ev in read:
-        _alert_out(ev, new=False)
+        _alert_out(ev, new=False, s=s)
     _agent_failures_read(read)
     return unread_count()
 

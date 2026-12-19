@@ -394,7 +394,7 @@ def test_the_alert_of_the_same_group_is_found_through_its_index(client, mx):
     feed.post("one", "", "error", "crons", group="job:a")
     with feed._conn() as c:
         plan = " ".join(r[-1] for r in c.execute(
-            "EXPLAIN QUERY PLAN SELECT * FROM events WHERE source=? AND grp=? AND read=0 AND level=? AND at>? "
+            "EXPLAIN QUERY PLAN SELECT * FROM events WHERE source=? AND grp=? AND read=0 AND level=? AND +at>? "
             "AND resolved IS NULL ORDER BY id DESC LIMIT 1", ("crons", "job:a", "error", 0)))
         assert "events_grp" in plan and "TEMP B-TREE" not in plan, plan
 
@@ -583,3 +583,106 @@ def test_dedupe_key_folded_into_a_group_is_kept(mx):
     assert feed.post("Order 2", source="shop", dedupe="o2", notify=False) is None     # without the group too
     assert feed.post("Order 2", source="other", dedupe="o2", group="orders", notify=False)   # per source
     assert [e["count"] for e in feed.list_events(source="shop")["events"]] == [2]
+
+
+def test_same_group_posted_by_several_processes_is_one_row(mx):
+    """The server, `maxxing feed` and the crons post the same grouped alert at once: one row "x N", not one each."""
+    import os
+    import subprocess
+    import sys
+    feed.list_events()                                   # the base exists before the race
+    start = time.time() + 2
+    code = ("import time\nfrom maxxing import feed\n"
+            f"time.sleep(max(0, {start} - time.time()))\n"
+            "for _ in range(20):\n"
+            "    feed.post('Job failed', level='error', source='crons', group='job-y', notify=False)\n")
+    env = {**os.environ, "MAXXING_STATE": str(mx["state"])}
+    procs = [subprocess.Popen([sys.executable, "-c", code], env=env, cwd=Path(feed.__file__).parent.parent)
+             for _ in range(4)]
+    assert all(p.wait(60) == 0 for p in procs)
+    c = sqlite3.connect(feed.db_path())
+    rows = c.execute("SELECT id, count FROM events WHERE grp='job-y'").fetchall()
+    c.close()
+    assert len(rows) == 1 and rows[0][1] == 80, rows
+
+
+def test_event_posted_after_the_clock_stepped_back_is_first_and_marked_read(mx, monkeypatch):
+    for i in range(5):
+        feed.post(f"sale {i}", source="shop", notify=False)
+    real = time.time
+    monkeypatch.setattr(feed.time, "time", lambda: real() - 120)     # NTP steps the clock back 2 min
+    late = feed.post("Backup failed", level="error", source="system", notify=False)
+    monkeypatch.setattr(feed.time, "time", real)
+    shown = feed.list_events(limit=3)["events"]
+    assert shown[0]["id"] == late["id"]
+    assert feed.mark_read(everything=True, upto=max(e["id"] for e in shown),
+                          upto_at=max(e["at"] for e in shown)) == 0
+
+
+def test_feed_filtered_by_source_is_read_in_index_order(mx):
+    """A source with 200,000 events: each page of its filter must not sort the whole source (USE TEMP B-TREE)."""
+    feed.post("first", source="shop", notify=False)
+    seen = []
+    real = feed._conn
+
+    def tracing():
+        c = real()
+        c.set_trace_callback(seen.append)
+        return c
+    feed._conn = tracing
+    try:
+        first = feed.list_events(source="shop")["events"]
+        feed.list_events(source="shop", before=first[-1]["id"])
+        feed.mark_read(source="shop", upto=first[0]["id"], upto_at=first[0]["at"])
+    finally:
+        feed._conn = real
+    queries = [q for q in seen if q.startswith("SELECT * FROM events WHERE") and "source='shop'" in q]
+    assert len(queries) == 2
+    c = sqlite3.connect(feed.db_path())
+    for q in queries:
+        plan = " ".join(r[3] for r in c.execute("EXPLAIN QUERY PLAN " + q))
+        assert "TEMP B-TREE" not in plan, plan
+    # Mark all as read of the source still goes through its unread ones, not the whole source by date
+    marks = [q for q in seen if q.startswith("UPDATE events SET read=1")]
+    assert len(marks) == 1
+    plan = " ".join(r[3] for r in c.execute("EXPLAIN QUERY PLAN " + marks[0]))
+    assert "events_src " in plan + " ", plan
+    c.close()
+
+
+def test_load_more_cursor_keeps_the_date_shown_when_its_alert_repeats(client, mx):
+    """The last alert of page 1 repeated before Load more: page 2 must go on after it, not start page 1 again."""
+    for i in range(3):
+        feed.post(f"sale {i}", source="shop", notify=False)
+    g = feed.post("Disk full", level="warning", source="system", group="disk", notify=False)
+    time.sleep(0.01)
+    for i in range(3, 5):
+        feed.post(f"sale {i}", source="shop", notify=False)
+    p1 = client.get("/api/feed", params={"limit": 3}).json()["events"]
+    last = p1[-1]
+    assert last["id"] == g["id"]
+    time.sleep(0.01)
+    feed.post("Disk full", level="warning", source="system", group="disk", notify=False)   # repeats meanwhile
+    p2 = client.get("/api/feed", params={"limit": 3, "before": last["id"], "before_at": repr(last["at"])}).json()
+    assert {e["id"] for e in p1}.isdisjoint(e["id"] for e in p2["events"])
+    assert [e["title"] for e in p2["events"]] == ["sale 2", "sale 1", "sale 0"]
+    # an older client sends the id alone: still accepted
+    old = client.get("/api/feed", params={"limit": 3, "before": p2["events"][0]["id"]}).json()["events"]
+    assert [e["title"] for e in old] == ["sale 1", "sale 0"]
+
+
+def test_mark_all_read_reads_the_open_alerts_at_once(mx, monkeypatch):
+    """Mark all as read with many open alerts: not one connection and one settings read per alert (3,000 = 4 s)."""
+    for i in range(30):
+        feed.post(f"Request {i}", source="agents", ref=f"x:{i}", actions=[{"id": "ok"}], notify=False)
+    calls = {"get": 0, "settings": 0}
+    real_get, real_settings = feed.get, feed.settings
+    monkeypatch.setattr(feed, "get", lambda i: calls.__setitem__("get", calls["get"] + 1) or real_get(i))
+    monkeypatch.setattr(feed, "settings", lambda: calls.__setitem__("settings", calls["settings"] + 1)
+                        or real_settings())
+    out = []
+    monkeypatch.setattr(feed, "_alert_out", lambda ev, new, s=None: out.append(ev) or True)
+    assert feed.mark_read(everything=True) == 0
+    assert sorted(e["title"] for e in out) == sorted(f"Request {i}" for i in range(30))
+    assert all(e["read"] == 1 for e in out)
+    assert calls["get"] == 0 and calls["settings"] <= 1, calls

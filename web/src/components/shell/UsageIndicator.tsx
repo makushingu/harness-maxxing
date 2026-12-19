@@ -159,7 +159,7 @@ function EngineQuota({ e, collapsed }: { e: NonNullable<UsagePayload['engine']>;
   const q = e.quota
   const pct = creditPercent(q)
   const usd = (n: number) => '$' + n.toFixed(2)
-  const credit = q ? (q.remaining != null ? t('providers.left', { left: usd(q.remaining) }) : t('providers.spent', { used: usd(q.used) })) : e.model || ''
+  const credit = q ? (typeof q.remaining === 'number' ? t('providers.left', { left: usd(q.remaining) }) : t('providers.spent', { used: usd(q.used) })) : e.model || ''
   const detail = pct == null ? credit : `${pct}% · ${credit}`
   const heading = e.provider_label ? `${e.label} · ${e.provider_label}` : e.label
   return (

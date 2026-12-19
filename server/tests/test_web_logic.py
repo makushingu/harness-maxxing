@@ -2536,3 +2536,12 @@ def test_a_topic_server_hides_the_project_one_of_the_same_name_as_claude_code_do
     assert out == [["notion:local:projects/acme/topics/blog", "docs:project:projects/acme/", "mail:user:null"],
                    ["notion:project:projects/acme", "docs:project:projects/acme/", "mail:user:null"],
                    ["notion:user:null", "docs:project:.", "mail:user:null"]]
+
+
+def test_an_unapproved_project_server_hides_nothing_as_claude_code_does(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features/mcp/visible.ts", """
+      const all = [{ name: 'notion', scope: 'user', state: 'needs_auth', type: 'http', where: { rel: null } },
+                   { name: 'notion', scope: 'project', state: 'needs_auth', type: 'http', where: { rel: 'projects/acme' },
+                     approved: false }]
+      return m.serversFor(all, 'projects/acme/topics/blog').map((s) => `${s.name}:${s.scope}`)""")
+    assert out == ["notion:user"]

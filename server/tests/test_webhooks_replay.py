@@ -85,8 +85,9 @@ def test_replayed_github_delivery_with_a_new_id_is_a_duplicate(mx):
 
 
 def test_simultaneous_duplicate_delivery_is_not_a_500(mx, monkeypatch):
-    """Two copies of one event at the same time (sender retry): the check passes for both, the unique index
-    refuses the second insert - that copy is a duplicate, not a server error."""
+    """Two copies of one event at the same time (sender retry): the other copy is inserted right before this one
+    takes the write lock (BEGIN IMMEDIATE: it can no longer slip in between the check and the insert) - that copy
+    is a duplicate, not a server error."""
     tok = _token(feedhooks.create("gen", "generic", unsigned=True))
     real_conn = feed._conn
 
@@ -102,12 +103,11 @@ def test_simultaneous_duplicate_delivery_is_not_a_500(mx, monkeypatch):
             return self.c.__exit__(*a)
 
         def execute(self, sql, args=()):
-            r = self.c.execute(sql, args)
-            if sql.startswith("SELECT 1 FROM events WHERE source=? AND dedupe=?"):
+            if sql == "BEGIN IMMEDIATE":
                 with real_conn() as other:              # the other request inserts right now
                     other.execute("INSERT INTO events(at, source, level, title, dedupe) VALUES (?,?,?,?,?)",
-                                  (time.time(), args[0], "info", "x", args[1]))
-            return r
+                                  (time.time(), "gen", "info", "x", "evt-1"))
+            return self.c.execute(sql, args)
     monkeypatch.setattr(feed, "_conn", lambda: Racy())
     body = json.dumps({"title": "Deploy", "id": "evt-1"}).encode()
     st, out = feedhooks.deliver(tok, {}, body)

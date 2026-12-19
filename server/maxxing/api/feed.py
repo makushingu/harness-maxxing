@@ -66,8 +66,8 @@ class HookPatch(BaseModel):
 
 @router.get("")
 async def list_events(source: str | None = None, unread: bool = False, before: int | None = None,
-                      limit: int = Query(50, ge=1, le=200), pending: bool = False):
-    return await _call(feed.list_events, source, unread, before, limit, pending)
+                      limit: int = Query(50, ge=1, le=200), pending: bool = False, before_at: float | None = None):
+    return await _call(feed.list_events, source, unread, before, limit, pending, before_at)
 
 
 @router.post("")

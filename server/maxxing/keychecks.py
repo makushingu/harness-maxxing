@@ -45,6 +45,24 @@ _ALPHABETS = (re.compile(r"[^A-Za-z0-9+/]"), base64.b64decode), (re.compile(r"[^
 _PIECE = 12                                     # a decoded run holding this many characters of the value in a row
 
 
+def _hide_pieces(text: str, pieces: set[str]) -> str:
+    """The text without any run holding _PIECE characters of the value in a row, "\\" and line ends left out: the
+    value folded by the output, written in two parts, or escaped twice in JSON ("ab\\\\\\/cd")."""
+    keep = [i for i, c in enumerate(text) if c not in "\\\r\n"]
+    flat = "".join(text[i] for i in keep)
+    hidden = []                                   # [start, end) in `text`
+    for j in range(len(flat) - _PIECE + 1):
+        if flat[j:j + _PIECE] in pieces:
+            start, end = keep[j], keep[j + _PIECE - 1] + 1
+            if hidden and start <= hidden[-1][1]:
+                hidden[-1][1] = max(hidden[-1][1], end)
+            else:
+                hidden.append([start, end])
+    for start, end in reversed(hidden):
+        text = text[:start] + "[hidden]" + text[end:]
+    return text
+
+
 def _scrub(text: str, value: str) -> str:
     """The output without the value (and without its lines' halves when the value spans several lines), nor any
     base64 that holds it or 12 characters of it in a row (`curl -v -u user:$KEY` prints `Authorization: Basic
@@ -54,8 +72,9 @@ def _scrub(text: str, value: str) -> str:
         text = text.replace(value, "[hidden]")
         quoted = json.dumps(value)[1:-1]                                        # in JSON: "\u00e9", "ab\/cd" (PHP)
         for shown in sorted({quoted, quoted.replace("/", "\\/"), value.replace("/", "\\/")} - {value}, key=len,
-                            reverse=True):
-            text = text.replace(shown, "[hidden]")
+                            reverse=True):                                  # "\u00E9" too (Java, .NET)
+            rx = re.sub(r"\\\\u([0-9a-f]{4})", r"\\\\u(?i:\1)", re.escape(shown))
+            text = re.sub(rx, "[hidden]", text)
         encoded = {urllib.parse.quote(value, safe=""), urllib.parse.quote(value), urllib.parse.quote_plus(value)}
         for shown in sorted(encoded - {value}, key=len, reverse=True):          # in a URL: ?key=ab%2Bcd%2F... or %2f
             text = re.sub(re.escape(shown), "[hidden]", text, flags=re.I)
@@ -85,6 +104,7 @@ def _scrub(text: str, value: str) -> str:
                         return "[hidden]"
             return tok
         if parts:
+            text = _hide_pieces(text, pieces)
             text = _B64.sub(hide, text)
     return logs.redact(text)
 
