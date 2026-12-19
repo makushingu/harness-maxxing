@@ -550,3 +550,20 @@ def test_a_late_end_of_an_older_session_of_the_member_keeps_its_turn(client, top
     agent_rooms.on_turn_end(P, W, "s1", "late answer before New topic", True, 0.0)
     assert agent_rooms._read_state(P)["current"]["session"] == "s2"
     assert not [m for m in agent_rooms.room(P) if m["author"] == W]
+
+
+@pytest.mark.parametrize("state", [{"since": {W: "soon"}}, {"current": {"path": W, "session": "nope", "at": "x"}}])
+def test_a_damaged_value_in_the_state_file_does_not_fail_every_message(client, topic, mx, state):
+    g = _setup(client)
+    agent_rooms._write_state(g["path"], state)
+    for text in ("@writer hi", "@writer again"):
+        assert client.post(f"{G}/messages", json={"text": text}).status_code == 200
+
+
+def test_a_damaged_count_in_the_state_file_does_not_stop_the_queue(client, topic, monkeypatch):
+    g = _setup(client)
+    monkeypatch.setattr(agent_rooms, "_start", lambda *a: "s9")
+    agent_rooms._write_state(g["path"], {"replies": "x", "queue": [{"path": R, "wave": "x"}]})
+    agent_rooms.pump(g["path"])
+    cur = agent_rooms._read_state(g["path"])["current"]
+    assert cur["session"] == "s9" and cur["wave"] == 1

@@ -509,12 +509,26 @@ def _read_state(path: str) -> dict:
     for k in ("sessions", "since", "turns"):
         if k in st and not isinstance(st[k], dict):
             st[k] = {}
-    try:
-        seen = float(st.get("seen_at") or 0)
-    except (TypeError, ValueError, OverflowError):
-        seen = 0.0
-    st["seen_at"] = seen if math.isfinite(seen) else 0.0
+    st["seen_at"] = _finite(st.get("seen_at"))
+    # the values read with float() / int() under the lock: a damaged one would fail every message until Stop
+    if "since" in st:
+        st["since"] = {k: v for k, v in st["since"].items() if _finite(v, None) is not None}
+    if st["current"]:
+        st["current"]["at"] = _finite(st["current"].get("at"))
+        st["current"]["wave"] = _num(st["current"].get("wave"), 1, 1, 10 ** 6)
+    for q in st["queue"]:
+        q["wave"] = _num(q.get("wave"), 1, 1, 10 ** 6)
+    if "replies" in st:
+        st["replies"] = _num(st["replies"], 0, 0, 10 ** 9)
     return st
+
+
+def _finite(v: Any, default: float | None = 0.0) -> float | None:
+    try:
+        f = float(v or 0)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return f if math.isfinite(f) else default
 
 
 def _write_state(path: str, st: dict) -> None:
