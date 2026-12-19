@@ -179,6 +179,23 @@ def test_turning_off_needs_password_and_code(client):
     assert client.post("/api/auth/recovery-codes", json={"password": PW}).status_code == 409
 
 
+def test_turning_the_app_off_forgets_trusted_browsers(client):
+    """App off then a new app on: a browser trusted with the old app goes through the second step again."""
+    secret, codes = _enrol(client)
+    other = _stranger(client)
+    ch = _login(other)["two_factor"]["challenge"]
+    r = other.post("/api/auth/two-factor", json={"challenge": ch, "code": _code(secret, 1), "trust": True})
+    assert r.status_code == 200, r.text
+    dev = other.cookies.get(twofactor.DEVICE_COOKIE)
+    assert dev and twofactor.device_trusted(dev)
+    assert client.post("/api/auth/totp/off", json={"password": PW, "code": codes[0]}).status_code == 200
+    assert not twofactor.device_trusted(dev)
+    _enrol(client)
+    fresh = _stranger(client)
+    fresh.cookies.set(twofactor.DEVICE_COOKIE, dev, path="/api/auth")
+    assert "two_factor" in _login(fresh)
+
+
 def test_recovery_codes_need_second_factor_when_app_on(client):
     """Password + cookie alone cannot mint recovery codes, then use one to turn the app off."""
     secret, codes = _enrol(client)

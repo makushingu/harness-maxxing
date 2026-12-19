@@ -172,7 +172,8 @@ Recommended on top: SSH keys instead of passwords (`PasswordAuthentication no` o
     with Telegram alone too, reported in Alerts). Each replaces a second-step
     code once; only their hash is stored. Signing in with one is reported in Alerts with the number left.
   - Wrong codes are delayed and blocked like wrong passwords (8 in 15 minutes per address). Turning the app off
-    asks for the current password **and** an app or recovery code.
+    asks for the current password **and** an app or recovery code; when no other second step is left (Telegram
+    off), it also forgets every trusted browser, so a new app is asked for on all of them.
   - Locked out (phone lost, no recovery code): on the server, `maxxing 2fa off` turns both methods off and drops
     the recovery codes - the password alone signs in again. `maxxing 2fa status` shows what is on.
 - **CSRF**: every change request must carry the `X-Maxxing: 1` header, which another website cannot

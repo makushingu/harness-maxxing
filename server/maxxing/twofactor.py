@@ -382,6 +382,8 @@ def totp_off() -> None:
         config.set_secret("totp", None)
         if not enabled():
             config.set_secret("recovery_codes", None)
+    if not enabled():                           # no second step left: a browser trusted today must not skip the next one
+        forget_devices()
 
 
 # ---- recovery codes ------------------------------------------------------------------------
