@@ -262,3 +262,13 @@ def test_a_vendor_missing_from_the_direct_catalogue_keeps_its_last_prices(fresh,
                                                               "cost": {"input": 2, "output": 6}}}}})
     got = pricelist.direct()
     assert got["xai"]["g"]["prompt"] == 3e-6 and got["mistral"]["m"]["prompt"] == 2e-6
+
+
+def test_a_negative_or_nan_vendor_price_is_not_a_negative_cost(fresh, monkeypatch):
+    """models.dev prices were taken as they came: a negative price made a negative cost (budgets never reached)."""
+    _serve(fresh, monkeypatch, {"mistral": {"models": {
+        "neg": {"name": "N", "tool_call": True, "cost": {"input": -3, "output": -15}},
+        "ok": {"name": "O", "tool_call": True, "cost": {"input": 2, "output": 6}}}}})
+    assert "neg" not in pricelist.direct()["mistral"]
+    assert pricelist.cost_of("mistral/neg", {"input": 1000, "output": 1000}) >= 0
+    assert pricelist.cost_of("mistral/ok", {"input": 1_000_000}) == 2.0

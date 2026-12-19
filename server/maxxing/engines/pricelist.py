@@ -11,6 +11,7 @@ and their prices in the public models.dev catalogue: `direct()` keeps the part H
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from pathlib import Path
@@ -93,12 +94,11 @@ def table() -> dict[str, dict]:
                 if not isinstance(p, dict):       # missing, null or odd ("free"): no list price
                     continue
                 try:
-                    row = {"prompt": float(p.get("prompt") or 0),
-                           "completion": float(p.get("completion") or 0),
-                           "cache_read": float(p.get("input_cache_read") or p.get("prompt") or 0),
-                           "cache_write": float(p.get("input_cache_write") or p.get("prompt") or 0)}
-                    if min(row.values()) < 0:      # "-1" = no fixed price (a router: openrouter/auto)
-                        continue
+                    row = {"prompt": _price(p.get("prompt") or 0),
+                           "completion": _price(p.get("completion") or 0),
+                           "cache_read": _price(p.get("input_cache_read") or p.get("prompt") or 0),
+                           "cache_write": _price(p.get("input_cache_write") or p.get("prompt") or 0)}
+                    # (a negative price: "-1" = no fixed price, a router: openrouter/auto; NaN, inf: no price either)
                     new[str(m["id"])] = row
                 except (KeyError, TypeError, ValueError):
                     continue
@@ -121,14 +121,25 @@ def cost(model: str, usage: dict) -> float:
     return _priced(table().get(model), usage)
 
 
+def _price(v: Any) -> float:
+    """A price as a number of dollars; ValueError for anything that is not a finite price >= 0 (NaN, inf, 1e400,
+    a boolean, a negative price): such a cost would never reach a budget."""
+    if isinstance(v, bool):
+        raise ValueError("a boolean is not a price")
+    f = float(v)
+    if not math.isfinite(f) or f < 0:
+        raise ValueError("not a finite price >= 0")
+    return f
+
+
 def _prices(p: Any) -> dict:
     """{prompt, completion, cache_read, cache_write} of a price row as numbers; {} when it is not one (edited by
     hand, damaged: missing keys, null, text, a list)."""
     if not isinstance(p, dict) or not p:
         return {}
     try:
-        prompt, completion, read = float(p["prompt"]), float(p["completion"]), float(p["cache_read"])
-        write = float(p.get("cache_write", prompt))                                       # (a list kept before it)
+        prompt, completion, read = _price(p["prompt"]), _price(p["completion"]), _price(p["cache_read"])
+        write = _price(p.get("cache_write", prompt))                                       # (a list kept before it)
     except (KeyError, TypeError, ValueError):
         return {}
     return {**p, "prompt": prompt, "completion": completion, "cache_read": read, "cache_write": write}
@@ -180,11 +191,11 @@ def direct() -> dict[str, dict[str, dict]]:
                     try:
                         models[str(mid)] = {
                             "name": str(m.get("name") or mid)[:120],
-                            "prompt": float(c.get("input") or 0) / 1e6, "completion": float(c.get("output") or 0) / 1e6,
-                            "cache_read": float(c["cache_read"] if c.get("cache_read") is not None    # 0 = free
-                                                else c.get("input") or 0) / 1e6,
-                            "cache_write": float(c["cache_write"] if c.get("cache_write") is not None
-                                                 else c.get("input") or 0) / 1e6}
+                            "prompt": _price(c.get("input") or 0) / 1e6, "completion": _price(c.get("output") or 0) / 1e6,
+                            "cache_read": _price(c["cache_read"] if c.get("cache_read") is not None    # 0 = free
+                                                 else c.get("input") or 0) / 1e6,
+                            "cache_write": _price(c["cache_write"] if c.get("cache_write") is not None
+                                                  else c.get("input") or 0) / 1e6}
                     except (TypeError, ValueError):
                         continue
                 new[pid] = models

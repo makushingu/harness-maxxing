@@ -36,6 +36,7 @@ from __future__ import annotations
 import ctypes
 import fcntl
 import json
+import math
 import os
 import platform
 import re
@@ -477,9 +478,11 @@ class Turn:
                              engine=self.eng.ID))
 
     def spend(self, cost: float) -> None:
-        """This turn's cost so far: past the agent's budget, the turn stops."""
-        self.cost = cost
-        if self.budget is not None and cost >= self.budget and not self.over_budget:
+        """This turn's cost so far: past the agent's budget, the turn stops. A cost that is not a finite number (a
+        price row gone wrong) is no cost, and under a budget it stops the turn: NaN never reaches the budget."""
+        bad = not isinstance(cost, (int, float)) or not math.isfinite(cost)
+        self.cost = 0.0 if bad else cost
+        if self.budget is not None and (bad or cost >= self.budget) and not self.over_budget:
             self.over_budget = True
             self.interrupt()
 
