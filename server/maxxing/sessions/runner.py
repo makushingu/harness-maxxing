@@ -908,8 +908,16 @@ class Runner:
             self.note(f"Engine fallback: {e}"[:300], "warn")
 
     # ---- several subscription accounts (engines/accounts.py) -----------------------------------------------------
+    @staticmethod
+    def _clock(ts: float) -> str:
+        """"14:05" in the workspace time zone (Settings -> General): this process runs with the server's clock."""
+        import datetime as _dt
+
+        from maxxing import crons
+        return _dt.datetime.fromtimestamp(ts, crons.tz()).strftime("%H:%M")
+
     def _switched_note(self, sw: dict, before: bool = False) -> None:
-        when = time.strftime("%H:%M", time.localtime(sw["until"])) if sw.get("until") else ""
+        when = self._clock(sw["until"]) if sw.get("until") else ""
         if before:
             text = f"{sw['from']} reached its usage limit" + (f" (back at {when})" if when else "") + \
                    f": this message runs on {sw['to']}."
@@ -942,7 +950,7 @@ class Runner:
             self._switched_note(got)
             return True
         if got["all_limited"] and switch and accounts.auto_on():
-            when = time.strftime("%H:%M", time.localtime(got["earliest"]))
+            when = self._clock(got["earliest"])
             self.note(f"Usage limit reached on {got['from']}, and every other account is limited too: the first one "
                       f"is back at {when}.", "warn")
         return False
