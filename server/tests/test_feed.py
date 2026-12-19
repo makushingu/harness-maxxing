@@ -394,7 +394,7 @@ def test_the_alert_of_the_same_group_is_found_through_its_index(client, mx):
     feed.post("one", "", "error", "crons", group="job:a")
     with feed._conn() as c:
         plan = " ".join(r[-1] for r in c.execute(
-            "EXPLAIN QUERY PLAN SELECT * FROM events WHERE source=? AND grp=? AND read=0 AND level=? AND at>? "
+            "EXPLAIN QUERY PLAN SELECT * FROM events WHERE source=? AND grp=? AND read=0 AND level=? AND +at>? "
             "AND resolved IS NULL ORDER BY id DESC LIMIT 1", ("crons", "job:a", "error", 0)))
         assert "events_grp" in plan and "TEMP B-TREE" not in plan, plan
 
@@ -617,3 +617,34 @@ def test_event_posted_after_the_clock_stepped_back_is_first_and_marked_read(mx, 
     assert shown[0]["id"] == late["id"]
     assert feed.mark_read(everything=True, upto=max(e["id"] for e in shown),
                           upto_at=max(e["at"] for e in shown)) == 0
+
+
+def test_feed_filtered_by_source_is_read_in_index_order(mx):
+    """A source with 200,000 events: each page of its filter must not sort the whole source (USE TEMP B-TREE)."""
+    feed.post("first", source="shop", notify=False)
+    seen = []
+    real = feed._conn
+
+    def tracing():
+        c = real()
+        c.set_trace_callback(seen.append)
+        return c
+    feed._conn = tracing
+    try:
+        first = feed.list_events(source="shop")["events"]
+        feed.list_events(source="shop", before=first[-1]["id"])
+        feed.mark_read(source="shop", upto=first[0]["id"], upto_at=first[0]["at"])
+    finally:
+        feed._conn = real
+    queries = [q for q in seen if q.startswith("SELECT * FROM events WHERE") and "source='shop'" in q]
+    assert len(queries) == 2
+    c = sqlite3.connect(feed.db_path())
+    for q in queries:
+        plan = " ".join(r[3] for r in c.execute("EXPLAIN QUERY PLAN " + q))
+        assert "TEMP B-TREE" not in plan, plan
+    # Mark all as read of the source still goes through its unread ones, not the whole source by date
+    marks = [q for q in seen if q.startswith("UPDATE events SET read=1")]
+    assert len(marks) == 1
+    plan = " ".join(r[3] for r in c.execute("EXPLAIN QUERY PLAN " + marks[0]))
+    assert "events_src " in plan + " ", plan
+    c.close()
