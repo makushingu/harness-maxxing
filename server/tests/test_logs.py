@@ -158,3 +158,13 @@ def test_url_password_without_a_user_is_redacted():
     assert logs.redact("REDIS_URL=redis://:fake-Pass-123@redis:6379/0") == "REDIS_URL=redis://:<redacted>@redis:6379/0"
     for plain in ("http://:8080/x", "see https://host:8443/a@b", "ws://:9000"):
         assert logs.redact(plain) == plain, plain
+
+
+def test_url_password_holding_an_at_sign_is_redacted():
+    assert logs.redact("postgres://u:p@ss-fake-Pass@db/x") == "postgres://u:<redacted>@db/x"
+    assert logs.redact("postgres://u:fake@db/x mail me@example.com") == "postgres://u:<redacted>@db/x mail me@example.com"
+    import time
+    for text in ("a://:" + "@" * 200_000, "a://:" + "x" * 200_000, "a://u:x@" * 50_000):
+        t = time.perf_counter()
+        logs.redact(text)
+        assert time.perf_counter() - t < 2
