@@ -257,6 +257,21 @@ def test_recovery_code_with_telegram_only(client, monkeypatch):
     assert r.status_code == 400 and not twofactor.is_on()
 
 
+@pytest.mark.parametrize("app", [False, True])
+def test_unlinking_telegram_drops_recovery_codes_unless_the_app_is_on(client, monkeypatch, app):
+    import asyncio
+    from maxxing.telegram import gateway
+    if app:
+        _enrol(client)
+    config.update_config(telegram={"chat_id": 1, "user_ids": [2], "two_factor": True})
+    config.set_secret("telegram_token", "1:x")
+    monkeypatch.setattr(twofactor, "_send", lambda c: True)
+    twofactor.new_recovery_codes()
+    asyncio.run(gateway.forget())                      # Settings -> Telegram -> unlink
+    assert not twofactor.is_on()
+    assert twofactor.recovery_left() == (twofactor.RECOVERY_N if app else 0)
+
+
 def test_cli_way_out(client, capsys):
     from maxxing import cmd_twofactor
     _enrol(client)

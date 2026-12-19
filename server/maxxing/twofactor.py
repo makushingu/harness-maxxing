@@ -237,8 +237,14 @@ def set_on(on: bool) -> None:
         config.save_config(cfg)
     if not on:
         forget_devices()
-        if not totp_on():
-            config.set_secret("recovery_codes", None)
+        drop_unused_recovery_codes()
+
+
+def drop_unused_recovery_codes() -> None:
+    """Messaging second step off: without the app the recovery codes replace nothing, they must not work again
+    if two-step sign-in is turned back on later."""
+    if not totp_on():
+        config.set_secret("recovery_codes", None)
 
 
 # ---- trusted browsers ----------------------------------------------------------------------

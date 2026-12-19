@@ -161,7 +161,8 @@ also cancels every request still waiting, even one you allowed by mistake.
 Turning it on sends a first request: it is only switched on once you approved it, so a bot that does not
 answer cannot lock you out. Turning it off from the web UI asks for the current password and posts a notice in
 the *Alerts* thread and the notifications feed; unlinking Telegram or changing the bot turns it off too, so they
-ask for the current password as well, with the same notice. **Link another chat** asks for it too: the new chat
+ask for the current password as well, with the same notice. Without the authenticator app, turning it off
+(either way) also ends the recovery codes and forgets trusted browsers. **Link another chat** asks for it too: the new chat
 would receive the sign-in requests.
 
 **Telegram does not answer** (bot deleted, Telegram down, phone lost): on the server, over SSH,
