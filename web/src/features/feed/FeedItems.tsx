@@ -131,8 +131,8 @@ export function FeedItem({ ev, compact, roomy }: { ev: FeedEvent; compact?: bool
       ) : (
         <L.icon className={cn('mt-0.5 size-4 shrink-0', L.cls)} />
       )}
-      <div className="grid min-w-0 flex-1 gap-1.5">
-        <button type="button" onClick={open} className="grid min-w-0 gap-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)] gap-1.5">
+        <button type="button" onClick={open} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-0.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <span className={cn('flex min-w-0 items-center gap-1.5 leading-snug', roomy ? 'text-sm' : 'text-[13px]', !ev.read && 'font-medium')}>
             <span className={cn('[overflow-wrap:anywhere]', compact ? 'line-clamp-1' : 'line-clamp-2')}>
               <Sensitive length={12}>{ev.title}</Sensitive>
