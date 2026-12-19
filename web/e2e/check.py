@@ -883,7 +883,7 @@ def j_rename_refused(r: Run) -> None:
 
 
 def j_rename_long(r: Run) -> None:
-    """Rename in the list: with a long name the field stays readable and the folder name beside it stays in the row."""
+    """Rename in the list: with a long name the field takes the row (the folder name it becomes is its tooltip)."""
     r.mock.scenario("ready")
     pg = r.page()
     r.go(pg, "/sessions")
@@ -892,11 +892,10 @@ def j_rename_long(r: Run) -> None:
     pg.wait_for_timeout(200)
     box = pg.get_by_test_id("inline-rename").bounding_box()
     width = field.bounding_box()["width"]
-    slug = pg.get_by_test_id("inline-rename").locator("span.font-mono").bounding_box()
-    if width < 96:
-        raise Failure(f"the rename field is {width:.0f} px wide with a long name")
-    if slug["x"] + slug["width"] > box["x"] + box["width"] + 1:
-        raise Failure("the folder name beside the rename field goes past the row")
+    if width < 96 or width < 0.6 * box["width"]:
+        raise Failure(f"the rename field is {width:.0f} px wide in a {box['width']:.0f} px row with a long name")
+    if field.get_attribute("title") != "a-very-long-project-name-to-see-what-happens":
+        raise Failure("the folder name the text becomes is not the tooltip of the rename field")
     pg.keyboard.press("Escape")
     r.healthy(pg)
 
