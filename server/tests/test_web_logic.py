@@ -2588,3 +2588,21 @@ const out = posts.length
 """)
     assert out == 2
 
+
+MEDIA_MEMORY = WEB / "features" / "files" / "mediaMemory.ts"
+
+
+def test_a_stored_position_dated_in_the_future_does_not_win_over_a_new_one(tmp_path):
+    src = MEDIA_MEMORY.read_text(encoding="utf-8")
+    imp = "import { store } from '@/lib/utils'"
+    assert imp in src
+    (tmp_path / "mod.ts").write_text(src.replace(imp, "const store = (globalThis as any).S"), encoding="utf-8")
+    out = _run_main(tmp_path, """
+const ls = new Map([['mx-media-pos', JSON.stringify({ 'v|': { t: 40, at: 9e15 } })]])
+globalThis.S = { get: (k) => ls.get(k) ?? null, set: (k, v) => ls.set(k, v), remove: (k) => ls.delete(k) }
+const m = await import('./mod.ts')
+m.setMediaPos('v|', 80)
+await new Promise((r) => setTimeout(r, 1100))
+const out = [m.resumePos('v|', 100), JSON.parse(ls.get('mx-media-pos'))['v|'].t]
+""")
+    assert out == [80, 80]
