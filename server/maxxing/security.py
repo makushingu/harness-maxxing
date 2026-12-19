@@ -92,9 +92,13 @@ def password_is_set() -> bool:
     return bool(config.get_secret("password_hash"))
 
 
-def set_password(pw: str) -> None:
+def set_password(pw: str, expected_hash: str | None = None) -> str:
+    """The new hash. `expected_hash`: the hash the current password was verified against; raises PasswordChanged
+    when it is no longer the current one (`maxxing password` ran meanwhile: its password is kept)."""
     pw_hash = hash_password(pw)
     with config._lock:                                        # noqa: SLF001 - make_cookie checks the hash under it
+        if expected_hash is not None and config.get_secret("password_hash") != expected_hash:
+            raise PasswordChanged
         config.set_secrets({                                  # one write: never a new password with old cookies
             "password_hash": pw_hash,
             "cookie_key": secrets.token_hex(32),              # invalidates every session
@@ -108,6 +112,7 @@ def set_password(pw: str) -> None:
     _seen_at.clear()
     from . import twofactor
     twofactor.revoke_all()                                    # and no request approved before can be collected
+    return pw_hash
 
 
 # ---- setup token ---------------------------------------------------------------------------

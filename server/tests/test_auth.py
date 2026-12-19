@@ -471,3 +471,19 @@ def test_login_racing_a_password_change_gets_no_second_step(mx, monkeypatch):
         else:
             assert r.status_code == 401, r.text
         assert c.get("/api/auth/state").json()["authenticated"] is False
+
+
+def test_change_password_racing_a_cli_password_change_is_refused(mx, monkeypatch):
+    """`maxxing password` runs while a request with the old password changes it from the UI (a stolen cookie): the
+    owner's new password is kept and the request gets a 401, no cookie."""
+    from maxxing import config
+    security.set_password("old long password!")
+    security._fails.clear()
+    with TestClient(_app()) as c:
+        c.cookies.set(security.COOKIE, security.make_cookie())
+        _race_password_change(monkeypatch)
+        r = c.post("/api/auth/password", json={"current": "old long password!", "new": "attacker password!"},
+                   headers={"X-Maxxing": "1"})
+        assert r.status_code == 401, r.text
+        assert security.verify_password("brand new password", config.get_secret("password_hash"))
+        assert c.get("/api/auth/state").json()["authenticated"] is False
