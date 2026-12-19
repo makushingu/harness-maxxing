@@ -165,6 +165,7 @@ async def _challenge(purpose: str, request: Request, pw_hash: str | None = None)
     if pw_hash is not None and config.get_secret("password_hash") != pw_hash:
         await asyncio.to_thread(twofactor.revoke_all)
         raise HTTPException(401, detail=_PW_CHANGED)
+    c.pw_hash = pw_hash
     methods = ([] if c.silent else ["telegram"]) + (["totp"] if purpose == "login" and twofactor.totp_on() else [])
     return {"challenge": c.id, "expires_in": twofactor.TTL, "methods": methods}
 
@@ -200,7 +201,10 @@ async def two_factor(body: TwoFactorIn, request: Request, response: Response):
         await asyncio.to_thread(twofactor.notify, "on")
         bus.invalidate("telegram")
         return {"ok": True, "status": "approved"}
-    await asyncio.to_thread(security.set_cookie, response, request)
+    try:                    # the password changed while the second step was waiting: no cookie for the old one
+        await asyncio.to_thread(security.set_cookie, response, request, c.pw_hash)
+    except security.PasswordChanged:
+        raise HTTPException(401, detail=_PW_CHANGED) from None
     if body.trust:
         twofactor.set_device_cookie(response, request)
     if c.via == "recovery":
@@ -355,8 +359,8 @@ async def logout(request: Request, response: Response):
     return {"ok": True}
 
 
-async def _check_current(request: Request, password: str) -> None:
-    """The current password of a signed-in request, or 429 / 401."""
+async def _check_current(request: Request, password: str) -> str:
+    """The current password of a signed-in request, or 429 / 401. -> the hash it matched (still the current one)."""
     # a stolen cookie must not become a way to guess the password: same throttle as the sign-in, own counter
     key = "pw:" + security.client_key(request)
     # signed in: only this client's own cap applies (the global one would let a stranger's wrong sign-ins block
@@ -364,21 +368,27 @@ async def _check_current(request: Request, password: str) -> None:
     refusal, _ = security.begin_attempt(key, trusted=True)
     if refusal:
         raise HTTPException(429, detail={"error": "throttled", "message": "Too many attempts - try again in 15 min"})
-    ok = await _verify(password)
-    delay = security.end_attempt(key, ok)
-    if not ok:
+    pw_hash = await _verified_hash(password)
+    delay = security.end_attempt(key, bool(pw_hash))
+    if not pw_hash:
         await asyncio.sleep(delay)
         raise HTTPException(401, detail={"error": "bad_password", "message": "Current password is wrong"})
+    if config.get_secret("password_hash") != pw_hash:           # changed during the scrypt: the old one proves nothing
+        raise HTTPException(401, detail=_PW_CHANGED)
+    return pw_hash
 
 
 @router.post("/password", dependencies=[Depends(security.require_auth)])
 async def change_password(body: PasswordIn, request: Request, response: Response):
-    await _check_current(request, body.current)
+    current = await _check_current(request, body.current)
     _check_strength(body.new)
     trusted = twofactor.device_trusted(request.cookies.get(twofactor.DEVICE_COOKIE))
     old = request.cookies.get(security.COOKIE)
-    await asyncio.to_thread(security.set_password, body.new)                 # forgets every trusted browser too
-    new = await asyncio.to_thread(security.set_cookie, response, request)
+    try:                    # `maxxing password` meanwhile: its password is kept, the old one gets nothing
+        pw_hash = await asyncio.to_thread(security.set_password, body.new, current)  # forgets every trusted browser
+        new = await asyncio.to_thread(security.set_cookie, response, request, pw_hash)
+    except security.PasswordChanged:
+        raise HTTPException(401, detail=_PW_CHANGED) from None
     security.move_sockets(old, new)                                          # this browser's terminals stay open
     security.recheck_sockets()
     if trusted:

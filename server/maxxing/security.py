@@ -54,6 +54,7 @@ FAIL_MAX = 8
 GLOBAL_FAIL_MAX = 30
 GLOBAL_GAP_S = 5.0
 REVOKED_MAX = 500                  # revoked cookie ids kept; past it: sessions_not_before = now
+CUTOFF_AHEAD = 60                  # s: a sign-out limit further in the future comes from a clock set ahead
 KEEP_S = 3600                      # failures kept this long (failures_last_hour), then pruned
 GOOD_KEEP_S = 30 * 24 * 3600       # a client key that signed in skips the global cap this long
 GOOD_MAX = 64
@@ -92,9 +93,13 @@ def password_is_set() -> bool:
     return bool(config.get_secret("password_hash"))
 
 
-def set_password(pw: str) -> None:
+def set_password(pw: str, expected_hash: str | None = None) -> str:
+    """The new hash. `expected_hash`: the hash the current password was verified against; raises PasswordChanged
+    when it is no longer the current one (`maxxing password` ran meanwhile: its password is kept)."""
     pw_hash = hash_password(pw)
     with config._lock:                                        # noqa: SLF001 - make_cookie checks the hash under it
+        if expected_hash is not None and config.get_secret("password_hash") != expected_hash:
+            raise PasswordChanged
         config.set_secrets({                                  # one write: never a new password with old cookies
             "password_hash": pw_hash,
             "cookie_key": secrets.token_hex(32),              # invalidates every session
@@ -108,6 +113,7 @@ def set_password(pw: str) -> None:
     _seen_at.clear()
     from . import twofactor
     twofactor.revoke_all()                                    # and no request approved before can be collected
+    return pw_hash
 
 
 # ---- setup token ---------------------------------------------------------------------------
@@ -363,20 +369,25 @@ def cutoff(v: object, key: str | None = None) -> float:
     `challenges_not_before`). Missing -> 0. Damaged (NaN, Infinity, a 400-digit integer, text): now, so everything
     issued until now is refused; a NaN would otherwise make every comparison false and revive revoked cookies.
     With `key`, that "now" is written once (whole seconds) in its place: a limit that moved on every read would refuse
-    every cookie, link or request issued after it too, and lock the owner out for good."""
+    every cookie, link or request issued after it too, and lock the owner out for good. A time more than
+    CUTOFF_AHEAD in the future (written while the clock was ahead, NTP fixed it since) is damaged too: every cookie
+    would be refused until then."""
     if not v:
         return 0.0
     f = _finite(v)
-    if f is not None:
+    if f is not None and f <= time.time() + CUTOFF_AHEAD:
         return f
     if key is None:
         return time.time()
     with config._lock:                    # noqa: SLF001 - two requests at once write one value
         cur = config.get_secret(key)
         f = _finite(cur) if cur else 0.0
-        if f is None:
+        if f is None or f > time.time() + CUTOFF_AHEAD:
             f = float(int(time.time()))
-            config.set_secret(key, int(f))
+            try:                          # called while checking a cookie: a failed write must not be a 500 everywhere
+                config.set_secret(key, int(f))
+            except Exception as e:        # noqa: BLE001 - disk full, sealing error...: the limit holds for this read
+                log.warning("could not repair %s in secrets.json: %s", key, e)
     return f
 
 

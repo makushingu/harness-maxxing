@@ -3359,6 +3359,8 @@ async def set_token(tok: str) -> dict:
             if not other:
                 tg.pop("two_factor", None)
         mutate_tg(fn)
+        if not other:
+            twofactor.drop_unused_recovery_codes()     # as `2fa off`: old codes do not come back with two-step
         if old.get("id"):                              # a bot was linked before (not the first token saved)
             if not other:
                 twofactor.forget_devices()
@@ -3409,6 +3411,7 @@ async def forget() -> None:
     mutate_tg(fn)
     if not other:
         twofactor.forget_devices()  # as `2fa off`: a browser trusted before is asked again if two-step comes back
+        twofactor.drop_unused_recovery_codes()         # and old recovery codes do not work again either
     _forget_chat_files(_state_path(), _offset_path())
     bus.invalidate("telegram", "workspace")
 

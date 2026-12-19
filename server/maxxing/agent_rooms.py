@@ -509,12 +509,26 @@ def _read_state(path: str) -> dict:
     for k in ("sessions", "since", "turns"):
         if k in st and not isinstance(st[k], dict):
             st[k] = {}
-    try:
-        seen = float(st.get("seen_at") or 0)
-    except (TypeError, ValueError, OverflowError):
-        seen = 0.0
-    st["seen_at"] = seen if math.isfinite(seen) else 0.0
+    st["seen_at"] = _finite(st.get("seen_at"))
+    # the values read with float() / int() under the lock: a damaged one would fail every message until Stop
+    if "since" in st:
+        st["since"] = {k: v for k, v in st["since"].items() if _finite(v, None) is not None}
+    if st["current"]:
+        st["current"]["at"] = _finite(st["current"].get("at"))
+        st["current"]["wave"] = _num(st["current"].get("wave"), 1, 1, 10 ** 6)
+    for q in st["queue"]:
+        q["wave"] = _num(q.get("wave"), 1, 1, 10 ** 6)
+    if "replies" in st:
+        st["replies"] = _num(st["replies"], 0, 0, 10 ** 9)
     return st
+
+
+def _finite(v: Any, default: float | None = 0.0) -> float | None:
+    try:
+        f = float(v or 0)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return f if math.isfinite(f) else default
 
 
 def _write_state(path: str, st: dict) -> None:
@@ -763,8 +777,9 @@ def pump(path: str) -> None:
             if me not in members or me in (st.get("paused") or []):
                 _write_state(path, st)
                 continue
+            at = time.time()                             # before its message is sent: an older turn ended before
             if r := _start(path, me, item, st, g):
-                st["current"] = {"path": me, "session": r, "at": time.time(), "reason": item.get("reason"),
+                st["current"] = {"path": me, "session": r, "at": at, "reason": item.get("reason"),
                                  "wave": int(item.get("wave") or 1), "origin": st.get("origin")}
                 _write_state(path, st)
                 _invalidate(path)
@@ -892,15 +907,22 @@ def is_member(path: str, member: str) -> bool:
     return exists(path) and member in [m["path"] for m in load(path)["members"]]
 
 
-def on_turn_end(path: str, member: str, sid: str, text: str, ok: bool, cost: float | None) -> None:
-    """A member's turn ended: post its answer, queue the members it hands over to, start the next turn."""
+def on_turn_end(path: str, member: str, sid: str, text: str, ok: bool, cost: float | None,
+                at: float | None = None) -> None:
+    """A member's turn ended: post its answer, queue the members it hands over to, start the next turn.
+    `at`: when the ended turn started (None: unknown)."""
     with _lock:
         if not exists(path):
             return
         st = _read_state(path)
         cur = st.get("current") or {}
         mine = cur.get("session") == sid               # else a turn the group no longer waits for (stopped, reset)
-        if mine or cur.get("path") == member:
+        # a turn of that session that started before the group's message was sent (Stop, then a new message to the
+        # same member while the stopped turn was settling): posted, hands over to nobody, the group still waits
+        older = mine and at is not None and at < float(cur.get("at") or 0)
+        mine = mine and not older
+        # the same member's other session (an older one, ended late after New topic): freed only if not running
+        if mine or cur.get("path") == member and not older and not _alive(cur):
             st["current"] = None
         g = load(path)
         t = (text or "").strip()
@@ -925,7 +947,8 @@ def on_turn_end(path: str, member: str, sid: str, text: str, ok: bool, cost: flo
             elif named:
                 post(path, "note", f"Limit reached: {g['limits']['waves']} hand-overs for one message. Write again "
                                    "to go on.", limit="waves")
-        (st.get("turns") or {}).pop(sid, None)
+        if not older:                                   # the awaited turn of that session reads its mark
+            (st.get("turns") or {}).pop(sid, None)
         _write_state(path, st)
     _invalidate(path)
     pump(path)
@@ -1041,8 +1064,11 @@ def recover() -> int:
     """At server start: a group waiting for a turn that ended while the server was down goes on."""
     n = 0
     for gr in list_groups():
-        st = _read_state(gr["path"])
-        if st.get("current") or st.get("queue"):
-            pump(gr["path"])
-            n += 1
+        try:                                            # one damaged group never holds the ones after it
+            st = _read_state(gr["path"])
+            if st.get("current") or st.get("queue"):
+                pump(gr["path"])
+                n += 1
+        except Exception:  # noqa: BLE001
+            log.exception("group %s: recovery", gr["path"])
     return n

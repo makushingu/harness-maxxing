@@ -179,6 +179,23 @@ def test_turning_off_needs_password_and_code(client):
     assert client.post("/api/auth/recovery-codes", json={"password": PW}).status_code == 409
 
 
+def test_turning_the_app_off_forgets_trusted_browsers(client):
+    """App off then a new app on: a browser trusted with the old app goes through the second step again."""
+    secret, codes = _enrol(client)
+    other = _stranger(client)
+    ch = _login(other)["two_factor"]["challenge"]
+    r = other.post("/api/auth/two-factor", json={"challenge": ch, "code": _code(secret, 1), "trust": True})
+    assert r.status_code == 200, r.text
+    dev = other.cookies.get(twofactor.DEVICE_COOKIE)
+    assert dev and twofactor.device_trusted(dev)
+    assert client.post("/api/auth/totp/off", json={"password": PW, "code": codes[0]}).status_code == 200
+    assert not twofactor.device_trusted(dev)
+    _enrol(client)
+    fresh = _stranger(client)
+    fresh.cookies.set(twofactor.DEVICE_COOKIE, dev, path="/api/auth")
+    assert "two_factor" in _login(fresh)
+
+
 def test_recovery_codes_need_second_factor_when_app_on(client):
     """Password + cookie alone cannot mint recovery codes, then use one to turn the app off."""
     secret, codes = _enrol(client)
@@ -238,6 +255,21 @@ def test_recovery_code_with_telegram_only(client, monkeypatch):
     two = client.put("/api/auth/two-factor", json={"enabled": True}).json()["two_factor"]
     r = client.post("/api/auth/two-factor", json={"challenge": two["challenge"], "code": codes[5]})
     assert r.status_code == 400 and not twofactor.is_on()
+
+
+@pytest.mark.parametrize("app", [False, True])
+def test_unlinking_telegram_drops_recovery_codes_unless_the_app_is_on(client, monkeypatch, app):
+    import asyncio
+    from maxxing.telegram import gateway
+    if app:
+        _enrol(client)
+    config.update_config(telegram={"chat_id": 1, "user_ids": [2], "two_factor": True})
+    config.set_secret("telegram_token", "1:x")
+    monkeypatch.setattr(twofactor, "_send", lambda c: True)
+    twofactor.new_recovery_codes()
+    asyncio.run(gateway.forget())                      # Settings -> Telegram -> unlink
+    assert not twofactor.is_on()
+    assert twofactor.recovery_left() == (twofactor.RECOVERY_N if app else 0)
 
 
 def test_cli_way_out(client, capsys):

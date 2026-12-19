@@ -170,6 +170,7 @@ class Challenge:
     created: float = 0.0
     delay: float = 0.0         # what the attempt limiter asks to wait after the last wrong app / recovery code
     silent: bool = False       # no Telegram message: only an app or recovery code answers it
+    pw_hash: str | None = None  # sign-in: the hash the password was verified against (its cookie checks it)
 
 
 class Refused(Exception):
@@ -236,8 +237,14 @@ def set_on(on: bool) -> None:
         config.save_config(cfg)
     if not on:
         forget_devices()
-        if not totp_on():
-            config.set_secret("recovery_codes", None)
+        drop_unused_recovery_codes()
+
+
+def drop_unused_recovery_codes() -> None:
+    """Messaging second step off: without the app the recovery codes replace nothing, they must not work again
+    if two-step sign-in is turned back on later."""
+    if not totp_on():
+        config.set_secret("recovery_codes", None)
 
 
 # ---- trusted browsers ----------------------------------------------------------------------
@@ -381,6 +388,8 @@ def totp_off() -> None:
         config.set_secret("totp", None)
         if not enabled():
             config.set_secret("recovery_codes", None)
+    if not enabled():                           # no second step left: a browser trusted today must not skip the next one
+        forget_devices()
 
 
 # ---- recovery codes ------------------------------------------------------------------------

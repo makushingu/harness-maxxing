@@ -471,3 +471,88 @@ def test_login_racing_a_password_change_gets_no_second_step(mx, monkeypatch):
         else:
             assert r.status_code == 401, r.text
         assert c.get("/api/auth/state").json()["authenticated"] is False
+
+
+def test_change_password_racing_a_cli_password_change_is_refused(mx, monkeypatch):
+    """`maxxing password` runs while a request with the old password changes it from the UI (a stolen cookie): the
+    owner's new password is kept and the request gets a 401, no cookie."""
+    from maxxing import config
+    security.set_password("old long password!")
+    security._fails.clear()
+    with TestClient(_app()) as c:
+        c.cookies.set(security.COOKIE, security.make_cookie())
+        _race_password_change(monkeypatch)
+        r = c.post("/api/auth/password", json={"current": "old long password!", "new": "attacker password!"},
+                   headers={"X-Maxxing": "1"})
+        assert r.status_code == 401, r.text
+        assert security.verify_password("brand new password", config.get_secret("password_hash"))
+        assert c.get("/api/auth/state").json()["authenticated"] is False
+
+
+def test_second_step_collected_racing_a_password_change_gets_no_cookie(mx, monkeypatch):
+    """Signed in with the old password + an app code: the password changes as the approved request is collected
+    (its revocation comes too late for it). No cookie for the old password."""
+    import time
+
+    from maxxing import config, twofactor
+    secret = "JBSWY3DPEHPK3PXP"
+    config.set_secret("totp", {"secret": secret})
+    security.set_password("old long password!")
+    security._fails.clear()
+    twofactor.reset()
+    with TestClient(_app()) as c:
+        h = {"X-Maxxing": "1"}
+        r = c.post("/api/auth/login", json={"password": "old long password!"}, headers=h)
+        assert r.status_code == 200 and r.json().get("two_factor"), r.text
+        real = twofactor.check
+
+        def check_then_change(cid, code=None):
+            out = real(cid, code)
+            security.set_password("brand new password")
+            return out
+        monkeypatch.setattr(twofactor, "check", check_then_change)
+        code = twofactor.totp_at(secret, int(time.time() // twofactor.TOTP_STEP))
+        r = c.post("/api/auth/two-factor", json={"challenge": r.json()["two_factor"]["challenge"], "code": code},
+                   headers=h)
+        assert r.status_code == 401, r.text
+        assert c.get("/api/auth/state").json()["authenticated"] is False
+
+
+def test_a_future_sign_out_time_does_not_lock_the_owner_out(mx):
+    """"Sign out everywhere" done while the server clock was a day ahead (NTP fixed it since): the limit is in the
+    future, the sign-in answered 200 and then every request 401 until then. It is repaired to now."""
+    import time
+
+    from maxxing import config, twofactor
+    security.set_password("rightpassword")
+    security._fails.clear()
+    ahead = int(time.time()) + 86400
+    config.set_secrets({"sessions_not_before": ahead, "challenges_not_before": ahead})
+    with TestClient(_app()) as c:
+        assert c.post("/api/auth/login", json={"password": "rightpassword"},
+                      headers={"X-Maxxing": "1"}).status_code == 200
+        assert c.get("/api/workspace/tree").status_code == 200
+    assert config.get_secret("sessions_not_before") <= time.time()
+    assert twofactor._not_before() <= time.time()
+
+
+def test_a_failed_repair_of_the_sign_out_time_is_not_a_500(mx, monkeypatch):
+    """The repair of a damaged sessions_not_before writes secrets.json while a cookie is checked: a write error there
+    (disk full) refused nothing and answered 500 on every route. Now the cookie is just refused."""
+    import time
+
+    from maxxing import config
+    security.set_password("rightpassword")
+    cookie = security.make_cookie()
+    config.set_secrets({"sessions_not_before": "garbage"})
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 2)     # the damage is read a few seconds later
+
+    def full(values):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(config, "set_secrets", full)
+    with TestClient(_app(), raise_server_exceptions=False) as c:
+        c.cookies.set(security.COOKIE, cookie)
+        r = c.get("/api/auth/state")
+        assert r.status_code == 200 and r.json()["authenticated"] is False
+        assert c.get("/api/workspace/tree").status_code == 401

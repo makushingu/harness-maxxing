@@ -153,7 +153,10 @@ async def site(token: str, rel: str, request: Request):
     if _hidden(Path(rel)):
         raise _err(403, "forbidden", "Hidden files are not served")
     if only is not None:                           # single-file token: that file, nothing else
-        p = (folder / only).resolve()
+        try:
+            p = (folder / only).resolve()
+        except (OSError, RuntimeError):            # RuntimeError: a symlink loop (Python 3.12), was a 500
+            raise _err(404, "not_found", "File not found") from None
         if rel != only or p.parent != base or not _inside(p, root):
             raise _err(403, "forbidden", "Outside the page folder")
         if _hidden(p.relative_to(root)) or p.suffix.lower().lstrip(".") not in ASSETS:
@@ -163,7 +166,7 @@ async def site(token: str, rel: str, request: Request):
             p = (folder / rel).resolve()
             if p.is_dir():
                 p = (p / "index.html").resolve()
-        except OSError:                            # a name longer than 255 bytes (ENAMETOOLONG): was a 500
+        except (OSError, RuntimeError):            # ENAMETOOLONG, or a symlink loop (RuntimeError): was a 500
             raise _err(404, "not_found", "File not found") from None
         if not _inside(p, base) or not _inside(p, root) or _hidden(p.relative_to(base)):
             raise _err(403, "forbidden", "Outside the page folder")

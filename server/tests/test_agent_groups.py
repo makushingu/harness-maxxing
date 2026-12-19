@@ -534,3 +534,65 @@ def test_rename_keeps_a_message_holding_a_line_separator(client, topic, mx):
     msgs = client.get(f"{G}/messages").json()["messages"]
     assert [m["text"] for m in msgs][-2:] == [text, "hello"]
     assert msgs[-1]["author"] == "projects/acme/topics/news/agents/writer"
+def test_the_end_of_a_stopped_turn_does_not_take_the_next_answer(client, topic, monkeypatch):
+    # Stop during @writer's turn in s1, then "@writer Y" is sent to s1 while the stopped turn still settles
+    _setup(client)
+    P = "projects/acme/groups/team"
+    monkeypatch.setattr(agent_rooms, "pump", lambda path: None)
+    agent_rooms._write_state(P, {"current": {"path": W, "session": "s1", "at": 1000.0, "origin": "o2", "wave": 1},
+                                 "origin": "o2", "turns": {"s1": {"outside": False}}, "sessions": {W: "s1"}})
+    agent_rooms.on_turn_end(P, W, "s1", "partial answer to X AT @reviewer", True, 0.0, at=990.0)
+    st = agent_rooms._read_state(P)
+    assert st["current"]["session"] == "s1" and not st.get("queue") and not st.get("replies")
+    agent_rooms.on_turn_end(P, W, "s1", "ANSWER TO Y", True, 0.0, at=1001.0)
+    assert [m["text"] for m in agent_rooms.room(P) if m["author"] == W] == ["partial answer to X AT @reviewer",
+                                                                             "ANSWER TO Y"]
+    st = agent_rooms._read_state(P)
+    assert st["current"] is None and st["replies"] == 1
+
+
+def test_a_late_end_of_an_older_session_of_the_member_keeps_its_turn(client, topic, monkeypatch):
+    # New topic stopped s1 and emptied the sessions; the next message started s2 for the same member
+    _setup(client)
+    P = "projects/acme/groups/team"
+    monkeypatch.setattr(agent_rooms, "pump", lambda path: None)
+    agent_rooms._write_state(P, {"current": {"path": W, "session": "s2", "at": 1e12, "origin": "o", "wave": 1},
+                                 "origin": "o", "turns": {"s2": {"outside": False}}, "sessions": {W: "s2"}})
+    agent_rooms.on_turn_end(P, W, "s1", "late answer before New topic", True, 0.0)
+    assert agent_rooms._read_state(P)["current"]["session"] == "s2"
+    assert not [m for m in agent_rooms.room(P) if m["author"] == W]
+
+
+@pytest.mark.parametrize("state", [{"since": {W: "soon"}}, {"current": {"path": W, "session": "nope", "at": "x"}}])
+def test_a_damaged_value_in_the_state_file_does_not_fail_every_message(client, topic, mx, state):
+    g = _setup(client)
+    agent_rooms._write_state(g["path"], state)
+    for text in ("@writer hi", "@writer again"):
+        assert client.post(f"{G}/messages", json={"text": text}).status_code == 200
+
+
+def test_a_damaged_count_in_the_state_file_does_not_stop_the_queue(client, topic, monkeypatch):
+    g = _setup(client)
+    monkeypatch.setattr(agent_rooms, "_start", lambda *a: "s9")
+    agent_rooms._write_state(g["path"], {"replies": "x", "queue": [{"path": R, "wave": "x"}]})
+    agent_rooms.pump(g["path"])
+    cur = agent_rooms._read_state(g["path"])["current"]
+    assert cur["session"] == "s9" and cur["wave"] == 1
+
+
+def test_a_group_failing_at_start_does_not_hold_the_next_ones(client, topic, monkeypatch):
+    g = _setup(client)
+    r = client.post("/api/agent-groups", json={"project": "acme", "name": "other", "members": [{"path": W}, {"path": R}]})
+    assert r.status_code == 200
+    paths = [g["path"], r.json()["path"]]
+    for p in paths:
+        agent_rooms._write_state(p, {"queue": [{"path": W, "wave": 1}]})
+    pumped = []
+
+    def pump(path):
+        pumped.append(path)
+        if len(pumped) == 1:
+            raise RuntimeError("damaged group")
+    monkeypatch.setattr(agent_rooms, "pump", pump)
+    assert agent_rooms.recover() == 1
+    assert sorted(pumped) == sorted(paths)

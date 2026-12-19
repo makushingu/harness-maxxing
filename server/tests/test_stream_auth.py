@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 
 from maxxing import bus, config, security
 from maxxing.api import sessions as sessions_api
@@ -98,7 +99,7 @@ def test_stream_auth_rechecks_when_secrets_change(mx):
     cookie = security.make_cookie()
     auth = security.StreamAuth(cookie)
     assert auth.ok() and auth.ok()
-    config.set_secret("sessions_not_before", 2 ** 31)                # "sign out every browser"
+    config.set_secret("sessions_not_before", time.time() + 5)                 # "sign out every browser"
     assert not auth.ok()
     assert not security.StreamAuth(None).ok()
 

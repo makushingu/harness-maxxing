@@ -3170,7 +3170,7 @@ def on_turn_end(session: dict, result: dict | None) -> None:
     if group:
         try:
             from . import agent_rooms
-            agent_rooms.on_turn_end(group, path, session["id"], text, ok, cost)
+            agent_rooms.on_turn_end(group, path, session["id"], text, ok, cost, at=None if died else at)
         except Exception:  # noqa: BLE001
             log.exception("agent %s: group %s turn end", path, group)
     elif not mine:                      # an automatic run (schedule, feed, mail, another agent...): the next agents

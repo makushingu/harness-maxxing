@@ -153,6 +153,17 @@ async def test_a_conflict_after_the_token_was_saved_restarts_our_poller(api, tg)
     await wait_for(lambda: gateway.status()["poll_error"] is None, what="our poller back")
 
 
+async def test_another_bot_turns_two_step_off_and_drops_old_recovery_codes(api, tg):
+    """A new bot unlinks the old chat: as `2fa off`, the recovery codes of the Telegram step do not come back."""
+    from maxxing import twofactor
+    gateway.update_state(bot={"id": 1, "username": "old", "name": "Old"})
+    config.update_config(telegram={"chat_id": 555, "user_ids": [555], "two_factor": True})
+    twofactor.new_recovery_codes()
+    assert twofactor.recovery_left() == twofactor.RECOVERY_N
+    assert (await api.post("/api/telegram/token", json={"token": TG_TOKEN})).status_code == 200
+    assert not twofactor.is_on() and twofactor.recovery_left() == 0
+
+
 # ---- poll_error vs sync_error, heartbeat ---------------------------------------------------------
 async def test_poll_error_is_kept_by_the_sync_and_cleared_by_the_poller(api, tg):
     await _linked(api, tg)
