@@ -136,15 +136,26 @@ async def replay(hid: str, cid: str):
     return await asyncio.to_thread(_call, webhooks.replay, hid, cid)
 
 
+def _attachment(name: str, ext: str) -> str:
+    """Content-Disposition of a download named after a hook: headers are latin-1, so an ASCII `filename`
+    and the real name (any letters) in `filename*`."""
+    from urllib.parse import quote
+    keep = "".join(c if c.isalnum() or c in "-_" else "-" for c in name)[:40]
+    ascii_name = "".join(c if c.isascii() else "-" for c in keep).strip("-") or "data"
+    out = f'attachment; filename="{ascii_name}.{ext}"'
+    if keep and not keep.isascii():
+        out += f"; filename*=UTF-8''{quote(keep + '.' + ext, safe='')}"
+    return out
+
+
 @router.get("/{hid}/data")
 async def data(hid: str, after: int = Query(0, ge=0), limit: int = Query(100, ge=1, le=1000),
                format: str = Query("json", pattern="^(json|csv)$")):
     if format == "csv":
         text = await asyncio.to_thread(_call, webhooks.data_csv, hid)
         name = (await asyncio.to_thread(_call, webhooks.get, hid))["name"]
-        safe = "".join(c if c.isalnum() or c in "-_" else "-" for c in name)[:40] or "data"
         return Response(text, media_type="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": f'attachment; filename="{safe}.csv"'})
+                        headers={"Content-Disposition": _attachment(name, "csv")})
     rows = await asyncio.to_thread(_call, webhooks.data, hid, after, limit)
     return {"rows": rows, "stats": await asyncio.to_thread(webhooks.data_stats, hid)}
 

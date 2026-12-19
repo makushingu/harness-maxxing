@@ -644,3 +644,13 @@ def test_a_huge_event_name_is_cut_and_the_script_still_runs(client, mx):
     assert rec["status"] == "ok", rec.get("error")
     assert out.read_text() == "A" * webhooks.EVENT_MAX
     assert len(rec.get("event") or "") <= webhooks.EVENT_MAX
+
+
+def test_csv_export_of_a_hook_with_a_non_latin_name(client):
+    h = client.post("/api/webhooks", json={"name": "Ventes 東京", "trigger": {"kind": "in", "unsigned": True},
+                                           "action": {"kind": "store"}}).json()
+    _done(h["id"], client.post(f"/api/hooks/{_tok(h)}", json={"amount": 1}).json()["call"])
+    r = client.get(f"/api/webhooks/{h['id']}/data?format=csv")
+    assert r.status_code == 200, r.status_code
+    cd = r.headers["content-disposition"]
+    assert 'filename="Ventes.csv"' in cd and "filename*=UTF-8''Ventes-%E6%9D%B1%E4%BA%AC.csv" in cd
