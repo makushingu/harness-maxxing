@@ -11,7 +11,7 @@ import pytest
 from maxxing import config, feed, memory_review as mr
 from maxxing.sessions import store
 
-NEW = f"- New fact. ({time.strftime('%Y-%m-%d')})\n"       # a bullet the review wrote says when
+NEW = f"- New fact. ({time.strftime('%Y-%m-%d', time.gmtime())})\n"   # says when, in the workspace zone (UTC)
 T = "projects/acme/topics/blog"
 A = T + "/agents/writer"
 
@@ -383,7 +383,7 @@ def test_a_written_bullet_says_when_and_settings_shows_where_it_comes_from(clien
     model.answers = [{"proposals": [{"level": "agent", "action": "add", "text": "Run report.sh with --cached", "why": "failed without"}]}]
     assert len(mr.after_run(s)) == 1
     mem = config.workspace() / A / "memory.md"
-    assert f"- Run report.sh with --cached ({time.strftime('%Y-%m-%d')})\n" in mem.read_text()
+    assert f"- Run report.sh with --cached ({time.strftime('%Y-%m-%d', time.gmtime())})\n" in mem.read_text()
     r = client.get("/api/memory/review").json()
     it = r["items"][0]
     assert r["mode"] == "auto" and it["file"] == A + "/memory.md" and it["session"]["id"] == s["id"]
@@ -649,3 +649,36 @@ def test_cli_failures_exit_with_an_error(client, topic, monkeypatch, capsys):
         assert cli.main(["memory-review", verb, "nope"]) == 1, verb
     pid = _stored()
     assert cli.main(["memory-review", "reject", pid]) == 0
+
+
+@pytest.fixture
+def utc_server():
+    """The server's own clock in UTC, so a workspace zone that differs from it shows."""
+    import os
+    previous = os.environ.get("TZ")
+    os.environ["TZ"] = "UTC"
+    time.tzset()
+    yield
+    if previous is None:
+        os.environ.pop("TZ", None)
+    else:
+        os.environ["TZ"] = previous
+    time.tzset()
+
+
+def test_a_bullet_and_a_session_are_dated_in_the_workspace_time_zone(client, topic, model, utc_server):
+    """20:00 UTC on 2026-11-28 is already 2026-11-29 in Tokyo: the memory says the owner's day, not the server's."""
+    import calendar
+    config.update_config(timezone="Asia/Tokyo")
+    at = calendar.timegm((2026, 11, 28, 20, 0, 0))
+    assert mr.dated("- A fact.", at) == "- A fact. (2026-11-29)"
+    for _ in range(3):
+        _session(T)
+    for sid in store.list_ids():
+        m = store.read(sid)
+        m["created"] = at
+        config.write_json(store.meta_path(sid), m)
+    model.answers = [{"skills": [], "rules": []}]
+    mr.learn(T)
+    sent = json.dumps(model.asked[-1])
+    assert "=== SESSION 1 (2026-11-29) ===" in sent and "2026-11-28" not in sent

@@ -442,10 +442,18 @@ def _old_line(lines: list[str], old: str) -> str:
 _DATED = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 
 
+def _day(at: float | None = None) -> str:
+    """"2026-11-28" in the workspace time zone (Settings -> General), not the server's clock."""
+    import datetime as dt
+
+    from . import crons
+    return dt.datetime.fromtimestamp(time.time() if at is None else at, crons.tz()).strftime("%Y-%m-%d")
+
+
 def dated(line: str, at: float | None = None) -> str:
     """A bullet written by the review says when: " (2026-11-28)" at its end, unless it already carries a date. Which
     of two bullets is the newer one is then read in the memory itself; the session it comes from is in history()."""
-    return line if _DATED.search(line) else f"{line} ({time.strftime('%Y-%m-%d', time.localtime(at))})"
+    return line if _DATED.search(line) else f"{line} ({_day(at)})"
 
 
 def history(limit: int = 50) -> list[dict]:
@@ -575,7 +583,7 @@ def learn(path: str, model: str = "haiku") -> dict:
     path = path.strip("/")
     metas = [m for m in (store.read(i) for i in store.list_ids()) if m and str(m.get("path") or "").strip("/") == path]
     metas.sort(key=lambda m: num(m.get("created")))
-    blocks = [f"=== SESSION {n} ({time.strftime('%Y-%m-%d', time.localtime(num(m.get('created'))))}) ===\n"
+    blocks = [f"=== SESSION {n} ({_day(num(m.get('created')))}) ===\n"
               + transcript(m["id"], actions=True)[:LEARN_CHARS] for n, m in enumerate(metas[-LEARN_SESSIONS:], 1)]
     if len(blocks) < 2:
         return {"skills": [], "rules": [], "cost": 0.0, "sessions": len(blocks)}
