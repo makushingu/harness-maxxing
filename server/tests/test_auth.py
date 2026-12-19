@@ -516,3 +516,21 @@ def test_second_step_collected_racing_a_password_change_gets_no_cookie(mx, monke
                    headers=h)
         assert r.status_code == 401, r.text
         assert c.get("/api/auth/state").json()["authenticated"] is False
+
+
+def test_a_future_sign_out_time_does_not_lock_the_owner_out(mx):
+    """"Sign out everywhere" done while the server clock was a day ahead (NTP fixed it since): the limit is in the
+    future, the sign-in answered 200 and then every request 401 until then. It is repaired to now."""
+    import time
+
+    from maxxing import config, twofactor
+    security.set_password("rightpassword")
+    security._fails.clear()
+    ahead = int(time.time()) + 86400
+    config.set_secrets({"sessions_not_before": ahead, "challenges_not_before": ahead})
+    with TestClient(_app()) as c:
+        assert c.post("/api/auth/login", json={"password": "rightpassword"},
+                      headers={"X-Maxxing": "1"}).status_code == 200
+        assert c.get("/api/workspace/tree").status_code == 200
+    assert config.get_secret("sessions_not_before") <= time.time()
+    assert twofactor._not_before() <= time.time()
