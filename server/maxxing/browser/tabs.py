@@ -100,7 +100,8 @@ class Tabs:
     def assign(self, target: str, by: dict, nav: str, key: str | None = None) -> None:
         """A page we just made (pool.create): whatever its event said first, it is `nav`'s, opened by `by` (and the
         tab `key` woken up, when it was one)."""
-        if key and key in self.items and self.by_target.get(target) != key:
+        if key and key in self.items and self.by_target.get(target) != key and not self.items[key].get("target"):
+            # (a tab woken up twice keeps its first page: the second one stays a tab of its own)
             t = self.of_target(target)
             if t is not None:
                 self.items.pop(t["key"], None)
@@ -128,7 +129,7 @@ class Tabs:
         if opener is None:
             self.claims = [c for c in self.claims if now - c["at"] < CLAIM_S]
             claim = self.claims.pop(0) if self.claims else None
-        if claim and claim.get("key") and claim["key"] in self.items:
+        if claim and claim.get("key") and claim["key"] in self.items and not self.items[claim["key"]].get("target"):
             t = self.items[claim["key"]]
             t.update(target=target, asleep=False, used=now)
         else:

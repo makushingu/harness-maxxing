@@ -639,3 +639,29 @@ def test_two_unnamed_attachments_of_one_message_keep_both_files(linked):
     assert got[0] != got[1] and got[0].suffix == got[1].suffix == ".jpg"
     assert [p.read_bytes() for p in got] == [b"ONE", b"TWO"]
     assert sorted(p.name for p in got[0].parent.iterdir()) == ["file-1700-2.jpg", "file-1700.jpg"]
+
+
+def test_a_write_into_an_unreadable_state_never_drops_the_linked_account(mx):
+    # a link code asked while signal.json is damaged used to replace it with {"link": ...}: the next start found no
+    # account, no damaged file either, and wiped the keys
+    store.update("signal", enabled=True, options={"mode": "link"})
+    store.change("signal", lambda d: d.__setitem__("account", {"number": ME, "aci": ACI, "mode": "link"}))
+    keys = sig.data_dir() / "data" / "accounts.json"
+    keys.parent.mkdir(parents=True, exist_ok=True)
+    keys.write_text("{}")
+    p = store._path("signal")
+    damaged = p.read_text()[:-5]                                   # truncated: the account is still in the bytes
+    p.write_text(damaged)
+    for _ in range(2):
+        with pytest.raises(store.StateUnreadable):
+            store.new_link("signal")
+    assert p.read_text() == damaged                                # never written over
+    copies = list(p.parent.glob("signal.json.damaged-*"))
+    assert len(copies) == 1 and copies[0].read_text() == damaged   # one copy, not one per attempt
+    ch = sig.SignalChannel(FakeCore())
+
+    async def spawn():
+        raise OSError("no signal-cli here")
+    ch._spawn = spawn
+    run(ch._run_once())
+    assert keys.exists() and ch.health()["state"] == "error"

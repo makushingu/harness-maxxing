@@ -452,16 +452,19 @@ class Core:
                 lk["misses"] = int(lk.get("misses") or 0) + 1
                 if lk["misses"] >= LINK_MISSES:
                     d.pop("link", None)
-            await asyncio.to_thread(store.change, ch.id, miss)
+            with contextlib.suppress(store.StateUnreadable):    # damaged meanwhile: kept, never written over
+                await asyncio.to_thread(store.change, ch.id, miss)
             return False
         if not inc.private:                            # seen by others: the code is burnt, a new one is needed
-            await asyncio.to_thread(store.change, ch.id, lambda d: d.pop("link", None))
+            with contextlib.suppress(store.StateUnreadable):
+                await asyncio.to_thread(store.change, ch.id, lambda d: d.pop("link", None))
             bus.invalidate("messaging")
             await self.say(ch, inc.chat, w("link_private", inc.lang or _lang()), incoming=inc)
             return True
         await asyncio.to_thread(store.update, ch.id, owners=[inc.user], home=inc.chat,
                                 home_name=inc.user_name or inc.user, enabled=True)
-        await asyncio.to_thread(store.change, ch.id, lambda d: d.pop("link", None))
+        with contextlib.suppress(store.StateUnreadable):
+            await asyncio.to_thread(store.change, ch.id, lambda d: d.pop("link", None))
         bus.invalidate("messaging")
         lang = inc.lang if inc.lang in config.LANGUAGES else _lang()
         await self.say(ch, inc.chat, w("linked", lang, help=w("help", lang)), incoming=inc)

@@ -543,6 +543,37 @@ def test_upto_marks_a_grouped_event_bumped_after_the_page_loaded(client):
     assert not feed.get(ida)["read"]                                         # the repeat never seen stays unread
 
 
+def test_mark_all_as_read_reaches_a_grouped_alert_repeated_before_the_page_loaded(mx):
+    # the repeat keeps its old id with the newest date: the page must show it, or upto_at leaves it unread
+    alert = feed.post("Disk full", level="warning", source="system", group="disk", notify=False)
+    for i in range(30):
+        feed.post(f"sale {i}", source="shop", notify=False)
+    time.sleep(0.01)
+    feed.post("Disk full", level="warning", source="system", group="disk", notify=False)
+    shown = feed.list_events(limit=30)["events"]
+    assert shown[0]["id"] == alert["id"]                                     # newest date first
+    upto, upto_at = max(e["id"] for e in shown), max(e["at"] for e in shown)
+    assert feed.mark_read(everything=True, upto=upto, upto_at=upto_at) == 0
+
+
+def test_pages_follow_the_date_order_without_gaps_or_repeats(mx):
+    alert = feed.post("Disk full", level="warning", source="system", group="disk", notify=False)
+    for i in range(7):
+        feed.post(f"sale {i}", source="shop", notify=False)
+    time.sleep(0.01)
+    feed.post("Disk full", level="warning", source="system", group="disk", notify=False)
+    seen, before = [], None
+    while True:
+        page = feed.list_events(limit=3, before=before)
+        seen += [e["id"] for e in page["events"]]
+        if not page["more"]:
+            break
+        before = page["events"][-1]["id"]
+    assert len(seen) == len(set(seen)) == 8 and seen[0] == alert["id"]
+    ats = [feed.get(i)["at"] for i in seen]
+    assert ats == sorted(ats, reverse=True)
+
+
 def test_dedupe_key_folded_into_a_group_is_kept(mx):
     # a script reposting the same orders each run: a key that only grew a group row must not grow it again
     assert feed.post("Order 1", source="shop", dedupe="o1", group="orders", notify=False)

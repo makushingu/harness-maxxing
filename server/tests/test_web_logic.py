@@ -2501,3 +2501,38 @@ def test_the_last_shift_click_wins_while_the_selection_texts_load(tmp_path):
 }
 """, "import { loadGroups } from '@/i18n'\n": "const loadGroups = (_: string[]) => (globalThis as any).loaded.then(() => undefined)\n"})
     assert out == [["a", "b", "c", "d", "e"], ["a", "b", "c", "d", "e", "y"]]
+
+
+def test_a_plain_click_on_the_starting_row_while_the_texts_load_drops_the_range(tmp_path):
+    out = _run_ts_stubbed(tmp_path, WEB / "pages/sessions/selection.ts", """
+      const tree = { querySelectorAll: () => ['a', 'b', 'c'].map((r) => ({ dataset: { sessionRow: r } })) }
+      const row = { closest: () => tree }
+      const S = m.useSessionSelection
+      m.setAnchor('a')
+      const p1 = m.pickRange('c', row)
+      m.setAnchor('a')                                   // a plain click on the starting row before the texts are loaded
+      globalThis.release(); await p1
+      return [S.getState().ids, S.getState().anchor]""",
+                          prelude="let gate\nglobalThis.loaded = new Promise((r) => (gate = r))\n"
+                                  "globalThis.release = () => gate()\n",
+                          swap={"import { create } from 'zustand'\n": """const create = (init: any) => {
+  let state = init(); const store: any = () => state
+  store.getState = () => state
+  store.setState = (p: any) => { state = { ...state, ...p } }
+  return store
+}
+""", "import { loadGroups } from '@/i18n'\n": "const loadGroups = (_: string[]) => (globalThis as any).loaded.then(() => undefined)\n"})
+    assert out == [[], "a"]
+
+
+def test_a_topic_server_hides_the_project_one_of_the_same_name_as_claude_code_does(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features/mcp/visible.ts", """
+      const srv = (name, scope, rel, state) => ({ name, scope, state, type: 'http', where: { rel } })
+      const all = [srv('notion', 'project', 'projects/acme', 'needs_auth'), srv('notion', 'local', 'projects/acme/topics/blog', 'connected'),
+                   srv('notion', 'user', null, 'needs_auth'), srv('docs', 'project', '.', 'connected'),
+                   srv('docs', 'project', 'projects/acme/', 'needs_auth'), srv('mail', 'user', null, 'connected')]
+      const pick = (f) => m.serversFor(all, f).map((s) => `${s.name}:${s.scope}:${s.where.rel}`)
+      return [pick('projects/acme/topics/blog'), pick('projects/acme/topics/other'), pick('projects/zen')]""")
+    assert out == [["notion:local:projects/acme/topics/blog", "docs:project:projects/acme/", "mail:user:null"],
+                   ["notion:project:projects/acme", "docs:project:projects/acme/", "mail:user:null"],
+                   ["notion:user:null", "docs:project:.", "mail:user:null"]]

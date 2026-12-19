@@ -1512,6 +1512,8 @@ function InlineRename({ initial, lead, bold, onSubmit, onDone }: { initial: stri
         autoComplete="off"
         spellCheck={false}
         aria-label={t('sessions.tree.name')}
+        // the folder name the text becomes, as a tooltip: shown beside the field, it left the field too narrow to read
+        title={value && value !== v.trim() ? value : undefined}
         onChange={(e) => setV(e.target.value)}
         onKeyDown={(e) => {
           e.stopPropagation()
@@ -1527,7 +1529,6 @@ function InlineRename({ initial, lead, bold, onSubmit, onDone }: { initial: stri
         onPointerDown={(e) => e.stopPropagation()}
         className={cn('h-6 min-w-24 flex-1 rounded-sm bg-background px-1 text-sm text-foreground ring-1 ring-primary outline-none max-md:h-8 max-md:text-[15px]', bold && 'font-semibold')}
       />
-      {value && value !== v.trim() && <span className="max-w-[40%] min-w-0 shrink truncate font-mono text-[10.5px] text-muted-foreground">{value}</span>}
     </div>
   )
 }

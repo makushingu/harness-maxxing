@@ -125,8 +125,32 @@ def unreadable(cid: str) -> bool:
         return True
 
 
+class StateUnreadable(OSError):
+    """The state file of an app exists but cannot be read: nothing is written over it (it may hold a linked account
+    that a write of {} would lose: Signal wipes the keys of an account it no longer finds)."""
+
+
+def _keep_damaged_once(path: Path) -> None:
+    """A copy of the damaged state, once per content (every write attempt fails while the file stays damaged)."""
+    try:
+        raw = path.read_bytes()
+    except OSError:
+        return
+    for old in path.parent.glob(f"{path.name}.damaged-*"):
+        try:
+            if old.read_bytes() == raw:
+                return
+        except OSError:
+            continue
+    config.keep_damaged(path)
+
+
 def change(cid: str, fn: Callable[[dict], Any]) -> Any:
+    """Read-modify-write the state of `cid`. Raises StateUnreadable (a copy is kept) when the file cannot be read."""
     with _lock:
+        if unreadable(cid):
+            _keep_damaged_once(_path(cid))
+            raise StateUnreadable(f"messaging/{cid}.json cannot be read: repair or remove it")
         d = load(cid)
         out = fn(d)
         config.write_json(_path(cid), d, mode=0o600)

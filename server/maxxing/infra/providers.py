@@ -470,7 +470,13 @@ def cf_records(records: list[dict], comment: str = "maxxing", update_own: bool =
                 r = cf.c.patch(f"{cf_api()}/zones/{zone['id']}/dns_records/{clash[0]['id']}", json=body)
             else:
                 r = cf.c.post(f"{cf_api()}/zones/{zone['id']}/dns_records", json=body)
-            j = r.json()
+            try:
+                j = r.json()
+            except ValueError:                         # an HTML error page (502...): this record only, go on
+                out["conflicts"].append({"record": label, "why": f"Cloudflare answered HTTP {r.status_code}"})
+                continue
+            if not isinstance(j, dict):
+                j = {}
             if j.get("success"):
                 out["updated" if own else "done"].append(label)
             else:
