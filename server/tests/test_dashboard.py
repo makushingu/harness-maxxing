@@ -261,6 +261,31 @@ def test_openrouter_usage_keeps_only_numbers(monkeypatch, value):
     assert providers.openrouter_usage("k") == {"used": 1.5, "limit": 10.0, "remaining": 8.5, "free_tier": False}
 
 
+def test_simultaneous_openrouter_usage_reads_make_one_request(monkeypatch):
+    """Several tabs refreshing on an empty cache: one GET, the others wait for its reading."""
+    import threading
+    import urllib.request
+    from maxxing import providers
+    calls = _openrouter_says(monkeypatch, '{"data": {"usage": 2, "limit": 10, "limit_remaining": 8}}')
+    slow = urllib.request.urlopen
+
+    def urlopen(req, timeout=None):
+        time.sleep(0.3)
+        return slow(req, timeout)
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    out, start = [], threading.Barrier(20)
+
+    def read():
+        start.wait()
+        out.append(providers.openrouter_usage("k"))
+    threads = [threading.Thread(target=read) for _ in range(20)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join(10)
+    assert len(calls) == 1 and len(out) == 20 and all(u and u["remaining"] == 8.0 for u in out)
+
+
 def test_codex_limits_seen_at_nan_stays_strict_json(client, org):
     from maxxing.engines import codex
     f = codex.limits_file()

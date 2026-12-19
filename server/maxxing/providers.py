@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import math
+import threading
 import time
 import urllib.request
 
@@ -270,6 +271,8 @@ def missing_for(cfg: dict, engine: str, model: str) -> str:
 
 # ---- remaining usage ------------------------------------------------------------------------------------------------
 _cache: dict[str, tuple[float, dict | None]] = {}
+_usage_locks: dict[str, threading.Lock] = {}
+_usage_locks_guard = threading.Lock()
 
 
 def _finite(v: object) -> float | None:
@@ -290,6 +293,17 @@ def openrouter_usage(key: str, max_age_s: float = 120) -> dict | None:
     hit = _cache.get(key)
     if hit and time.time() - hit[0] < max_age_s:
         return hit[1]
+    with _usage_locks_guard:
+        lock = _usage_locks.setdefault(key, threading.Lock())
+    with lock:                                   # one request in flight per key: the others wait for its reading
+        hit = _cache.get(key)
+        if hit and time.time() - hit[0] < max_age_s:
+            return hit[1]
+        return _openrouter_read(key)
+
+
+def _openrouter_read(key: str) -> dict | None:
+    """GET /api/v1/key of OpenRouter, its reading cached (None too: offline, revoked key)."""
     out = None
     try:
         req = urllib.request.Request("https://openrouter.ai/api/v1/key", headers={"Authorization": f"Bearer {key}"})
