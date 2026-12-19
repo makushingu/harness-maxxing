@@ -422,6 +422,32 @@ def test_cloudflare_records_are_created_and_only_our_own_updated(mx, monkeypatch
     assert [(m, last) for m, last, _ in sent] == [("PATCH", "r2"), ("POST", "dns_records")]
 
 
+def test_a_cloudflare_answer_that_is_not_json_does_not_stop_the_next_records(mx, monkeypatch):
+    sent = []
+
+    def cf(method, path, headers, body):
+        if path.startswith("/zones?") or path == "/zones":
+            return 200, {"success": True, "result": [{"id": "z1", "name": "example.com"}], "result_info": {"total_pages": 1}}, "application/json"
+        if method == "GET":
+            return 200, {"success": True, "result": []}, "application/json"
+        sent.append(json.loads(body)["name"])
+        if len(sent) == 3:                                        # a proxy error page in the middle
+            return 502, b"<html>Bad gateway</html>", "text/html"
+        return 200, {"success": True, "result": {}}, "application/json"
+    srv = _Server(cf)
+    monkeypatch.setenv("MAXXING_CLOUDFLARE_API", srv.url)
+    vault.put("CLOUDFLARE_API_TOKEN", "cf-tok")
+    records = [{"type": "TXT", "name": f"r{i}.example.com", "value": f"v{i}"} for i in range(4)]
+    try:
+        out = providers.cf_records(records, comment="ours", update_own=True)
+    finally:
+        srv.httpd.shutdown()
+    assert sent == [r["name"] for r in records]                    # all four tried
+    assert out["done"] == ["TXT r0.example.com", "TXT r1.example.com", "TXT r3.example.com"]
+    assert [c["record"] for c in out["conflicts"]] == ["TXT r2.example.com"]
+    assert "502" in out["conflicts"][0]["why"] and "unreachable" not in out["message"]
+
+
 def test_our_own_srv_record_is_updated_not_created_twice(mx, monkeypatch):
     zone = [{"id": "s1", "type": "SRV", "name": "_imaps._tcp.example.com", "comment": "ours",
              "data": {"priority": 0, "weight": 1, "port": 993, "target": "old.example.com"}}]
