@@ -58,7 +58,7 @@ switch to turn it off and on. Open a row to see:
 - **The last calls** (the last 50 are kept): time, a summary (*Sale: 49.00 EUR*, *push on main*), the result, how
   long it took; open one to read what was received and what the command printed; **Replay** runs it again with the
   same request (after you fixed the script, for example). A call that a filter left out shows as *Ignored*;
-- **The data** of a webhook that stores it: the last rows, a 7-day count, **Download CSV**;
+- **The data** of a webhook that stores it: the last rows, a 7-day count, **Download CSV** (times in the workspace time zone, with their UTC offset, e.g. `2026-10-25T02:30:00+01:00`);
 - **Send a test**: a realistic example of what the service sends (a Stripe sale, a GitHub push...), so you see the
   webhook work before the service calls it. A test really runs the action: a test of a stored webhook adds a sample
   row, a test of a webhook that calls a URL calls it;

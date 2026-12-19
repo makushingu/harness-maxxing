@@ -165,3 +165,18 @@ def test_a_failed_fetch_keeps_a_fresh_list_written_meanwhile(mx, monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", another_process_then_timeout)
     assert pricelist.table() == new
     assert json.loads(f.read_text())["models"] == new
+
+
+@pytest.mark.parametrize("row", ["bad", {"prompt": 1}, {"prompt": "abc", "completion": 1, "cache_read": 1},
+                                 {"prompt": None, "completion": 1, "cache_read": 1}, None, [1]])
+def test_a_damaged_price_row_costs_nothing_for_the_engines_that_estimate_it(mx, monkeypatch, row):
+    """cost_of / price_of (grok, qwen, vibe, deepseek, agent costs) used a damaged row as is and threw
+    (TypeError, KeyError) instead of counting an unknown model."""
+    import importlib
+    monkeypatch.setattr(pricelist, "_mem", {"at": time.time(), "models": {"x-ai/grok-4": row}, "failed": 0.0})
+    assert pricelist.price_of("openrouter/x-ai/grok-4") == {}
+    assert pricelist.cost_of("openrouter/x-ai/grok-4", USAGE) == 0.0
+    for eng in ("grok", "qwen", "vibe"):
+        assert importlib.import_module(f"maxxing.engines.{eng}").Driver().estimate_cost("openrouter/x-ai/grok-4", USAGE) == 0.0
+    monkeypatch.setitem(pricelist._mem, "models", {"x-ai/grok-4": {"prompt": 1, "completion": 2, "cache_read": 1}})
+    assert pricelist.cost_of("openrouter/x-ai/grok-4", {"input": 1, "output": 1}) == 3.0

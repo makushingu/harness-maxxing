@@ -729,8 +729,17 @@ def parse_payload(method: str, content_type: str, body: bytes, query: dict, fiel
     return {}
 
 
+EVENT_MAX = 200                                       # an event name, a branch: the caller's text, kept short
+
+
 def event_name(source: str, payload: Any, headers: dict) -> tuple[str, str]:
-    """-> (event, branch) of an incoming call."""
+    """-> (event, branch) of an incoming call, each cut to EVENT_MAX characters (a caller's huge value would
+    stop the script from starting: Linux refuses an environment variable over 128 KiB)."""
+    ev, branch = _event_name(source, payload, headers)
+    return ev[:EVENT_MAX], branch[:EVENT_MAX]
+
+
+def _event_name(source: str, payload: Any, headers: dict) -> tuple[str, str]:
     low = {k.lower(): v for k, v in headers.items()}
     p = payload if isinstance(payload, dict) else {}
     if source == "stripe":
@@ -1160,7 +1169,7 @@ def _env(h: dict, cid: str, req: dict) -> dict[str, str]:
     env.update({
         "MAXXING_WEBHOOK_ID": h["id"], "MAXXING_WEBHOOK_NAME": h["name"], "MAXXING_WEBHOOK_CALL": cid,
         "MAXXING_WEBHOOK_TRIGGER": h["trigger"]["kind"] if h["trigger"]["kind"] == "event" else "in",
-        "MAXXING_WEBHOOK_EVENT": str(req.get("event") or ""), "MAXXING_WEBHOOK_METHOD": str(req.get("method") or ""),
+        "MAXXING_WEBHOOK_EVENT": str(req.get("event") or "")[:EVENT_MAX], "MAXXING_WEBHOOK_METHOD": str(req.get("method") or ""),
         "MAXXING_WEBHOOK_BODY": str(d / "body"), "MAXXING_WEBHOOK_PAYLOAD": str(d / "payload.json"),
         "MAXXING_WEBHOOK_HEADERS": str(d / "request.json"),
         "MAXXING_WEBHOOK_QUERY": json.dumps(req.get("query") or {}, ensure_ascii=False)[:8000],
@@ -1437,13 +1446,21 @@ def _scalar_keys(rows: list[dict]) -> list[str]:
     return keys
 
 
+CSV_PAGE = 1000                                       # rows read from the base per chunk of a CSV export
+
+
 def data_csv(hid: str, limit: int = 100_000) -> str:
+    return "".join(data_csv_chunks(hid, limit))
+
+
+def data_csv_chunks(hid: str, limit: int = 100_000) -> Iterator[str]:
+    """The last `limit` rows as CSV, one chunk per CSV_PAGE rows read from the base: an export of a big store
+    is streamed, never built whole in memory."""
     import csv
     import io
     h = get(hid)
-    rows = _all_rows(hid, limit)
     fields = h["action"].get("fields") or {}
-    cols = list(fields) or _scalar_keys(rows)
+    cols = list(fields) or _scalar_keys(_last_rows(hid, 200))
     buf = io.StringIO()
     w = csv.writer(buf)
 
@@ -1451,23 +1468,53 @@ def data_csv(hid: str, limit: int = 100_000) -> str:
         """The values come from outside callers: one that starts like a formula must not run in a spreadsheet."""
         v = "" if v is None else json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v
         return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+
+    def flush() -> str:
+        out = buf.getvalue()
+        buf.seek(0)
+        buf.truncate()
+        return out
     w.writerow(["id", "at"] + [cell(c) for c in cols])
+    yield flush()
     from . import crons
-    zone = crons.tz()                                 # the workspace time zone, as on the page
-    for r in rows:
-        vals = r.get("fields") if fields else (r.get("data") if isinstance(r.get("data"), dict) else {})
-        w.writerow([r["id"], dt.datetime.fromtimestamp(r["at"], zone).replace(tzinfo=None).isoformat(timespec="seconds")] +
-                   [cell((vals or {}).get(c)) for c in cols])
-    return buf.getvalue()
+    zone = crons.tz()                                 # the workspace zone, as on the page, with its UTC offset:
+    # the hour repeated when the clocks go back stays two distinct times
+    for page in _row_pages(hid, limit):
+        for r in page:
+            vals = r.get("fields") if fields else (r.get("data") if isinstance(r.get("data"), dict) else {})
+            w.writerow([r["id"], dt.datetime.fromtimestamp(r["at"], zone).isoformat(timespec="seconds")] +
+                       [cell((vals or {}).get(c)) for c in cols])
+        yield flush()
 
 
-def _all_rows(hid: str, limit: int) -> list[dict]:
+def _last_rows(hid: str, limit: int) -> list[dict]:
     h = get(hid)
     if not (_dir("data") / f"{hid}.db").exists():
         return []
     with contextlib.closing(_db(hid)) as c:
         rows = list(reversed(c.execute("SELECT id, at, call, data FROM rows ORDER BY id DESC LIMIT ?", (limit,)).fetchall()))
     return [_row(h, r) for r in rows]
+
+
+def _row_pages(hid: str, limit: int) -> Iterator[list[dict]]:
+    """The last `limit` rows, oldest first, CSV_PAGE at a time (each page on its own connection: a streamed
+    response reads them from any thread)."""
+    h = get(hid)
+    if not (_dir("data") / f"{hid}.db").exists():
+        return
+    with contextlib.closing(_db(hid)) as c:
+        last = c.execute("SELECT COALESCE(MAX(id), 0) FROM rows").fetchone()[0]
+        first = c.execute("SELECT id FROM rows WHERE id <= ? ORDER BY id DESC LIMIT 1 OFFSET ?",
+                          (last, max(0, limit - 1))).fetchone()
+    after = first[0] - 1 if first else 0
+    while after < last:
+        with contextlib.closing(_db(hid)) as c:
+            rows = c.execute("SELECT id, at, call, data FROM rows WHERE id > ? AND id <= ? ORDER BY id LIMIT ?",
+                             (after, last, CSV_PAGE)).fetchall()
+        if not rows:
+            return
+        after = rows[-1][0]
+        yield [_row(h, r) for r in rows]
 
 
 # ---- reports -------------------------------------------------------------------------------

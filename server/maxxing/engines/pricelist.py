@@ -14,6 +14,7 @@ import json
 import os
 import time
 from pathlib import Path
+from typing import Any
 
 URL = os.environ.get("MAXXING_PRICES_URL") or "https://openrouter.ai/api/v1/models"      # tests: a file:// URL
 MAX_AGE_S = 86400
@@ -117,16 +118,29 @@ def table() -> dict[str, dict]:
 def cost(model: str, usage: dict) -> float:
     """Tokens (contract.usage: fresh input, cached input, cache writes, output) of the catalogue's model `model` at list prices;
     0.0 = unknown model."""
-    p = table().get(model)
+    return _priced(table().get(model), usage)
+
+
+def _prices(p: Any) -> dict:
+    """{prompt, completion, cache_read, cache_write} of a price row as numbers; {} when it is not one (edited by
+    hand, damaged: missing keys, null, text, a list)."""
     if not isinstance(p, dict) or not p:
-        return 0.0
-    try:                                         # a row edited by hand or damaged: unknown, not an error
+        return {}
+    try:
         prompt, completion, read = float(p["prompt"]), float(p["completion"]), float(p["cache_read"])
         write = float(p.get("cache_write", prompt))                                       # (a list kept before it)
     except (KeyError, TypeError, ValueError):
+        return {}
+    return {**p, "prompt": prompt, "completion": completion, "cache_read": read, "cache_write": write}
+
+
+def _priced(row: Any, usage: dict) -> float:
+    """Tokens of `usage` at the prices of `row`; 0.0 = no price (unknown model, damaged row): never an error."""
+    p = _prices(row)
+    if not p:
         return 0.0
-    return round(int(usage.get("input") or 0) * prompt + int(usage.get("cache_read") or 0) * read
-                 + int(usage.get("cache_write") or 0) * write + int(usage.get("output") or 0) * completion, 6)
+    return round(int(usage.get("input") or 0) * p["prompt"] + int(usage.get("cache_read") or 0) * p["cache_read"]
+                 + int(usage.get("cache_write") or 0) * p["cache_write"] + int(usage.get("output") or 0) * p["completion"], 6)
 
 
 def _direct_ids() -> list[str]:
@@ -199,15 +213,10 @@ def price_of(model: str) -> dict:
     at its own prices, anything else at the catalogue's."""
     pid, _, rest = model.partition("/")
     if rest and pid in _direct_ids():
-        return (direct().get(pid) or {}).get(rest) or {}
-    return table().get(rest if pid == "openrouter" and rest else model) or {}
+        return _prices((direct().get(pid) or {}).get(rest))
+    return _prices(table().get(rest if pid == "openrouter" and rest else model))
 
 
 def cost_of(model: str, usage: dict) -> float:
-    """`cost` for a Harness model (`provider/model`); 0.0 = unknown model."""
-    p = price_of(model)
-    if not p:
-        return 0.0
-    return round(int(usage.get("input") or 0) * p["prompt"] + int(usage.get("cache_read") or 0) * p["cache_read"]
-                 + int(usage.get("cache_write") or 0) * p.get("cache_write", p["prompt"])     # (a list kept before it)
-                 + int(usage.get("output") or 0) * p["completion"], 6)
+    """`cost` for a Harness model (`provider/model`); 0.0 = unknown model or a damaged price row."""
+    return _priced(price_of(model), usage)

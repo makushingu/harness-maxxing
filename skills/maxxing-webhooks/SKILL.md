@@ -110,7 +110,7 @@ Never the request in the command line: it comes as files and variables.
 | `$MAXXING_WEBHOOK_HEADERS` | file `request.json`: `method, content_type, headers` (secrets shown as `***`), `query, event, files, size` |
 | `$MAXXING_WEBHOOK_FILES` | folder of the uploaded files (multipart, 20 max), empty when none; details in `request.json` `files: [{field, name, path, size}]` |
 | `$MAXXING_WEBHOOK_QUERY` | URL parameters as JSON |
-| `$MAXXING_WEBHOOK_EVENT` | Stripe `type`, Shopify topic, GitHub event, generic `event`/`type`, `feed:<source>`, `agent:<path>`, `cron:<id>` |
+| `$MAXXING_WEBHOOK_EVENT` | Stripe `type`, Shopify topic, GitHub event, generic `event`/`type`, `feed:<source>`, `agent:<path>`, `cron:<id>` (cut to 200 characters) |
 | `_METHOD`, `_TRIGGER` (in/event), `_ID`, `_NAME`, `_CALL` | `MAXXING_WEBHOOK_*` |
 | `$MAXXING_RESPONSE_FILE` | what a `wait` caller receives; write its content type to `$MAXXING_RESPONSE_FILE.type` (else guessed: JSON, PNG, JPEG, PDF, text…) |
 Plus the vault keys flagged for jobs (as for crons) and PATH with `claude`. It runs with bash in a systemd unit

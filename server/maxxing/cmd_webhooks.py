@@ -177,7 +177,8 @@ def _handler(a) -> int:
             return 0 if rec.get("status") == "ok" else 1
         if c == "data":
             if a.csv:
-                sys.stdout.write(webhooks.data_csv(a.id, limit=max(1, a.last)))
+                for chunk in webhooks.data_csv_chunks(a.id, limit=max(1, a.last)):
+                    sys.stdout.write(chunk)
                 return 0
             rows = webhooks.data(a.id, limit=max(1, min(a.last, 1000)))
             if a.json:

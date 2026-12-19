@@ -225,8 +225,21 @@ def test_csv_times_are_in_the_workspace_time_zone(client, utc_server):
     _done(h["id"], client.post(f"/api/hooks/{_tok(h)}", json={"amount": 1}).json()["call"])
     at = client.get(f"/api/webhooks/{h['id']}/data").json()["rows"][0]["at"]
     line = client.get(f"/api/webhooks/{h['id']}/data?format=csv").text.splitlines()[1]
-    tokyo = datetime.datetime.fromtimestamp(at, ZoneInfo("Asia/Tokyo")).strftime("%Y-%m-%dT%H:%M:%S")
+    tokyo = datetime.datetime.fromtimestamp(at, ZoneInfo("Asia/Tokyo")).strftime("%Y-%m-%dT%H:%M:%S+09:00")
     assert line.split(",")[1] == tokyo
+
+
+def test_csv_times_stay_distinct_when_the_clocks_go_back(client):
+    config.update_config(timezone="Europe/Paris")
+    h = client.post("/api/webhooks", json={"name": "fall", "trigger": {"kind": "in", "unsigned": True},
+                                           "action": {"kind": "store"}}).json()
+    webhooks._db(h["id"]).close()
+    t1 = datetime.datetime(2026, 10, 25, 0, 30, tzinfo=datetime.timezone.utc).timestamp()    # 02:30 summer time
+    import sqlite3
+    with sqlite3.connect(webhooks._dir("data") / f"{h['id']}.db") as c:
+        c.executemany("INSERT INTO rows(at, call, data) VALUES (?,?,?)", [(t1, "a", "{}"), (t1 + 3600, "b", "{}")])
+    times = [line.split(",")[1] for line in webhooks.data_csv(h["id"]).splitlines()[1:]]
+    assert times == ["2026-10-25T02:30:00+02:00", "2026-10-25T02:30:00+01:00"]
 
 
 def test_cli_times_are_in_the_workspace_time_zone(mx, utc_server):
@@ -633,3 +646,46 @@ def test_an_event_still_reaches_the_other_hooks_when_one_fails(mx, monkeypatch):
     monkeypatch.setattr(webhooks, "_fire_event", fire)
     assert webhooks.process_spool() == 1
     assert sorted(seen) == sorted([a["id"], b["id"]])
+
+
+def test_a_huge_event_name_is_cut_and_the_script_still_runs(client, mx):
+    out = mx["tmp"] / "event"
+    h = client.post("/api/webhooks", json=_shell("long", f'printf %s "$MAXXING_WEBHOOK_EVENT" > {out}')).json()
+    r = client.post(f"/api/hooks/{_tok(h)}", json={"event": "A" * 200_000})
+    assert r.status_code == 202
+    rec = _done(h["id"], r.json()["call"])
+    assert rec["status"] == "ok", rec.get("error")
+    assert out.read_text() == "A" * webhooks.EVENT_MAX
+    assert len(rec.get("event") or "") <= webhooks.EVENT_MAX
+
+
+def test_csv_export_of_a_hook_with_a_non_latin_name(client):
+    h = client.post("/api/webhooks", json={"name": "Ventes 東京", "trigger": {"kind": "in", "unsigned": True},
+                                           "action": {"kind": "store"}}).json()
+    _done(h["id"], client.post(f"/api/hooks/{_tok(h)}", json={"amount": 1}).json()["call"])
+    r = client.get(f"/api/webhooks/{h['id']}/data?format=csv")
+    assert r.status_code == 200, r.status_code
+    cd = r.headers["content-disposition"]
+    assert 'filename="Ventes.csv"' in cd and "filename*=UTF-8''Ventes-%E6%9D%B1%E4%BA%AC.csv" in cd
+
+
+def test_csv_export_is_streamed_page_by_page(client, monkeypatch):
+    h = client.post("/api/webhooks", json={"name": "big", "trigger": {"kind": "in", "unsigned": True},
+                                           "action": {"kind": "store", "fields": {"n": "n"}, "keep": 100}}).json()
+    webhooks._db(h["id"]).close()
+    import sqlite3
+    with sqlite3.connect(webhooks._dir("data") / f"{h['id']}.db") as c:
+        c.executemany("INSERT INTO rows(at, call, data) VALUES (?,?,?)",
+                      [(1_800_000_000 + i, "c", json.dumps({"n": i})) for i in range(7)])
+    monkeypatch.setattr(webhooks, "CSV_PAGE", 2)
+    read = []
+    real_row = webhooks._row
+    monkeypatch.setattr(webhooks, "_row", lambda hk, r: read.append(r[0]) or real_row(hk, r))
+    chunks = webhooks.data_csv_chunks(h["id"], limit=5)
+    assert next(chunks) == "id,at,n\r\n" and read == []
+    first = next(chunks)
+    assert read == [3, 4] and [line.split(",")[2] for line in first.splitlines()] == ["2", "3"]
+    rest = list(chunks)
+    assert read == [3, 4, 5, 6, 7] and len(rest) == 2
+    r = client.get(f"/api/webhooks/{h['id']}/data?format=csv")
+    assert r.status_code == 200 and [line.split(",")[2] for line in r.text.splitlines()[1:]] == ["0", "1", "2", "3", "4", "5", "6"]

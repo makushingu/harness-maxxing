@@ -372,3 +372,29 @@ def test_setup_route_starts_the_qr_login(ilink, client):
             break
         time.sleep(0.02)
     assert app["linked"] and app["health"]["state"] == "connected" and "BOT-SECRET" not in json.dumps(app)
+
+
+async def test_damaged_state_file_never_stops_receiving(ilink):
+    """wechat.json unreadable (kept as it is): the message reaches the core, the long poll goes on with the cursor
+    in memory, and the reply still carries the conversation token."""
+    connected()
+    p = store._path("wechat")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text('{"cursor": "C0", "ctx": {"u@im.wechat": "CT')               # truncated
+    one = {"message_id": 201, "from_user_id": "u@im.wechat", "message_type": 1, "context_token": "CTX9",
+           "item_list": [{"type": 1, "text_item": {"text": "hello"}}]}
+    two = {"message_id": 202, "from_user_id": "u@im.wechat", "message_type": 1,
+           "item_list": [{"type": 1, "text_item": {"text": "again"}}]}
+    ilink.updates = [{"ret": 0, "msgs": [one], "get_updates_buf": "C1"},
+                     {"ret": 0, "msgs": [two], "get_updates_buf": "C2"}]
+    core = StubCore()
+    ch = wechat.WeChatChannel(core)
+    await ch.start()
+    await until(lambda: len(core.received) == 2)
+    assert [i.text for i in core.received] == ["hello", "again"]
+    assert ilink.of("getupdates")[1]["get_updates_buf"] == "C1"
+    assert ch.health()["state"] != "failed"
+    await ch.send("u@im.wechat", "Hi")
+    assert ilink.of("sendmessage")[-1]["msg"]["context_token"] == "CTX9"
+    await ch.stop()
+    assert p.read_text().startswith('{"cursor": "C0"')                        # never written over

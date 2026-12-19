@@ -6,12 +6,15 @@
 - <state>/messaging/<id>.json: the pending link code, the last session per chat, session places (`threads`: sid ->
   {chat, thread, title, renamed}), the places of the reports (`specials`: crons / alerts / notifications), alert
   messages, and which message belongs to which session (so a reply continues the right one). Small, capped, atomic
-  writes.
+  writes, under a file lock (<id>.json.lock): the server and the `maxxing messaging` command never lose each other's.
 """
 from __future__ import annotations
 
+import contextlib
 import copy
+import fcntl
 import json
+import os
 import secrets as _secrets
 import threading
 import time
@@ -145,9 +148,22 @@ def _keep_damaged_once(path: Path) -> None:
     config.keep_damaged(path)
 
 
+@contextlib.contextmanager
+def _file_lock(cid: str):
+    """Across processes (the server and the `maxxing messaging` command): one read-modify-write at a time."""
+    path = _path(cid)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(f"{path}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)                                   # closing releases the lock
+
+
 def change(cid: str, fn: Callable[[dict], Any]) -> Any:
     """Read-modify-write the state of `cid`. Raises StateUnreadable (a copy is kept) when the file cannot be read."""
-    with _lock:
+    with _lock, _file_lock(cid):
         if unreadable(cid):
             _keep_damaged_once(_path(cid))
             raise StateUnreadable(f"messaging/{cid}.json cannot be read: repair or remove it")

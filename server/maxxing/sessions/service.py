@@ -374,6 +374,24 @@ def get_session(sid: str) -> dict | None:
 
 
 # ---- turns ---------------------------------------------------------------------------------
+MESSAGE_MAX = 4_000_000     # characters of one message (the 8 MB body cap of a message lets a 3 MB paste through)
+QUEUE_MAX = 4_000_000       # characters of all the messages waiting behind a turn
+# (the queue lives in the session's meta, read and written again by every change of the session)
+
+
+def _check_size(text: str, m: dict | None = None) -> None:
+    """413 `too_long` for a message over MESSAGE_MAX, or one that would put the waiting messages of `m` over
+    QUEUE_MAX: never cut (the end would be lost without a word)."""
+    if len(text) > MESSAGE_MAX:
+        raise SessionError(413, "too_long", f"Message too long ({len(text)} characters, at most {MESSAGE_MAX}): "
+                                            "send it as a file.")
+    queue = (m or {}).get("queue")
+    waiting = sum(len(str(i.get("text") or "")) for i in queue if isinstance(i, dict)) if isinstance(queue, list) else 0
+    if text and waiting + len(text) > QUEUE_MAX:
+        raise SessionError(413, "too_long", f"Too many characters waiting behind the turn ({waiting + len(text)}, "
+                                            f"at most {QUEUE_MAX}): wait for it to end, or send the text as a file.")
+
+
 def _item(text: str, attachments: list[str] | None, source: str, kind: str = "user", **extra: Any) -> dict:
     return {"text": text, "attachments": list(attachments or []), "source": source, "kind": kind,
             "at": time.time(), **extra}
@@ -500,6 +518,7 @@ def create_session(path: str, message: str | None = None, title: str | None = No
     if mcp_loaded:
         meta["mcp_loaded"] = [str(n) for n in mcp_loaded][:50]
     automatic, has_text = auto_title or not given, bool((message or "").strip())
+    _check_size((message or "").strip())
     if effort:
         meta["effort"] = effort
     if worktree:
@@ -595,8 +614,9 @@ def send_message(sid: str, text: str, attachments: list[str] | None = None, sour
     `sender`: who sent it when it is neither the owner nor a session's turn (relay) - {kind, title?, path?, session?},
     kind = cron | agent | feed | mail | group | manual | cli | github | system (shown as a card, runner._sender).
     `shown`: the part of the text for the owner, when the rest is instructions for Claude (the card shows it)."""
-    _require(sid)
+    m = _require(sid)
     _owner_budget(source)
+    _check_size((text or "").strip(), m)
     files = _check_attachments(attachments)
     audio = _check_voice(voice_path)
     if not (text or "").strip() and not files and not audio:
