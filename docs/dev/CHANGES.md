@@ -7,6 +7,9 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `memory_review._day(at)`: `dated()` and the `=== SESSION n (day) ===` headers of `learn()` use `crons.tz()` instead of
+  `time.localtime` (the server's clock). Tests compare with the UTC day (the test workspace zone).
+
 - Live mode (voice call + device): `devices/live.py` (`look`, `act` command lines, `do_instant`, `devices_for`) and
   `devices/instant.py` (English + French phrases -> device tool calls, no model; "again" per (device, session) within
   `REPEAT_S`). Routes `GET /api/devices/live/{sid}`, `POST .../look|act|instant` (API.md "Live mode"). Actions run
