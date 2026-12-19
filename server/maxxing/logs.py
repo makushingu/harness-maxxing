@@ -48,9 +48,16 @@ _PATTERNS = [
     # user:pass@ (or :pass@, REDIS_URL) in a URL; the scheme is bounded: an unbounded one rescans the whole run from
     # every "a." or "a-" in it; the password runs to the last "@" before the path (p@ss@host)
     (re.compile(r"(?i)(\b[a-z][a-z0-9+.-]{0,63}://[^\s:/@'\"]*:)[^\s/'\"]+(@)"), r"\1<redacted>\2"),
-    # "password": "..." / password=... / DB_PASSWORD=... ; never "password: <word>" (prose: "password: reset link sent")
-    (re.compile(r"""(?i)(["']?(?<![A-Za-z0-9])(?:password|passwd|client_secret)["']?\s*(?:=\s*["']?|:\s*["']))[^"'\s&,}]+"""),
-     r"\1<redacted>"),
+    # "password": "..." / password=... / DB_PASSWORD=... ; never "password: <word>" (prose: "password: reset link sent").
+    # A quoted value runs to its closing quote ("a b", "ab\"cd"); \" is JSON escaped twice ({\"password\": \"x\"})
+    (re.compile(r"""(?i)(\\?["']?(?<![A-Za-z0-9])(?:password|passwd|client_secret)\\?["']?\s*(?:=\s*|:\s*(?=\\?["'])))"""
+                r"""(?:(\\["'])[^"'\\\s]+|(["'])(?:\\.|(?!\3)[^\\\n])+|[^"'\s&,}]+)"""),
+     lambda m: m.group(1) + (m.group(2) or m.group(3) or "") + "<redacted>"),
+    # a token in a URL's query string (?access_token=, &api_key=) and the API key headers
+    (re.compile(r"(?i)([?&](?:access_token|refresh_token|id_token|token|api[_-]?key|key|secret|client_secret)=)"
+                r"(?!<redacted>|\[hidden\])[^&\s#\"']+"), r"\1<redacted>"),
+    (re.compile(r"(?i)(\bauthorization[\"']?\s*[:=]\s*[\"']?token\s+)[A-Za-z0-9._~+/=-]{16,}"), r"\1<redacted>"),
+    (re.compile(r"(?i)(\bx-api-key[\"']?\s*[:=]\s*[\"']?)[A-Za-z0-9._~+/=-]{16,}"), r"\1<redacted>"),
 ]
 
 

@@ -168,3 +168,25 @@ def test_url_password_holding_an_at_sign_is_redacted():
         t = time.perf_counter()
         logs.redact(text)
         assert time.perf_counter() - t < 2
+
+
+def test_tokens_in_query_strings_and_api_key_headers_are_redacted():
+    secret = "fake-Token-0123456789"
+    for raw in (f"GET /x?access_token={secret} HTTP/1.1", f"https://h/api?token={secret}#top",
+                f"https://h/api?a=1&api_key={secret}&b=2", f"https://h/v1?key={secret}",
+                f"Authorization: Token {secret}", f"X-Api-Key: {secret}", f'{{"x-api-key": "{secret}"}}'):
+        assert secret not in logs.redact(raw), raw
+    assert logs.redact(f"https://h/api?a=1&api_key={secret}&b=2") == "https://h/api?a=1&api_key=<redacted>&b=2"
+    for plain in ("https://h/search?q=token&page=2", "the token expired", "api key: missing", "?monkey=1",
+                  "GET /x?key=[hidden]&v=1", "GET /x?key=<redacted>"):
+        assert logs.redact(plain) == plain, plain
+
+
+def test_quoted_and_escaped_passwords_are_redacted_in_full():
+    import json
+    assert logs.redact('password="fake secret value"') == 'password="<redacted>"'
+    assert logs.redact('{"password":"ab\\"fake-Pass-123", "user": "bob"}') == '{"password":"<redacted>", "user": "bob"}'
+    twice = json.dumps(json.dumps({"password": "fake-Pass-123", "user": "bob"}))
+    assert "fake-Pass-123" not in logs.redact(twice) and "bob" in logs.redact(twice)
+    assert logs.redact(twice) == twice.replace("fake-Pass-123", "<redacted>")
+    assert logs.redact("{'password': 'it is fake'}") == "{'password': '<redacted>'}"
