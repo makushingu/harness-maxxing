@@ -44,7 +44,8 @@ function stored(): [string, Pos][] {
   try {
     const raw = JSON.parse(store.get(POS) || '{}') as Record<string, Pos>
     return Object.entries(raw)
-      .filter(([, v]) => v && num(v.t) && (v.t >= 0 || v.t === -1) && num(v.at))
+      // a row dated in the future (damaged value) would win every merge: dropped
+      .filter(([, v]) => v && num(v.t) && (v.t >= 0 || v.t === -1) && num(v.at) && v.at <= Date.now())
       .map(([k, v]) => [k, { t: v.t, at: v.at }])
   } catch {
     return [] // unreadable: start empty

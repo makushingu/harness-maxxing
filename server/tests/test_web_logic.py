@@ -2545,3 +2545,64 @@ def test_an_unapproved_project_server_hides_nothing_as_claude_code_does(tmp_path
                      approved: false }]
       return m.serversFor(all, 'projects/acme/topics/blog').map((s) => `${s.name}:${s.scope}`)""")
     assert out == ["notion:user"]
+
+
+PRELOAD_COPY = WEB / "features" / "files" / "preloadCopy.ts"
+
+
+def test_a_video_replaced_at_the_same_path_gets_its_own_lighter_copy(tmp_path):
+    # MediaPlayer keeps its instance (key={path}) when the file changes; the light copy follows mtime+size
+    src = PRELOAD_COPY.read_text(encoding="utf-8")
+    for imp, shim in [("import * as React from 'react'", "const React = (globalThis as any).R"),
+                      ("import { useQueryClient } from '@tanstack/react-query'",
+                       "const useQueryClient = () => ({ setQueryData() {} })"),
+                      ("import { api } from '@/lib/api'", "const api = (globalThis as any).API"),
+                      ("import { videoInfoKey, type VideoInfo } from './videoQuality'",
+                       "type VideoInfo = any\nconst videoInfoKey = (p: string, v: unknown) => [p, v]")]:
+        assert imp in src
+        src = src.replace(imp, shim)
+    (tmp_path / "hook.ts").write_text(src, encoding="utf-8")
+    out = _run_main(tmp_path, """
+let refs = [], effects = [], ri = 0, ei = 0
+globalThis.R = {
+  useRef: (v) => (refs[ri] ??= { current: v }, refs[ri++]),
+  useEffect: (fn, deps) => {
+    const e = effects[ei] ?? (effects[ei] = {}); ei++
+    if (e.deps && deps.every((d, i) => Object.is(d, e.deps[i]))) return
+    e.cleanup?.(); e.deps = deps; e.cleanup = fn() || undefined
+  },
+}
+const timers = []
+globalThis.setTimeout = (f) => (timers.push(f), timers.length)
+globalThis.clearTimeout = (id) => { timers[id - 1] = null }
+const flush = () => timers.splice(0).forEach((f) => f && f())
+const posts = []
+globalThis.API = { post: (u, b) => (posts.push(b), new Promise(() => {})) }
+const { usePreloadCopy } = await import('./hook.ts')
+const render = (...a) => { ri = 0; ei = 0; usePreloadCopy(...a) }
+const info = () => ({ auto: 480, qualities: [{ q: 480, state: 'none' }] })
+render('/v.mp4', info(), true, 100); flush()
+render('/v.mp4', info(), true, 100); flush()
+render('/v.mp4', info(), true, 200); flush()
+const out = posts.length
+""")
+    assert out == 2
+
+
+MEDIA_MEMORY = WEB / "features" / "files" / "mediaMemory.ts"
+
+
+def test_a_stored_position_dated_in_the_future_does_not_win_over_a_new_one(tmp_path):
+    src = MEDIA_MEMORY.read_text(encoding="utf-8")
+    imp = "import { store } from '@/lib/utils'"
+    assert imp in src
+    (tmp_path / "mod.ts").write_text(src.replace(imp, "const store = (globalThis as any).S"), encoding="utf-8")
+    out = _run_main(tmp_path, """
+const ls = new Map([['mx-media-pos', JSON.stringify({ 'v|': { t: 40, at: 9e15 } })]])
+globalThis.S = { get: (k) => ls.get(k) ?? null, set: (k, v) => ls.set(k, v), remove: (k) => ls.delete(k) }
+const m = await import('./mod.ts')
+m.setMediaPos('v|', 80)
+await new Promise((r) => setTimeout(r, 1100))
+const out = [m.resumePos('v|', 100), JSON.parse(ls.get('mx-media-pos'))['v|'].t]
+""")
+    assert out == [80, 80]

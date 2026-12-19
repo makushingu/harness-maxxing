@@ -15,9 +15,11 @@ export function usePreloadCopy(path: string, info: VideoInfo | undefined, enable
   const auto = info?.auto
   const need = enabled && auto != null && info?.qualities.find((q) => q.q === auto)?.state === 'none' ? auto : null
   React.useEffect(() => {
-    if (need == null || asked.current === path) return
+    // per version: a file replaced at the same path (same player) needs a copy of its own
+    const key = `${path}|${version ?? ''}`
+    if (need == null || asked.current === key) return
     const timer = setTimeout(() => {
-      asked.current = path
+      asked.current = key
       api
         .post<VideoInfo>('/api/files/video/prepare', { path, q: need })
         .then((d) => qc.setQueryData(videoInfoKey(path, version), d))

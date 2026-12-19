@@ -267,3 +267,13 @@ def test_a_giant_pending_time_does_not_raise(mx):
     config.set_secret("totp", {"pending": RFC_SECRET, "pending_at": int("1" + "0" * 400)})
     now = 1_700_000_015.0
     assert twofactor.totp_confirm(twofactor.totp_at(RFC_SECRET, int(now // 30)), now) is None
+
+
+def test_confirm_never_replaces_an_active_app(mx):
+    """An enrolment started before the app was turned on (two tabs: the route's "already on" check is passed by both)
+    cannot replace it: that would skip /totp/off's rule (password + a code of the current app)."""
+    config.set_secret("totp", {"secret": RFC_SECRET, "pending": "JBSWY3DPEHPK3PXP", "pending_at": int(time.time())})
+    assert twofactor.totp_confirm(_code("JBSWY3DPEHPK3PXP")) is None
+    assert config.load_secrets()["totp"]["secret"] == RFC_SECRET
+    with pytest.raises(twofactor.AlreadyOn):
+        twofactor.totp_begin()

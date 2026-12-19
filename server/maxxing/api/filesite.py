@@ -118,7 +118,7 @@ def _issued_after_sign_out(issued: object) -> bool:
     is dead, like the cookies of that time. Tokens without an issue time (before 2.0.0a70) are refused."""
     if not isinstance(issued, int):
         return False
-    return issued >= security.cutoff(config.load_secrets().get("sessions_not_before"))
+    return issued >= security.cutoff(config.load_secrets().get("sessions_not_before"), "sessions_not_before")
 
 
 def url_for(p: Path, cookie: str | None = None) -> str:

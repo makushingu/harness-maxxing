@@ -105,12 +105,21 @@ async def _setup(body: SetupIn, request: Request, response: Response):
 _SCRYPT_SLOTS = asyncio.Semaphore(2)          # scrypt is slow on purpose: off the event loop, 2 at a time
 
 
-async def _verify(password: str) -> bool:
+async def _verified_hash(password: str) -> str:
+    """The stored hash `password` matched ("" when wrong): the cookie or challenge that follows checks it is still
+    the current one (a password change during the scrypt must not let the old password in)."""
     stored = config.get_secret("password_hash")
     if not stored:
-        return False
+        return ""
     async with _SCRYPT_SLOTS:
-        return await asyncio.to_thread(security.verify_password, password, stored)
+        return stored if await asyncio.to_thread(security.verify_password, password, stored) else ""
+
+
+async def _verify(password: str) -> bool:
+    return bool(await _verified_hash(password))
+
+
+_PW_CHANGED = {"error": "bad_password", "message": "The password was just changed - sign in again"}
 
 
 @router.post("/login")
@@ -123,12 +132,16 @@ async def login(body: LoginIn, request: Request, response: Response):
     if refusal == "global":
         raise HTTPException(429, detail={"error": "throttled",
                                          "message": "Too many sign-in attempts on this server - try again in a few seconds"})
-    ok = await _verify(body.password)
+    pw_hash = await _verified_hash(body.password)
+    ok = bool(pw_hash)
     delay = security.end_attempt(key, ok)
     if ok:
         if twofactor.required() and not trusted:
-            return {"ok": False, "two_factor": await _challenge("login", request)}
-        await asyncio.to_thread(security.set_cookie, response, request)
+            return {"ok": False, "two_factor": await _challenge("login", request, pw_hash)}
+        try:
+            await asyncio.to_thread(security.set_cookie, response, request, pw_hash)
+        except security.PasswordChanged:
+            raise HTTPException(401, detail=_PW_CHANGED) from None
         _alert(request, "Signed in", loud=False)
         return {"ok": True}
     if n == 3:
@@ -137,13 +150,21 @@ async def login(body: LoginIn, request: Request, response: Response):
     raise HTTPException(401, detail={"error": "bad_password", "message": "Wrong password"})
 
 
-async def _challenge(purpose: str, request: Request) -> dict:
+async def _challenge(purpose: str, request: Request, pw_hash: str | None = None) -> dict:
+    """`pw_hash`: the hash the password was verified against (sign-in); a password changed meanwhile -> 401."""
+    if pw_hash is not None and config.get_secret("password_hash") != pw_hash:
+        raise HTTPException(401, detail=_PW_CHANGED)
     try:
         c = await asyncio.to_thread(twofactor.start, purpose, security.client_key(request),
                                     request.headers.get("user-agent", "?"))
     except twofactor.Refused as e:
         raise HTTPException(429 if e.error == "throttled" else 503,
                             detail={"error": e.error, "message": e.message}) from None
+    # set_password writes the hash, then revokes every request: a request made after that revocation is only seen
+    # here (the hash changed) and dies with all the others
+    if pw_hash is not None and config.get_secret("password_hash") != pw_hash:
+        await asyncio.to_thread(twofactor.revoke_all)
+        raise HTTPException(401, detail=_PW_CHANGED)
     methods = ([] if c.silent else ["telegram"]) + (["totp"] if purpose == "login" and twofactor.totp_on() else [])
     return {"challenge": c.id, "expires_in": twofactor.TTL, "methods": methods}
 
@@ -246,7 +267,11 @@ async def totp_begin(body: CurrentIn, request: Request):
     await _check_current(request, body.password)
     if twofactor.totp_on():                                     # replacing the secret would skip /totp/off's code
         raise HTTPException(409, detail={"error": "already_on", "message": "Turn the authenticator app off first"})
-    secret = await asyncio.to_thread(twofactor.totp_begin)
+    try:
+        secret = await asyncio.to_thread(twofactor.totp_begin)
+    except twofactor.AlreadyOn:
+        raise HTTPException(409, detail={"error": "already_on",
+                                         "message": "Turn the authenticator app off first"}) from None
     return {"secret": secret, "uri": twofactor.totp_uri(secret, request.url.hostname or "")}
 
 

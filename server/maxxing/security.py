@@ -93,15 +93,18 @@ def password_is_set() -> bool:
 
 
 def set_password(pw: str) -> None:
-    config.set_secrets({                                      # one write: never a new password with old cookies
-        "password_hash": hash_password(pw),
-        "cookie_key": secrets.token_hex(32),                  # invalidates every session
-        "revoked_sessions": None,                             # old revocations are moot with the new key
-        "device_key": None,                                   # two-step sign-in: every browser asks again
-        "legacy_sessions_off": None,
-    })
-    with config._lock, contextlib.suppress(OSError):          # noqa: SLF001 - the old ids are dead with the old key anyway
-        _write_signins({"devices": {}, "legacy": False, "since": int(time.time())})
+    pw_hash = hash_password(pw)
+    with config._lock:                                        # noqa: SLF001 - make_cookie checks the hash under it
+        config.set_secrets({                                  # one write: never a new password with old cookies
+            "password_hash": pw_hash,
+            "cookie_key": secrets.token_hex(32),              # invalidates every session
+            "revoked_sessions": None,                         # old revocations are moot with the new key
+            "sessions_not_before": None,                      # so is the last "sign out everywhere" (and a damaged one)
+            "device_key": None,                               # two-step sign-in: every browser asks again
+            "legacy_sessions_off": None,
+        })
+        with contextlib.suppress(OSError):                    # the old ids are dead with the old key anyway
+            _write_signins({"devices": {}, "legacy": False, "since": int(time.time())})
     _seen_at.clear()
     from . import twofactor
     twofactor.revoke_all()                                    # and no request approved before can be collected
@@ -158,8 +161,14 @@ def _cookie_key() -> bytes:
     return secret_key("cookie_key")
 
 
-def make_cookie(ua: str = "", ip: str = "") -> str:
-    """A new sign-in cookie, listed as a signed-in browser (`ua`, `ip`: what the list shows)."""
+class PasswordChanged(Exception):
+    """The password changed while a sign-in was being checked against the old one: no cookie."""
+
+
+def make_cookie(ua: str = "", ip: str = "", pw_hash: str | None = None) -> str:
+    """A new sign-in cookie, listed as a signed-in browser (`ua`, `ip`: what the list shows). `pw_hash`: the hash the
+    password was verified against; raises PasswordChanged when it is no longer the current one."""
+    cutoff(config.get_secret("sessions_not_before"), "sessions_not_before")   # a damaged limit: fixed before, not after
     now = int(time.time())
     did = secrets.token_hex(8)
 
@@ -171,10 +180,14 @@ def make_cookie(ua: str = "", ip: str = "") -> str:
             for k in sorted(devs, key=lambda k: _num(devs[k], "seen"))[:len(devs) - SIGNINS_MAX + 1]:
                 del devs[k]
         devs[did] = {"created": now, "seen": now, "ua": (ua or "")[:200], "ip": (ip or "")[:64]}
-    _edit_signins(add)
+    with config._lock:                        # noqa: SLF001 - set_password changes the hash, key and list under it
+        if pw_hash is not None and config.get_secret("password_hash") != pw_hash:
+            raise PasswordChanged
+        _edit_signins(add)
+        key = _cookie_key()
     _seen_at[did] = time.time()
     body = f"{now}.{secrets.token_hex(8)}.{did}"
-    sig = hmac.new(_cookie_key(), body.encode(), hashlib.sha256).hexdigest()
+    sig = hmac.new(key, body.encode(), hashlib.sha256).hexdigest()
     return f"{body}.{sig}"
 
 
@@ -337,17 +350,34 @@ def session_revoked(sid: str) -> bool:
     return isinstance(revoked, dict) and sid in revoked
 
 
-def cutoff(v: object) -> float:
-    """A "nothing issued before this time is valid" value read from secrets.json (`sessions_not_before`,
-    `challenges_not_before`). Missing -> 0. Damaged (NaN, Infinity, a 400-digit integer, text): now, so everything
-    issued until now is refused; a NaN would otherwise make every comparison false and revive revoked cookies."""
-    if not v:
-        return 0.0
+def _finite(v: object) -> float | None:
     try:
         f = float(v)  # type: ignore[arg-type]
     except (TypeError, ValueError, OverflowError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def cutoff(v: object, key: str | None = None) -> float:
+    """A "nothing issued before this time is valid" value read from secrets.json (`sessions_not_before`,
+    `challenges_not_before`). Missing -> 0. Damaged (NaN, Infinity, a 400-digit integer, text): now, so everything
+    issued until now is refused; a NaN would otherwise make every comparison false and revive revoked cookies.
+    With `key`, that "now" is written once (whole seconds) in its place: a limit that moved on every read would refuse
+    every cookie, link or request issued after it too, and lock the owner out for good."""
+    if not v:
+        return 0.0
+    f = _finite(v)
+    if f is not None:
+        return f
+    if key is None:
         return time.time()
-    return f if math.isfinite(f) else time.time()
+    with config._lock:                    # noqa: SLF001 - two requests at once write one value
+        cur = config.get_secret(key)
+        f = _finite(cur) if cur else 0.0
+        if f is None:
+            f = float(int(time.time()))
+            config.set_secret(key, int(f))
+    return f
 
 
 def cookie_valid(value: str | None) -> bool:
@@ -359,7 +389,7 @@ def cookie_valid(value: str | None) -> bool:
     ts = _issued_at(value, str(s["cookie_key"]).encode() if s.get("cookie_key") else None)
     if ts is None or time.time() - ts >= COOKIE_MAX_AGE:
         return False
-    if ts < cutoff(s.get("sessions_not_before")):
+    if ts < cutoff(s.get("sessions_not_before"), "sessions_not_before"):
         return False
     revoked = s.get("revoked_sessions")
     if isinstance(revoked, dict) and session_id(value) in revoked:
@@ -409,8 +439,8 @@ def is_https(request: Request) -> bool:
     return request.headers.get("x-forwarded-proto", request.url.scheme).startswith("https")
 
 
-def set_cookie(response, request: Request) -> str:
-    value = make_cookie(request.headers.get("user-agent", ""), request.client.host if request.client else "")
+def set_cookie(response, request: Request, pw_hash: str | None = None) -> str:
+    value = make_cookie(request.headers.get("user-agent", ""), request.client.host if request.client else "", pw_hash)
     response.set_cookie(COOKIE, value, max_age=COOKIE_MAX_AGE, httponly=True,
                         samesite="strict", secure=is_https(request), path="/")
 
