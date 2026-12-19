@@ -450,29 +450,37 @@ class Core:
 
     async def _try_link(self, ch: Channel, inc: Incoming, text: str) -> bool:
         found = re.search(r"HM-\d{6}", text, re.I)          # no state read for every stranger's message
-        link = await asyncio.to_thread(store.pending_link, ch.id) if found else None
-        if not link:
+        if not found or not await asyncio.to_thread(store.pending_link, ch.id):
             return False
-        if not hmac.compare_digest(found.group(0).upper().encode(), str(link["code"]).encode()):
-            # guessing (one code per message, as many messages as wanted): a few wrong codes burn the real one
-            def miss(d: dict) -> None:
-                lk = d.get("link") or {}
+        guess = found.group(0).upper().encode()
+
+        def judge(d: dict) -> bool:
+            # check, compare and count in one locked write: messages of other chats, handled at the same time, never
+            # compare more than LINK_MISSES wrong codes; a match burns the code (one owner per code)
+            lk = d.get("link") or {}
+            if not lk.get("code") or time.time() >= float(lk.get("expires") or 0) \
+                    or int(lk.get("misses") or 0) >= LINK_MISSES:
+                return False
+            if not hmac.compare_digest(guess, str(lk["code"]).encode()):
+                # guessing (one code per message, as many messages as wanted): a few wrong codes burn the real one
                 lk["misses"] = int(lk.get("misses") or 0) + 1
                 if lk["misses"] >= LINK_MISSES:
                     d.pop("link", None)
-            with contextlib.suppress(store.StateUnreadable):    # damaged meanwhile: kept, never written over
-                await asyncio.to_thread(store.change, ch.id, miss)
+                return False
+            d.pop("link", None)
+            return True
+        try:
+            matched = await asyncio.to_thread(store.change, ch.id, judge)
+        except store.StateUnreadable:                  # damaged meanwhile: kept, never written over
+            return False
+        if not matched:
             return False
         if not inc.private:                            # seen by others: the code is burnt, a new one is needed
-            with contextlib.suppress(store.StateUnreadable):
-                await asyncio.to_thread(store.change, ch.id, lambda d: d.pop("link", None))
             bus.invalidate("messaging")
             await self.say(ch, inc.chat, w("link_private", inc.lang or _lang()), incoming=inc)
             return True
         await asyncio.to_thread(store.update, ch.id, owners=[inc.user], home=inc.chat,
                                 home_name=inc.user_name or inc.user, enabled=True)
-        with contextlib.suppress(store.StateUnreadable):
-            await asyncio.to_thread(store.change, ch.id, lambda d: d.pop("link", None))
         bus.invalidate("messaging")
         lang = inc.lang if inc.lang in config.LANGUAGES else _lang()
         await self.say(ch, inc.chat, w("linked", lang, help=w("help", lang)), incoming=inc)

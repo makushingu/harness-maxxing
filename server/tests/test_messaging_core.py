@@ -342,3 +342,26 @@ def test_owner_message_reaches_its_session_with_a_damaged_state_file(mx, monkeyp
     run(go())
     assert [m[1] for m in svc.messages] == ["do it", "again"]
     assert p.read_text() == "{not json"                # never written over
+
+
+def test_wrong_link_codes_sent_at_once_are_capped(env, monkeypatch):
+    """40 codes from 40 chats at the same time (one queue per chat): no more than LINK_MISSES wrong ones are compared
+    with the pending code before it is burnt."""
+    c, ch, _ = env
+    store.update("discord", enabled=True)
+    real = store.new_link("discord")["code"]
+    compared = []
+    orig = mcore.hmac.compare_digest
+    monkeypatch.setattr(mcore.hmac, "compare_digest", lambda a, b: compared.append(a) or orig(a, b))
+    wrong = [f"HM-{100000 + i}" for i in range(41) if f"HM-{100000 + i}" != real][:39]
+
+    async def go():
+        c.loop = asyncio.get_running_loop()
+        msgs = [c.receive(ch, Incoming(chat=f"dm{i}", user=f"att{i}", text=g, msg_id=str(i)))
+                for i, g in enumerate(wrong)]
+        msgs.append(c.receive(ch, Incoming(chat="dmX", user="attX", text=real, msg_id="X")))
+        await asyncio.gather(*msgs)
+    run(go())
+    assert len([a for a in compared if a.decode() != real]) <= mcore.LINK_MISSES
+    assert store.pending_link("discord") is None
+    assert store.settings("discord")["owners"] in ([], ["attX"])
