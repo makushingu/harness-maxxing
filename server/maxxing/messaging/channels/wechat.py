@@ -162,6 +162,15 @@ def _invalidate() -> None:
         bus.invalidate("messaging")
 
 
+def _save(fn: Any) -> Any:
+    """Read-modify-write wechat.json (cursor, conversation tokens, expired). It holds no pairing (the token is in
+    the Keys vault, the account in config.json): a damaged file (kept as it is, StateUnreadable) never stops
+    receiving, the values stay in memory and None is returned."""
+    with contextlib.suppress(store.StateUnreadable):
+        return store.change(CID, fn)
+    return None
+
+
 def _feed(title: str, body: str, level: str) -> None:
     try:
         from ... import feed
@@ -416,7 +425,7 @@ async def _login_flow(client: httpx.AsyncClient) -> bool:
                 base = api_base()
             elif status == "binded_redirect":
                 if old:                                    # already bound to this server: the token stays valid
-                    await asyncio.to_thread(store.change, CID, lambda d: d.pop("expired", None))
+                    await asyncio.to_thread(_save, lambda d: d.pop("expired", None))
                     _note("connected")
                     return True
                 _note("failed", "This WeChat account is already bound to another bot: remove that bot in WeChat, "
@@ -460,7 +469,7 @@ async def _confirmed(data: dict, poll_base: str) -> bool:
             drop = (("cursor", "ctx") if prev != account else ()) + (("link",) if user else ())
             for k in drop:                                 # another bot: its cursor and conversations are not ours
                 d.pop(k, None)
-        store.change(CID, reset)
+        _save(reset)
     await asyncio.to_thread(save)
     log.info("messaging wechat: connected as %s", account)
     _note("connected")
@@ -661,7 +670,7 @@ class WeChatChannel(Channel):
                 def flag(d: dict) -> Any:
                     was, d["expired"] = d.get("expired"), time.time()
                     return was
-                was = await asyncio.to_thread(store.change, CID, flag)
+                was = await asyncio.to_thread(_save, flag) or self._state == "expired"   # damaged file: memory
                 self._state = "expired"
                 self._error = ("The WeChat session expired: press Restart in Settings -> Messaging -> WeChat and "
                                "scan again")
@@ -683,7 +692,7 @@ class WeChatChannel(Channel):
                 continue
             if self._state != "connected" or self._error:
                 if self._state == "expired":
-                    await asyncio.to_thread(store.change, CID, lambda d: d.pop("expired", None))
+                    await asyncio.to_thread(_save, lambda d: d.pop("expired", None))
                 self._state, self._error = "connected", ""
                 _invalidate()
             fails = 0
@@ -705,7 +714,7 @@ class WeChatChannel(Channel):
             nxt = str(data.get("get_updates_buf") or "")
             if nxt and nxt != cursor:                      # saved after dispatch: a crash re-reads, never loses
                 cursor = nxt
-                await asyncio.to_thread(store.change, CID, lambda d, c=nxt: d.__setitem__("cursor", c))
+                await asyncio.to_thread(_save, lambda d, c=nxt: d.__setitem__("cursor", c))
 
     async def incoming(self, m: dict) -> Incoming | None:
         """One WeixinMessage -> Incoming (None: ours, a group, a duplicate). Keeps the sender's context token."""
@@ -772,17 +781,17 @@ class WeChatChannel(Channel):
             c[user] = ctx
             while len(c) > CTX_KEEP:
                 del c[next(iter(c))]
-        store.change(CID, fn)
-        self._ctx_kept[user] = ctx
-        if len(self._ctx_kept) > CTX_KEEP:
+        if len(self._ctx_kept) >= CTX_KEEP:
             self._ctx_kept.clear()
+        self._ctx_kept[user] = ctx                      # also what a reply uses while wechat.json is damaged
+        _save(fn)
 
     def _ctx(self, user: str) -> str:
-        return str((store.load(CID).get("ctx") or {}).get(user) or "")
+        return str((store.load(CID).get("ctx") or {}).get(user) or self._ctx_kept.get(user) or "")
 
     def _drop_ctx(self, user: str) -> None:
         self._ctx_kept.pop(user, None)
-        store.change(CID, lambda d: (d.get("ctx") or {}).pop(user, None))
+        _save(lambda d: (d.get("ctx") or {}).pop(user, None))
 
     # ---- sending -----------------------------------------------------------------------------
     async def _send_items(self, chat: str, items: list[dict]) -> str:
@@ -791,7 +800,7 @@ class WeChatChannel(Channel):
         if state.get("expired"):
             raise ChannelError("The WeChat session expired: press Restart in Settings -> Messaging -> WeChat and "
                                "scan the QR code again", "expired")
-        ctx = str((state.get("ctx") or {}).get(chat) or "")
+        ctx = str((state.get("ctx") or {}).get(chat) or self._ctx_kept.get(chat) or "")
         for attempt in range(3):
             client_id = f"hm-{secrets.token_hex(12)}"
             msg: dict[str, Any] = {"from_user_id": "", "to_user_id": chat, "client_id": client_id, "message_type": 2,
