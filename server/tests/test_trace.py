@@ -137,3 +137,31 @@ def test_a_message_added_during_a_turn_stays_in_that_turn(mx):
     steps = trace.turn(m["id"], 1)["steps"]
     assert any(s["kind"] == "note" and s["text"] == "message added: also this" for s in steps)
     assert trace.turn(m["id"], 2)["prompt"] == "next"
+
+
+def test_turns_are_cached_and_a_grown_log_is_read_from_its_last_turn(mx, monkeypatch):
+    """GET /api/sessions/{sid}/turns (each opening of the panel): the same log is not read again, a log that grew is
+    read from the start of its last turn only - and the answer is the one of a full read."""
+    sid = _make()
+    read: list[str] = []
+    events = trace.journal.events
+
+    def counting(lines, *a, **k):
+        return events((read.append(x) or x for x in lines), *a, **k)
+    monkeypatch.setattr(trace.journal, "events", counting)
+    first = trace.turns(sid)
+    assert len(first) == 3 and len(read) > 10
+    read.clear()
+    assert trace.turns(sid) == first and read == []                  # unchanged: nothing read
+    more = [{"type": "mx_done", "code": 0, "stopped": False, "timed_out": False, "at": 302.0},
+            {"type": "mx_user", "text": "fourth", "at": 400.0},
+            _assistant("m6", 401.0, [{"type": "text", "text": "ok"}], _usage(1, 1, 0, 0))]
+    with open(store.log_path(sid), "a") as f:
+        f.write("".join(json.dumps(ev) + "\n" for ev in more))
+    got = trace.turns(sid)
+    assert [json.loads(x).get("text") for x in read if '"mx_user"' in x] == ["third", "fourth"]
+    assert len(read) == 2 + len(more)                                  # the last turn ("third") and what was added
+    trace._cache.clear()
+    assert got == trace.turns(sid)
+    assert [t["prompt"] for t in got[1:]] == ["again", "third", "fourth"]
+    assert [t["n"] for t in got] == [1, 2, 3, 4] and got[2]["state"] == "done"
