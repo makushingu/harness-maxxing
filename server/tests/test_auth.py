@@ -394,3 +394,48 @@ def test_a_deeply_nested_secrets_file_falls_back_to_defaults(client):
     config._forget_secrets()
     r = TestClient(client.app, raise_server_exceptions=False).get("/api/auth/state")
     assert r.status_code == 200
+
+
+def _race_password_change(monkeypatch):
+    """The password is changed (other tab, `maxxing password`) right after the scrypt of a sign-in with the old one."""
+    real = security.verify_password
+
+    def verify_then_change(pw, stored):
+        ok = real(pw, stored)
+        monkeypatch.setattr(security, "verify_password", real)
+        security.set_password("brand new password")
+        return ok
+    monkeypatch.setattr(security, "verify_password", verify_then_change)
+
+
+def test_login_racing_a_password_change_gets_no_cookie(mx, monkeypatch):
+    security.set_password("old long password!")
+    security._fails.clear()
+    _race_password_change(monkeypatch)
+    with TestClient(_app()) as c:
+        r = c.post("/api/auth/login", json={"password": "old long password!"}, headers={"X-Maxxing": "1"})
+        assert r.status_code == 401, r.text
+        assert not c.cookies.get(security.COOKIE)
+        assert c.get("/api/auth/state").json()["authenticated"] is False
+
+
+def test_login_racing_a_password_change_gets_no_second_step(mx, monkeypatch):
+    import time
+
+    from maxxing import config, twofactor
+    secret = "JBSWY3DPEHPK3PXP"
+    config.set_secret("totp", {"secret": secret})
+    security.set_password("old long password!")
+    security._fails.clear()
+    twofactor.reset()
+    _race_password_change(monkeypatch)
+    with TestClient(_app()) as c:
+        h = {"X-Maxxing": "1"}
+        r = c.post("/api/auth/login", json={"password": "old long password!"}, headers=h)
+        if r.status_code == 200 and r.json().get("two_factor"):       # without the check: a request to approve
+            code = twofactor.totp_at(secret, int(time.time() // twofactor.TOTP_STEP))
+            c.post("/api/auth/two-factor", json={"challenge": r.json()["two_factor"]["challenge"], "code": code},
+                   headers=h)
+        else:
+            assert r.status_code == 401, r.text
+        assert c.get("/api/auth/state").json()["authenticated"] is False
