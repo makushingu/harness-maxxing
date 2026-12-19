@@ -13,9 +13,10 @@ export function visibleFrom(s: McpServer, folder: string): boolean {
 }
 
 /** The servers a folder loads, as Claude Code keeps them: one server per name among the folder's (the local one,
- *  else the .mcp.json nearest to the folder), and it hides a user one of the same name (never both). */
+ *  else the .mcp.json nearest to the folder), and it hides a user one of the same name (never both). A .mcp.json
+ *  server not approved is never loaded, so it hides nothing. */
 export function serversFor(all: McpServer[], folder: string): McpServer[] {
-  const seen = all.filter((s) => visibleFrom(s, folder))
+  const seen = all.filter((s) => visibleFrom(s, folder) && !(s.scope === 'project' && s.approved === false))
   const depth = (s: McpServer) => (s.scope === 'local' ? Infinity : s.where.rel === '.' ? 0 : (s.where.rel ?? '').replace(/\/+$/, '').length)
   const own = new Map<string, McpServer>()
   for (const s of seen) {
