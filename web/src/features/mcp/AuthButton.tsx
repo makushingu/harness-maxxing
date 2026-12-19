@@ -25,8 +25,10 @@ export function McpAuthButton({ server, folder }: { server: string; folder?: str
   return (
     <div className="flex flex-wrap items-center gap-2 border-t bg-sunken px-2.5 py-2">
       {/* the button stays when the last check said "connected": the agent asks because its sign-in expired since */}
-      <Button size="sm" variant={target.state === 'connected' ? 'outline' : undefined} onClick={() => setOpen(true)}>
-        <LogIn /> {t('mcp.connectTitle', { name: target.name })}
+      {/* a long server name is cut at the card's edge (the card hides what goes past it) */}
+      <Button size="sm" variant={target.state === 'connected' ? 'outline' : undefined} className="min-w-0 max-w-full"
+              title={t('mcp.connectTitle', { name: target.name })} onClick={() => setOpen(true)}>
+        <LogIn /> <span className="truncate">{t('mcp.connectTitle', { name: target.name })}</span>
       </Button>
       <span className="text-xs text-muted-foreground">
         {target.state === 'connected' ? t('mcp.chatConnected', { name: target.name }) : t('mcp.chatHint')}
