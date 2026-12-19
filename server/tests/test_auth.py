@@ -117,17 +117,49 @@ def test_revocation_list_is_bounded(mx, monkeypatch):
 
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf"), int("1" + "0" * 400), "garbage"])
-def test_a_damaged_sign_out_time_refuses_cookies_instead_of_reviving_them(mx, bad):
+def test_a_damaged_sign_out_time_refuses_cookies_instead_of_reviving_them(mx, bad, monkeypatch):
     """A damaged or hand-edited sessions_not_before (NaN made every comparison false: revoked cookies were valid
-    again; a 400-digit integer raised a 500): read as now, so every cookie issued until now is refused."""
+    again; a 400-digit integer raised a 500): read as now, so every cookie issued before this second is refused."""
+    import time
     from maxxing import config
     from maxxing import twofactor
     security.set_password("rightpassword")
     old = security.make_cookie()
     assert security.cookie_valid(old)
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 2)     # the damage is read a few seconds later
     config.set_secrets({"sessions_not_before": bad, "challenges_not_before": bad})
     assert not security.cookie_valid(old)
     assert twofactor._not_before() >= int(old.split(".")[0])
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), int("1" + "0" * 400), "garbage"])
+def test_a_damaged_sign_out_time_does_not_lock_the_owner_out(mx, bad, monkeypatch):
+    """Read as "now" on every request, a damaged sessions_not_before moved with the clock: the sign-in answered 200
+    with a cookie and then every request was 401, for good. It is now repaired once, in whole seconds."""
+    import time
+    from maxxing import config
+    security.set_password("rightpassword")
+    security._fails.clear()
+    config.set_secrets({"sessions_not_before": bad, "challenges_not_before": bad})
+    with TestClient(_app()) as c:
+        assert c.post("/api/auth/login", json={"password": "rightpassword"},
+                      headers={"X-Maxxing": "1"}).status_code == 200
+        real = time.time
+        monkeypatch.setattr(time, "time", lambda: real() + 2)  # the next request comes a few seconds later
+        assert c.get("/api/workspace/tree").status_code == 200
+    nb = config.get_secret("sessions_not_before")
+    assert isinstance(nb, int) and nb <= time.time()
+
+
+def test_a_password_change_clears_a_damaged_sign_out_time(mx):
+    """`maxxing password`, the usual repair, clears the limit too (the old cookies die with the old key anyway)."""
+    from maxxing import config
+    security.set_password("rightpassword")
+    config.set_secrets({"sessions_not_before": "garbage"})
+    security.set_password("anotherpassword1")
+    assert not config.get_secret("sessions_not_before")
+    assert security.cookie_valid(security.make_cookie())
 
 
 def test_expired_revocations_pruned_and_password_change_clears(mx, monkeypatch):

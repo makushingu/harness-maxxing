@@ -448,6 +448,7 @@ def start(purpose: str, ip: str, ua: str) -> Challenge:
     authenticator app on and no Telegram (not linked, or the message was refused) gets a silent challenge."""
     silent_ok = purpose == "login" and totp_on()
     send = purpose != "login" or enabled() or not totp_on()      # the app alone: no Telegram message
+    _not_before()                                                   # a damaged limit is fixed before, not after
     now = time.time()
     with _lock:
         _prune(now)
@@ -483,7 +484,7 @@ def start(purpose: str, ip: str, ua: str) -> Challenge:
 
 
 def _not_before() -> float:
-    return security.cutoff(config.get_secret("challenges_not_before"))
+    return security.cutoff(config.get_secret("challenges_not_before"), "challenges_not_before")
 
 
 def purpose(cid: str) -> str | None:
