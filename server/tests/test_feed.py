@@ -583,3 +583,24 @@ def test_dedupe_key_folded_into_a_group_is_kept(mx):
     assert feed.post("Order 2", source="shop", dedupe="o2", notify=False) is None     # without the group too
     assert feed.post("Order 2", source="other", dedupe="o2", group="orders", notify=False)   # per source
     assert [e["count"] for e in feed.list_events(source="shop")["events"]] == [2]
+
+
+def test_same_group_posted_by_several_processes_is_one_row(mx):
+    """The server, `maxxing feed` and the crons post the same grouped alert at once: one row "x N", not one each."""
+    import os
+    import subprocess
+    import sys
+    feed.list_events()                                   # the base exists before the race
+    start = time.time() + 2
+    code = ("import time\nfrom maxxing import feed\n"
+            f"time.sleep(max(0, {start} - time.time()))\n"
+            "for _ in range(20):\n"
+            "    feed.post('Job failed', level='error', source='crons', group='job-y', notify=False)\n")
+    env = {**os.environ, "MAXXING_STATE": str(mx["state"])}
+    procs = [subprocess.Popen([sys.executable, "-c", code], env=env, cwd=Path(feed.__file__).parent.parent)
+             for _ in range(4)]
+    assert all(p.wait(60) == 0 for p in procs)
+    c = sqlite3.connect(feed.db_path())
+    rows = c.execute("SELECT id, count FROM events WHERE grp='job-y'").fetchall()
+    c.close()
+    assert len(rows) == 1 and rows[0][1] == 80, rows

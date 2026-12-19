@@ -281,6 +281,9 @@ def _post(title: str, body: str, level: str, source: str, url: str, dedupe: str 
     url = _clean_url(url)
     now = time.time()
     with _conn() as c:
+        # the lookup of the open row of a group and the insert, under the write lock: the server, `maxxing feed` and
+        # the crons posting the same alert at once would each add a row (one Telegram alert each, never "x N")
+        c.execute("BEGIN IMMEDIATE")
         if dedupe:
             if c.execute("SELECT 1 FROM events WHERE source=? AND dedupe=?", (source, dedupe)).fetchone() or \
                     c.execute("SELECT 1 FROM hook_seen WHERE hook=? AND key=?", (_DEDUPE + source, dedupe)).fetchone():
