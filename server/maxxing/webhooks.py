@@ -38,6 +38,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import os
 import re
 import secrets as _secrets
@@ -708,6 +709,18 @@ def _flat(d: dict[str, list[str]]) -> dict:
     return {k: v[0] if len(v) == 1 else v for k, v in d.items()}
 
 
+def _no_constant(name: str) -> Any:
+    """NaN, Infinity, -Infinity: not JSON; stored, they made the hook's data page fail (500) on every read."""
+    raise ValueError(f"{name} is not JSON")
+
+
+def _finite(text: str) -> float:
+    f = float(text)
+    if not math.isfinite(f):                           # 1e999 -> inf: the same failure as Infinity
+        raise ValueError("a number out of range")
+    return f
+
+
 def parse_payload(method: str, content_type: str, body: bytes, query: dict, fields: dict | None) -> Any:
     ct = (content_type or "").split(";")[0].strip().lower()
     if method == "GET" or (not body and fields is None):
@@ -716,7 +729,7 @@ def parse_payload(method: str, content_type: str, body: bytes, query: dict, fiel
         return dict(fields)
     if ct.endswith("json") or (not ct and body[:1] in (b"{", b"[")):
         try:
-            return json.loads(body.decode("utf-8"))
+            return json.loads(body.decode("utf-8"), parse_constant=_no_constant, parse_float=_finite)
         except (UnicodeDecodeError, ValueError, RecursionError):
             raise _bad("bad_json", "The body is not valid JSON") from None
     if ct == "application/x-www-form-urlencoded":

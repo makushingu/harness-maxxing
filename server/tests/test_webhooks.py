@@ -689,3 +689,19 @@ def test_csv_export_is_streamed_page_by_page(client, monkeypatch):
     assert read == [3, 4, 5, 6, 7] and len(rest) == 2
     r = client.get(f"/api/webhooks/{h['id']}/data?format=csv")
     assert r.status_code == 200 and [line.split(",")[2] for line in r.text.splitlines()[1:]] == ["0", "1", "2", "3", "4", "5", "6"]
+
+
+@pytest.mark.parametrize("body", [b'{"amount": NaN}', b'{"amount": Infinity}', b'{"amount": -Infinity}', b'{"big": 1e999}'])
+def test_a_nan_or_infinite_number_never_breaks_the_stored_data(client, body):
+    """json.loads took NaN, Infinity and 1e999 (inf): the row was stored and the hook's data page answered 500 on
+    every read until newer rows pushed it out."""
+    h = client.post("/api/webhooks", json={"name": "sales", "trigger": {"kind": "in", "unsigned": True},
+                                           "action": {"kind": "store", "fields": {"amount": "amount"}}}).json()
+    r = client.post(f"/api/hooks/{_tok(h)}", content=body, headers={"Content-Type": "application/json"})
+    assert r.status_code == 202                       # not JSON: an unsigned hook keeps it as text
+    _done(h["id"], r.json()["call"])
+    _done(h["id"], client.post(f"/api/hooks/{_tok(h)}", json={"amount": 1.5}).json()["call"])
+    d = client.get(f"/api/webhooks/{h['id']}/data")
+    assert d.status_code == 200 and [row["fields"]["amount"] for row in d.json()["rows"]] == [None, 1.5]
+    assert d.json()["rows"][0]["data"] == {"text": body.decode()}
+    assert client.get(f"/api/webhooks/{h['id']}/data?format=csv").status_code == 200
