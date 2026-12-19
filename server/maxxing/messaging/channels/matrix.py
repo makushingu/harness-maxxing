@@ -596,7 +596,8 @@ class MatrixChannel(Channel):
             was, info["enc"] = info["enc"], True
             return not was
         if ev.get("type") == "m.room.member":
-            c = ev.get("content") or {}
+            c = ev.get("content")
+            c = c if isinstance(c, dict) else {}
             uid = str(ev.get("state_key") or "")
             if c.get("displayname"):
                 info["names"][uid] = str(c["displayname"])

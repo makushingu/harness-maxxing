@@ -212,6 +212,15 @@ def test_encrypted_room_notice_once_and_ignored(hs):
     assert len(hs.sent()) == 1
 
 
+
+def test_state_event_with_a_non_object_content_never_loses_the_timeline(hs):
+    """A m.room.member state event whose content is not an object: the messages of the same /sync still arrive."""
+    core = StubCore()
+    ch = chan(core)
+    bad = {"type": "m.room.member", "state_key": "@x:hs.test", "content": "oops"}
+    run(ch.handle_sync(sync({"!p:hs": room(msg("$1", "hello"), state=[bad])})))
+    assert [i.text for i in core.received] == ["hello"]
+
 # ---- mapping -----------------------------------------------------------------------------------
 def test_message_mapping(hs):
     ch = chan()
