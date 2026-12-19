@@ -142,3 +142,13 @@ def test_basic_unpadded_base64_is_redacted():
     # base64 without its "=" padding (user:passw0rd1): many clients and logs drop it
     assert logs.redact("Authorization: Basic dXNlcjpwYXNzdzByZDE") == "Authorization: Basic <redacted>"
     assert logs.redact("Authorization: Basic dXNlcjpzM2NyM3QtcGFzcw") == "Authorization: Basic <redacted>"
+
+
+def test_password_names_with_a_prefix_are_redacted():
+    # env dumps and docker compose config: the name ends in _PASSWORD / _CLIENT_SECRET
+    for raw in ("DB_PASSWORD=fake-Value-123", "POSTGRES_PASSWORD=fake-Value-123", '{"db_password": "fake-Value-123"}',
+                "OAUTH_CLIENT_SECRET=fake-Value-123", "MYSQL_ROOT_PASSWD=fake-Value-123"):
+        assert "fake-Value-123" not in logs.redact(raw), raw
+    assert logs.redact("DB_PASSWORD=x") == "DB_PASSWORD=<redacted>"
+    for plain in ("PASSWORD_FILE=/run/secrets/db", "mypassword=reset", "db_password: required"):
+        assert logs.redact(plain) == plain, plain

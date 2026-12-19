@@ -47,8 +47,8 @@ _PATTERNS = [
     (re.compile(r"(?i)(\bbasic\s+)([A-Za-z0-9+/]{8,}={0,2})"), _basic),                        # Basic auth
     # user:pass@ in a URL; the scheme is bounded: an unbounded one rescans the whole run from every "a." or "a-" in it
     (re.compile(r"(?i)(\b[a-z][a-z0-9+.-]{0,63}://[^\s:/@'\"]+:)[^\s@/'\"]+(@)"), r"\1<redacted>\2"),
-    # "password": "..." / password=... ; never "password: <word>" (prose: "password: reset link sent")
-    (re.compile(r"""(?i)(["']?\b(?:password|passwd|client_secret)["']?\s*(?:=\s*["']?|:\s*["']))[^"'\s&,}]+"""),
+    # "password": "..." / password=... / DB_PASSWORD=... ; never "password: <word>" (prose: "password: reset link sent")
+    (re.compile(r"""(?i)(["']?(?<![A-Za-z0-9])(?:password|passwd|client_secret)["']?\s*(?:=\s*["']?|:\s*["']))[^"'\s&,}]+"""),
      r"\1<redacted>"),
 ]
 
