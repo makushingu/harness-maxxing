@@ -712,3 +712,18 @@ def test_a_tool_use_clipped_as_it_was_written_is_not_clipped_again():
     assert ev["input_lines"]["content"] == 50_001
     line = json.dumps(ev).encode()
     assert clip.clip_line(line) == line
+
+
+def test_a_line_after_a_torn_tail_is_kept(client, topic):
+    """A runner killed (OOM) in the middle of a long line leaves it without its end: the repair note appended
+    next is not glued to it (the merged line would be invalid JSON, dropped) - it stays in the thread."""
+    s = client.post("/api/sessions", json={"path": topic}).json()
+    with open(store.log_path(s["id"]), "a") as f:
+        f.write('{"type": "assistant", "message": {"content": [{"type": "text", "text": "' + "x" * 9000)
+    store.update(s["id"], state="running", spawned_at=time.time() - 3600, pid=None)
+    client.get(f"/api/sessions/{s['id']}")                  # the read repairs the dead turn: a note
+    evs, _ = service.read_events(s["id"], 0)
+    assert [e for e in evs if e.get("type") == "note" and "unexpectedly" in (e.get("text") or "")]
+    store.append_log(s["id"], {"type": "mx_note", "text": "next"})   # a log ending well: no blank line added
+    assert not store.log_path(s["id"]).read_text().endswith("\n\n")
+    assert '\n\n' not in store.log_path(s["id"]).read_text().split("x" * 9000, 1)[1]

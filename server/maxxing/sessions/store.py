@@ -506,13 +506,18 @@ def append_log_line(sid: str, line: str) -> None:
     if not line.endswith("\n"):
         line += "\n"
     for attempt in range(5):
-        with open(path, "a", opener=_private) as f:
+        with open(path, "a+", opener=_private) as f:      # a+: the last byte is read below (pread)
             fcntl.flock(f, fcntl.LOCK_EX)
             try:
                 current = os.fstat(f.fileno()).st_ino == os.stat(path).st_ino
             except FileNotFoundError:
                 current = False
             if current or attempt == 4:
+                # a runner killed in the middle of a long line (OOM) left it without its end: this line is
+                # not glued to it (the merged line would be invalid JSON, dropped by every reader)
+                size = os.fstat(f.fileno()).st_size
+                if size and os.pread(f.fileno(), 1, size - 1) != b"\n":
+                    line = "\n" + line
                 f.write(line)
                 return
 
