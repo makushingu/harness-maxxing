@@ -182,3 +182,20 @@ def test_a_first_message_read_while_it_is_written_is_not_lost(mx):
     assert len(got) == 1 and got[0]["n"] == 1
     trace._cache.clear()
     assert got == trace.turns(m["id"])
+
+
+def test_a_cached_turn_list_is_not_deep_copied(mx, monkeypatch):
+    """A long session's panel refreshes often: each answer is a flat copy of the cached list (a deep copy of 5000
+    turns cost more than the cached read itself), still safe to change for the caller."""
+    import copy
+    sid = _make()
+    first = trace.turns(sid)
+
+    def refused(*a, **k):
+        raise AssertionError("deep copy of the turn list")
+    monkeypatch.setattr(copy, "deepcopy", refused)
+    again = trace.turns(sid)
+    assert again == first
+    again[0]["prompt"] = "changed"
+    again.append({})
+    assert trace.turns(sid) == first
