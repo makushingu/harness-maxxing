@@ -41,7 +41,8 @@ account) is valid for sessions, agents and scheduled jobs:
 - an agent run or a scheduled job that was switched does not also wait for the reset;
 - when the active account is already known to be limited, the switch is made before the turn starts;
 - when every account is limited, nothing is switched: the turn stops as it always did (a job or an agent waits for the
-  reset, see Usage -> Limit retry) and the conversation says when the first account is back;
+  reset, see Usage -> Limit retry) and the conversation says when the first account is back (in the time zone of
+  Settings -> General, as every hour in these notes);
 - a message is retried at most once: it never bounces between accounts.
 
 If the message does not tell when the limit ends, the account is skipped for one hour.
