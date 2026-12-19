@@ -14,6 +14,7 @@ Stdlib only: imported by the turn runner (through spawn).
 from __future__ import annotations
 
 import json
+import math
 import time
 import urllib.request
 
@@ -271,6 +272,11 @@ def missing_for(cfg: dict, engine: str, model: str) -> str:
 _cache: dict[str, tuple[float, dict | None]] = {}
 
 
+def _finite(v: object) -> object:
+    """NaN / Infinity (json.loads reads them, and 1e400 as inf) as None: strict JSON encoders refuse them."""
+    return None if isinstance(v, float) and not math.isfinite(v) else v
+
+
 def openrouter_usage(key: str, max_age_s: float = 120) -> dict | None:
     """{used, limit, remaining} in dollars of an OpenRouter key (GET /api/v1/key), None when unknown."""
     hit = _cache.get(key)
@@ -281,8 +287,8 @@ def openrouter_usage(key: str, max_age_s: float = 120) -> dict | None:
         req = urllib.request.Request("https://openrouter.ai/api/v1/key", headers={"Authorization": f"Bearer {key}"})
         with urllib.request.urlopen(req, timeout=8) as r:
             d = (json.loads(r.read()) or {}).get("data") or {}
-        out = {"used": float(d.get("usage") or 0), "limit": d.get("limit"),
-               "remaining": d.get("limit_remaining"), "free_tier": bool(d.get("is_free_tier"))}
+        out = {"used": _finite(float(d.get("usage") or 0)) or 0.0, "limit": _finite(d.get("limit")),
+               "remaining": _finite(d.get("limit_remaining")), "free_tier": bool(d.get("is_free_tier"))}
     except Exception:  # noqa: BLE001 - offline, revoked key: nothing shown
         out = None
     _cache[key] = (time.time(), out)

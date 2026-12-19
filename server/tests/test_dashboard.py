@@ -225,6 +225,41 @@ def test_codex_limits_nan_or_huge_pct_is_skipped(client, org):
     assert [w["resets_at"] for w in lim["windows"]] == [None, None]
     json.dumps(lim, allow_nan=False)
 
+
+def _openrouter_says(monkeypatch, body: str) -> list:
+    """GET /api/v1/key of OpenRouter answered with `body` (raw JSON text); the list counts the calls."""
+    import io
+    import urllib.request
+    from maxxing import providers
+    calls = []
+
+    def urlopen(req, timeout=None):
+        calls.append(req.full_url)
+        return io.BytesIO(body.encode())
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(providers, "_cache", {})
+    return calls
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity", "1e400"])
+def test_openrouter_usage_with_nan_or_infinity_stays_strict_json(monkeypatch, value):
+    """json.loads reads NaN / Infinity (and 1e400 as inf): never handed to the strict encoder of /api/usage (a 500)."""
+    from maxxing import providers
+    _openrouter_says(monkeypatch, '{"data": {"usage": %s, "limit": %s, "limit_remaining": %s}}' % (value, value, value))
+    u = providers.openrouter_usage("k")
+    assert u == {"used": 0.0, "limit": None, "remaining": None, "free_tier": False}
+    json.dumps(u, allow_nan=False)
+
+
+def test_codex_limits_seen_at_nan_stays_strict_json(client, org):
+    from maxxing.engines import codex
+    f = codex.limits_file()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text('{"at": NaN, "windows": [{"pct": 20}]}')
+    lim = codex.limits(now=100.0)
+    assert lim["seen_at"] is None and [w["pct"] for w in lim["windows"]] == [20.0]
+    json.dumps(lim, allow_nan=False)
+
 def test_layout_and_extensions(client, org, fakes):
     d = org.ws / "extensions" / "counter"
     d.mkdir(parents=True)

@@ -151,7 +151,7 @@ def limits(now: float | None = None) -> dict | None:
         out.append({"minutes": mins, "pct": 0.0 if gone else min(max(round(pct, 1), 0.0), 100.0),
                     "resets_at": None if gone else reset})
     plan = d.get("plan") if isinstance(d.get("plan"), str) else ""
-    return {"windows": out, "plan": plan, "seen_at": d.get("at")} if out else None
+    return {"windows": out, "plan": plan, "seen_at": _finite(d.get("at"))} if out else None
 
 
 RUST = {("linux", "x64"): "x86_64-unknown-linux-musl", ("linux", "arm64"): "aarch64-unknown-linux-musl",
