@@ -165,6 +165,7 @@ async def _challenge(purpose: str, request: Request, pw_hash: str | None = None)
     if pw_hash is not None and config.get_secret("password_hash") != pw_hash:
         await asyncio.to_thread(twofactor.revoke_all)
         raise HTTPException(401, detail=_PW_CHANGED)
+    c.pw_hash = pw_hash
     methods = ([] if c.silent else ["telegram"]) + (["totp"] if purpose == "login" and twofactor.totp_on() else [])
     return {"challenge": c.id, "expires_in": twofactor.TTL, "methods": methods}
 
@@ -200,7 +201,10 @@ async def two_factor(body: TwoFactorIn, request: Request, response: Response):
         await asyncio.to_thread(twofactor.notify, "on")
         bus.invalidate("telegram")
         return {"ok": True, "status": "approved"}
-    await asyncio.to_thread(security.set_cookie, response, request)
+    try:                    # the password changed while the second step was waiting: no cookie for the old one
+        await asyncio.to_thread(security.set_cookie, response, request, c.pw_hash)
+    except security.PasswordChanged:
+        raise HTTPException(401, detail=_PW_CHANGED) from None
     if body.trust:
         twofactor.set_device_cookie(response, request)
     if c.via == "recovery":

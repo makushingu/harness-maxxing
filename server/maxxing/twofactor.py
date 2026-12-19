@@ -170,6 +170,7 @@ class Challenge:
     created: float = 0.0
     delay: float = 0.0         # what the attempt limiter asks to wait after the last wrong app / recovery code
     silent: bool = False       # no Telegram message: only an app or recovery code answers it
+    pw_hash: str | None = None  # sign-in: the hash the password was verified against (its cookie checks it)
 
 
 class Refused(Exception):
