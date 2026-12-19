@@ -267,7 +267,11 @@ async def totp_begin(body: CurrentIn, request: Request):
     await _check_current(request, body.password)
     if twofactor.totp_on():                                     # replacing the secret would skip /totp/off's code
         raise HTTPException(409, detail={"error": "already_on", "message": "Turn the authenticator app off first"})
-    secret = await asyncio.to_thread(twofactor.totp_begin)
+    try:
+        secret = await asyncio.to_thread(twofactor.totp_begin)
+    except twofactor.AlreadyOn:
+        raise HTTPException(409, detail={"error": "already_on",
+                                         "message": "Turn the authenticator app off first"}) from None
     return {"secret": secret, "uri": twofactor.totp_uri(secret, request.url.hostname or "")}
 
 
