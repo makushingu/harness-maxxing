@@ -534,3 +534,25 @@ def test_a_future_sign_out_time_does_not_lock_the_owner_out(mx):
         assert c.get("/api/workspace/tree").status_code == 200
     assert config.get_secret("sessions_not_before") <= time.time()
     assert twofactor._not_before() <= time.time()
+
+
+def test_a_failed_repair_of_the_sign_out_time_is_not_a_500(mx, monkeypatch):
+    """The repair of a damaged sessions_not_before writes secrets.json while a cookie is checked: a write error there
+    (disk full) refused nothing and answered 500 on every route. Now the cookie is just refused."""
+    import time
+
+    from maxxing import config
+    security.set_password("rightpassword")
+    cookie = security.make_cookie()
+    config.set_secrets({"sessions_not_before": "garbage"})
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 2)     # the damage is read a few seconds later
+
+    def full(values):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(config, "set_secrets", full)
+    with TestClient(_app(), raise_server_exceptions=False) as c:
+        c.cookies.set(security.COOKIE, cookie)
+        r = c.get("/api/auth/state")
+        assert r.status_code == 200 and r.json()["authenticated"] is False
+        assert c.get("/api/workspace/tree").status_code == 401

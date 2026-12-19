@@ -384,7 +384,10 @@ def cutoff(v: object, key: str | None = None) -> float:
         f = _finite(cur) if cur else 0.0
         if f is None or f > time.time() + CUTOFF_AHEAD:
             f = float(int(time.time()))
-            config.set_secret(key, int(f))
+            try:                          # called while checking a cookie: a failed write must not be a 500 everywhere
+                config.set_secret(key, int(f))
+            except Exception as e:        # noqa: BLE001 - disk full, sealing error...: the limit holds for this read
+                log.warning("could not repair %s in secrets.json: %s", key, e)
     return f
 
 
