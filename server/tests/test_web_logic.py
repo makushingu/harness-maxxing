@@ -2501,3 +2501,16 @@ def test_the_last_shift_click_wins_while_the_selection_texts_load(tmp_path):
 }
 """, "import { loadGroups } from '@/i18n'\n": "const loadGroups = (_: string[]) => (globalThis as any).loaded.then(() => undefined)\n"})
     assert out == [["a", "b", "c", "d", "e"], ["a", "b", "c", "d", "e", "y"]]
+
+
+def test_a_topic_server_hides_the_project_one_of_the_same_name_as_claude_code_does(tmp_path):
+    out = _run_ts(tmp_path, WEB / "features/mcp/visible.ts", """
+      const srv = (name, scope, rel, state) => ({ name, scope, state, type: 'http', where: { rel } })
+      const all = [srv('notion', 'project', 'projects/acme', 'needs_auth'), srv('notion', 'local', 'projects/acme/topics/blog', 'connected'),
+                   srv('notion', 'user', null, 'needs_auth'), srv('docs', 'project', '.', 'connected'),
+                   srv('docs', 'project', 'projects/acme/', 'needs_auth'), srv('mail', 'user', null, 'connected')]
+      const pick = (f) => m.serversFor(all, f).map((s) => `${s.name}:${s.scope}:${s.where.rel}`)
+      return [pick('projects/acme/topics/blog'), pick('projects/acme/topics/other'), pick('projects/zen')]""")
+    assert out == [["notion:local:projects/acme/topics/blog", "docs:project:projects/acme/", "mail:user:null"],
+                   ["notion:project:projects/acme", "docs:project:projects/acme/", "mail:user:null"],
+                   ["notion:user:null", "docs:project:.", "mail:user:null"]]
