@@ -91,7 +91,9 @@ def forget(cid: str) -> None:
     names = [n for n in config.load_secrets() if n.startswith(secret_name(cid, ""))]
     if names:
         config.set_secrets({n: None for n in names})
-    _path(cid).unlink(missing_ok=True)
+    path = _path(cid)
+    with _lock, _file_lock(cid):                           # a write in progress is never put back after this
+        path.unlink(missing_ok=True)
 
 
 # ---- the Keys vault --------------------------------------------------------------------------

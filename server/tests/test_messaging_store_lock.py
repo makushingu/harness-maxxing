@@ -40,3 +40,24 @@ def test_link_code_survives_a_concurrent_cursor_write(mx):
     p.join(120)
     assert q.get(timeout=5) == 0
     assert store.pending_link("wechat")["code"] == link["code"]
+
+
+def test_forget_during_a_write_is_not_undone(mx):
+    """Removing an app while a write of its state is in progress: the old state is never written back."""
+    import threading
+    import time
+
+    store.change("discord", lambda d: d.__setitem__("bindings", {"c1": "s1"}))
+    p = store._path("discord")
+    began = threading.Event()
+
+    def slow(d):
+        began.set()
+        time.sleep(0.5)
+        d["cursor"] = "x"
+    t = threading.Thread(target=store.change, args=("discord", slow))
+    t.start()
+    began.wait(5)
+    store.forget("discord")
+    t.join(10)
+    assert not p.exists()
