@@ -251,6 +251,16 @@ def test_openrouter_usage_with_nan_or_infinity_stays_strict_json(monkeypatch, va
     json.dumps(u, allow_nan=False)
 
 
+@pytest.mark.parametrize("value", ['"x"', '"10"', '{"a": 1}', "[1]", "true", "1" + "0" * 400])
+def test_openrouter_usage_keeps_only_numbers(monkeypatch, value):
+    """limit / limit_remaining / usage not a number: None (0 spent), never handed to the client that formats them."""
+    from maxxing import providers
+    _openrouter_says(monkeypatch, '{"data": {"usage": %s, "limit": %s, "limit_remaining": %s}}' % (value, value, value))
+    assert providers.openrouter_usage("k") == {"used": 0.0, "limit": None, "remaining": None, "free_tier": False}
+    _openrouter_says(monkeypatch, '{"data": {"usage": 1.5, "limit": 10, "limit_remaining": 8.5}}')
+    assert providers.openrouter_usage("k") == {"used": 1.5, "limit": 10.0, "remaining": 8.5, "free_tier": False}
+
+
 def test_codex_limits_seen_at_nan_stays_strict_json(client, org):
     from maxxing.engines import codex
     f = codex.limits_file()

@@ -272,9 +272,17 @@ def missing_for(cfg: dict, engine: str, model: str) -> str:
 _cache: dict[str, tuple[float, dict | None]] = {}
 
 
-def _finite(v: object) -> object:
-    """NaN / Infinity (json.loads reads them, and 1e400 as inf) as None: strict JSON encoders refuse them."""
-    return None if isinstance(v, float) and not math.isfinite(v) else v
+def _finite(v: object) -> float | None:
+    """A JSON number as a finite float, else None: a text or an object (the client formats numbers), a bool, NaN /
+    Infinity (json.loads reads them, and 1e400 as inf: strict JSON encoders refuse them), an integer past the float
+    range."""
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return None
+    try:
+        f = float(v)
+    except OverflowError:
+        return None
+    return f if math.isfinite(f) else None
 
 
 def openrouter_usage(key: str, max_age_s: float = 120) -> dict | None:
@@ -287,7 +295,7 @@ def openrouter_usage(key: str, max_age_s: float = 120) -> dict | None:
         req = urllib.request.Request("https://openrouter.ai/api/v1/key", headers={"Authorization": f"Bearer {key}"})
         with urllib.request.urlopen(req, timeout=8) as r:
             d = (json.loads(r.read()) or {}).get("data") or {}
-        out = {"used": _finite(float(d.get("usage") or 0)) or 0.0, "limit": _finite(d.get("limit")),
+        out = {"used": _finite(d.get("usage")) or 0.0, "limit": _finite(d.get("limit")),
                "remaining": _finite(d.get("limit_remaining")), "free_tier": bool(d.get("is_free_tier"))}
     except Exception:  # noqa: BLE001 - offline, revoked key: nothing shown
         out = None
