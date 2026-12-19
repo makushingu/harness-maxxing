@@ -524,11 +524,19 @@ def list_events(source: str | None = None, unread: bool = False, before: int | N
         where.append("read=0")
     if pending:
         where.append(_PENDING)
-    if before:
-        where.append("id<?")
-        args.append(min(max(int(before), -_ID_MAX), _ID_MAX))
     with _conn() as c:
-        rows = c.execute(f"SELECT * FROM events WHERE {' AND '.join(where)} ORDER BY id DESC LIMIT ?",
+        if before:
+            # newest date first (a repeated grouped alert keeps its old id with a newer date: it must be on the
+            # first page, or Mark all as read's upto_at leaves it unread); `before` = the last id of the page
+            before = min(max(int(before), -_ID_MAX), _ID_MAX)
+            r = c.execute("SELECT at FROM events WHERE id=?", (before,)).fetchone()
+            if r is None:
+                where.append("id<?")
+                args.append(before)
+            else:
+                where.append("(at<? OR (at=? AND id<?))")
+                args += [r[0], r[0], before]
+        rows = c.execute(f"SELECT * FROM events WHERE {' AND '.join(where)} ORDER BY at DESC, id DESC LIMIT ?",
                          (*args, limit + 1)).fetchall()
     sources = source_counts()
     out = {"events": [_row(r) for r in rows[:limit]], "more": len(rows) > limit,
