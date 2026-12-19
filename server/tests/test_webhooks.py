@@ -225,8 +225,21 @@ def test_csv_times_are_in_the_workspace_time_zone(client, utc_server):
     _done(h["id"], client.post(f"/api/hooks/{_tok(h)}", json={"amount": 1}).json()["call"])
     at = client.get(f"/api/webhooks/{h['id']}/data").json()["rows"][0]["at"]
     line = client.get(f"/api/webhooks/{h['id']}/data?format=csv").text.splitlines()[1]
-    tokyo = datetime.datetime.fromtimestamp(at, ZoneInfo("Asia/Tokyo")).strftime("%Y-%m-%dT%H:%M:%S")
+    tokyo = datetime.datetime.fromtimestamp(at, ZoneInfo("Asia/Tokyo")).strftime("%Y-%m-%dT%H:%M:%S+09:00")
     assert line.split(",")[1] == tokyo
+
+
+def test_csv_times_stay_distinct_when_the_clocks_go_back(client):
+    config.update_config(timezone="Europe/Paris")
+    h = client.post("/api/webhooks", json={"name": "fall", "trigger": {"kind": "in", "unsigned": True},
+                                           "action": {"kind": "store"}}).json()
+    webhooks._db(h["id"]).close()
+    t1 = datetime.datetime(2026, 10, 25, 0, 30, tzinfo=datetime.timezone.utc).timestamp()    # 02:30 summer time
+    import sqlite3
+    with sqlite3.connect(webhooks._dir("data") / f"{h['id']}.db") as c:
+        c.executemany("INSERT INTO rows(at, call, data) VALUES (?,?,?)", [(t1, "a", "{}"), (t1 + 3600, "b", "{}")])
+    times = [line.split(",")[1] for line in webhooks.data_csv(h["id"]).splitlines()[1:]]
+    assert times == ["2026-10-25T02:30:00+02:00", "2026-10-25T02:30:00+01:00"]
 
 
 def test_cli_times_are_in_the_workspace_time_zone(mx, utc_server):
