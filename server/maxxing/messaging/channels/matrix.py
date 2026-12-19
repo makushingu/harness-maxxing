@@ -246,6 +246,7 @@ class MatrixChannel(Channel):
         self._seen_at = 0.0
         self._base = ""
         self._since: str | None = None                # next_batch, read from the store once
+        self._damaged = ""                            # matrix.json cannot be written (StateUnreadable)
         self._txn = 0
         self.me = ""
         self.my_name = ""
@@ -397,7 +398,7 @@ class MatrixChannel(Channel):
                 self._base = str(st["base"])
             elif hs:
                 self._base = await self._discover(hs)
-                await asyncio.to_thread(store.change, CID, lambda d: d.update({"hs": hs, "base": self._base}))
+                await asyncio.to_thread(self._save, lambda d: d.update({"hs": hs, "base": self._base}))
             else:
                 raise ChannelError("Matrix is not set up (no homeserver)", "not_configured")
         return self._base
@@ -460,6 +461,17 @@ class MatrixChannel(Channel):
                 await self._http.aclose()
             self._http = None
 
+    def _save(self, fn: Any) -> Any:
+        """store.change that never stops receiving: with a damaged matrix.json (kept as it is) the values stay in
+        memory, None is returned and the health names the file until a write works again."""
+        try:
+            out = store.change(CID, fn)
+        except store.StateUnreadable as e:
+            self._damaged = str(e)
+            return None
+        self._damaged = ""
+        return out
+
     def health(self) -> dict:
         return {"ok": self._synced and not self._error, "error": self._error, "seen": self._seen_at}
 
@@ -480,9 +492,9 @@ class MatrixChannel(Channel):
                                 timeout=SYNC_TIMEOUT_MS / 1000 + 30)
         nb = str(data.get("next_batch") or "")
         if nb and nb != since:
-            await asyncio.to_thread(store.change, CID, lambda d: d.__setitem__("since", nb))
-            self._since = nb
-        self._synced, self._error = True, ""
+            await asyncio.to_thread(self._save, lambda d: d.__setitem__("since", nb))
+            self._since = nb                              # kept in memory when matrix.json cannot be written
+        self._synced, self._error = True, self._damaged
         return {"data": data, "first": not since}
 
     async def _once(self) -> str:
@@ -603,7 +615,7 @@ class MatrixChannel(Channel):
                 return False
             d["e2ee"] = (done + [room])[-E2EE_KEEP:]
             return True
-        if not await asyncio.to_thread(store.change, CID, note):
+        if not await asyncio.to_thread(self._save, note):  # matrix.json damaged: no notice (not one per sync)
             return
         with contextlib.suppress(ChannelError):
             await self._put_event(room, "m.room.message", {"msgtype": "m.notice", "body": E2EE_NOTICE,

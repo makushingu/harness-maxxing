@@ -374,3 +374,23 @@ def test_run_stops_on_unknown_token(hs):
     h = ch.health()
     assert not h["ok"] and "access token" in h["error"]
     assert [p for p in hs.paths("GET") if p.endswith("/sync")] == ["/_matrix/client/v3/sync"]   # no retry
+
+
+def test_damaged_state_file_never_stops_receiving(hs):
+    """matrix.json unreadable (kept as it is): the homeserver and `since` stay in memory, the owner's message reaches
+    the core, and the health names the file."""
+    p = store._path("matrix")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("{not json")
+    core = StubCore()
+    ch = chan(core)
+    ch._since = "s1"                                 # past the first sync: real messages come
+    hs.answers[("GET", "/_matrix/client/v3/sync")] = sync({"!r:hs": room(msg("$m1", "hello"))}, nb="s9")
+    got = run(ch.sync_once())
+    run(ch.handle_sync(got["data"], first=got["first"]))
+    assert [i.text for i in core.received] == ["hello"]
+    assert "messaging/matrix.json cannot be read" in ch.health()["error"]
+    run(ch.sync_once())
+    req = [r for m, p_, _, r in hs.calls if p_.endswith("/sync")][-1]
+    assert req.url.params["since"] == "s9"
+    assert p.read_text() == "{not json"
