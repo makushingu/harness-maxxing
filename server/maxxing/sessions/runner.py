@@ -288,6 +288,7 @@ class Runner:
         self.turn_id = ""                              # id of the turn in progress (meta turn_id)
         self.turn_at = 0.0
         self.current: dict | None = None               # queue item of the turn in progress
+        self.took = False                              # this runner popped at least one queue item (_take)
         self.voice_wait = False                        # waiting for the transcript of a voice message (_voice)
         self.interrupted = False                       # the current turn was cut short by a steer
         self.proc: _Proc | None = None                 # the claude process (kept across a steer)
@@ -426,6 +427,11 @@ class Runner:
             q = m.get("queue") or []
             m["updated"] = time.time()
             if not q:
+                if not self.took and m.get("state") == "error":
+                    # a surplus runner (a repair spawned twice) that found nothing to do: the error of the
+                    # real turn stays, it is not erased by an idle
+                    m["pid"] = None
+                    return None
                 warm = self.warm_proc and not failed and self.proc is not None and self.proc.alive()
                 m["pid"], m["state"] = None, ("error" if failed else "idle")
                 m.pop("warm_until", None)
@@ -474,6 +480,7 @@ class Runner:
         window = store.window_for(m, cfg)              # thresholds follow the model: 300k is out of reach on 200k
         smart = resume.candidate(m, q[0], cfg, now, window)
         m.pop("warm_until", None)
+        self.took = True
         item = q.pop(0)
         item.pop("held", None)
         item.pop("inject", None)                       # an inject that missed its turn: a normal message

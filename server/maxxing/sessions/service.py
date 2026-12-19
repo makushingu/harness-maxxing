@@ -133,6 +133,10 @@ def _effective(meta: dict) -> dict:
                 respawn = _queue_respawn(m)   # its queue runs after all, instead of waiting for a new message
             elif m.get("state") == "error" and m.get("queue") and not store.runner_alive(sid, m):
                 respawn = _queue_respawn(m)   # the spawn of the repair failed: another try, bounded
+            if respawn:
+                # the spawn grace (runner_alive): the reads of the session while the new runner starts (UI,
+                # list, another tab) do not spawn it again; _spawn clears it if the start fails
+                m["spawned_at"] = time.time()
             out = dict(m)
     except KeyError:
         return meta

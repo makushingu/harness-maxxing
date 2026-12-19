@@ -456,7 +456,8 @@ def test_a_queue_left_by_a_dead_turn_runs_again(client, topic, monkeypatch):
     store.update(s["id"], state="running", spawned_at=time.time() - 3600, pid=None,
                  queue=[{"text": "one", "attachments": []}, {"text": "two", "attachments": []}])
     spawned = []
-    monkeypatch.setattr(service, "_spawn", lambda sid: spawned.append(sid))
+    # a spawn that fails: _spawn clears the start grace (spawned_at), as the real one does on an error
+    monkeypatch.setattr(service, "_spawn", lambda sid: spawned.append(sid) or store.update(sid, spawned_at=None))
     got = client.get(f"/api/sessions/{s['id']}").json()          # the read repairs the session
     assert got["state"] == "error" and spawned == [s["id"]]      # ...and starts a runner for its queue
     m = store.read(s["id"])
@@ -466,6 +467,46 @@ def test_a_queue_left_by_a_dead_turn_runs_again(client, topic, monkeypatch):
     assert len(spawned) == service.RESPAWN_MAX
     client.get(f"/api/sessions/{s['id']}")
     assert len(spawned) == service.RESPAWN_MAX                    # the cap: a spawn that keeps failing stops
+
+
+def test_a_repair_spawn_that_started_is_not_redone(client, topic, monkeypatch):
+    """A repair spawn that worked (unit started, its runner not holding the run lock yet) is not done again by
+    the next reads of the session (UI poll, list, another tab): one runner, one try counted."""
+    import threading
+    from maxxing.sessions import service, spawn
+    s = client.post("/api/sessions", json={"path": topic}).json()
+    store.update(s["id"], state="running", spawned_at=time.time() - 3600, pid=None,
+                 queue=[{"text": "one", "attachments": []}])
+    started = []
+    monkeypatch.setattr(spawn, "start", lambda sid: started.append(sid) or "maxxing-unit")
+    monkeypatch.setattr(spawn, "unit_end_reason", lambda u: None)
+    for _ in range(3):
+        client.get(f"/api/sessions/{s['id']}")
+    m = store.read(s["id"])
+    assert len(started) == 1 and m["respawn_attempts"] == 1 and m["state"] == "error"
+    # the same with reads in parallel, all of them having seen the dead turn before any repairs it
+    s = client.post("/api/sessions", json={"path": topic}).json()
+    store.update(s["id"], state="running", spawned_at=time.time() - 3600, pid=None,
+                 queue=[{"text": "one", "attachments": []}])
+    started.clear()
+    gate = threading.Barrier(4)
+    monkeypatch.setattr(spawn, "unit_end_reason", lambda u: (gate.wait(10), None)[1])
+    stale = store.read(s["id"])
+    ts = [threading.Thread(target=service._effective, args=(dict(stale),)) for _ in range(4)]
+    [t.start() for t in ts]
+    [t.join(10) for t in ts]
+    assert len(started) == 1 and store.read(s["id"])["respawn_attempts"] == 1
+
+
+def test_a_surplus_runner_keeps_the_error_of_the_turn(client, topic):
+    """A runner that gets the run lock with nothing in the queue (a surplus spawn) after a turn failed does not
+    write idle over the error of that turn."""
+    from maxxing.sessions import runner
+    s = client.post("/api/sessions", json={"path": topic}).json()
+    store.update(s["id"], state="error", error="Claude failed", queue=[], pid=None, spawned_at=None)
+    assert runner.Runner(s["id"]).run() == 0
+    m = store.read(s["id"])
+    assert m["state"] == "error" and m["error"] == "Claude failed"
 
 
 def test_a_held_message_left_by_a_dead_summary_is_plain_again(client, topic, monkeypatch):
