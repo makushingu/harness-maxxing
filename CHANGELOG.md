@@ -11,6 +11,7 @@ New:
 Fixed:
 - **Usage:** The sidebar and Windows layout follow the focused session's engine and model. ChatGPT subscriptions show Codex usage over five hours and a week, with reset times on hover. OpenRouter keys with a spending limit show the percentage used.
 - **Engine accounts:** `maxxing engines accounts` now tells when a usage limit ends ("limit reached, back at 14:05") in the time zone of your workspace (Settings -> General), the hour the conversation gives, instead of the server's clock.
+- **Engine accounts:** when a session switches account on the usage limit, its note ("Work reached its usage limit (back at 14:05)", "the first one is back at 14:05") now gives the hour in the time zone of your workspace (Settings -> General) instead of the server's clock.
 - **Backup:** a backup whose message holds an unusual line break character (a file name with a Unicode line separator in a "secret found" error) no longer disappears from the backup history at the next run, and the health check no longer reports the backup before it as the last one.
 - **Agent groups:** renaming a topic or a project no longer loses a group message that holds an unusual line break character (often in a text pasted from a web page or a PDF).
 - **PDF:** `maxxing pdf` works again on a server whose own Node.js is older than 22 (Debian 12 ships 18): it prints with the Node.js Harness installs instead of failing with "WebSocket is not defined".

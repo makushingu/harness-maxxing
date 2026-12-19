@@ -7,6 +7,9 @@ shown in the product. Newest first, same version headings as `CHANGELOG.md`.
 
 ## Unreleased
 
+- `sessions/runner.py`: `Runner._clock(ts)` formats the account switch notes (`_switched_note`, every account limited
+  in `_limit_hit`) with `crons.tz()` (lazy import); they used `time.localtime`, the runner unit's server clock.
+
 - Live mode (voice call + device): `devices/live.py` (`look`, `act` command lines, `do_instant`, `devices_for`) and
   `devices/instant.py` (English + French phrases -> device tool calls, no model; "again" per (device, session) within
   `REPEAT_S`). Routes `GET /api/devices/live/{sid}`, `POST .../look|act|instant` (API.md "Live mode"). Actions run
