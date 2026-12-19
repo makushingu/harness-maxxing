@@ -633,3 +633,14 @@ def test_an_event_still_reaches_the_other_hooks_when_one_fails(mx, monkeypatch):
     monkeypatch.setattr(webhooks, "_fire_event", fire)
     assert webhooks.process_spool() == 1
     assert sorted(seen) == sorted([a["id"], b["id"]])
+
+
+def test_a_huge_event_name_is_cut_and_the_script_still_runs(client, mx):
+    out = mx["tmp"] / "event"
+    h = client.post("/api/webhooks", json=_shell("long", f'printf %s "$MAXXING_WEBHOOK_EVENT" > {out}')).json()
+    r = client.post(f"/api/hooks/{_tok(h)}", json={"event": "A" * 200_000})
+    assert r.status_code == 202
+    rec = _done(h["id"], r.json()["call"])
+    assert rec["status"] == "ok", rec.get("error")
+    assert out.read_text() == "A" * webhooks.EVENT_MAX
+    assert len(rec.get("event") or "") <= webhooks.EVENT_MAX

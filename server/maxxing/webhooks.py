@@ -729,8 +729,17 @@ def parse_payload(method: str, content_type: str, body: bytes, query: dict, fiel
     return {}
 
 
+EVENT_MAX = 200                                       # an event name, a branch: the caller's text, kept short
+
+
 def event_name(source: str, payload: Any, headers: dict) -> tuple[str, str]:
-    """-> (event, branch) of an incoming call."""
+    """-> (event, branch) of an incoming call, each cut to EVENT_MAX characters (a caller's huge value would
+    stop the script from starting: Linux refuses an environment variable over 128 KiB)."""
+    ev, branch = _event_name(source, payload, headers)
+    return ev[:EVENT_MAX], branch[:EVENT_MAX]
+
+
+def _event_name(source: str, payload: Any, headers: dict) -> tuple[str, str]:
     low = {k.lower(): v for k, v in headers.items()}
     p = payload if isinstance(payload, dict) else {}
     if source == "stripe":
@@ -1160,7 +1169,7 @@ def _env(h: dict, cid: str, req: dict) -> dict[str, str]:
     env.update({
         "MAXXING_WEBHOOK_ID": h["id"], "MAXXING_WEBHOOK_NAME": h["name"], "MAXXING_WEBHOOK_CALL": cid,
         "MAXXING_WEBHOOK_TRIGGER": h["trigger"]["kind"] if h["trigger"]["kind"] == "event" else "in",
-        "MAXXING_WEBHOOK_EVENT": str(req.get("event") or ""), "MAXXING_WEBHOOK_METHOD": str(req.get("method") or ""),
+        "MAXXING_WEBHOOK_EVENT": str(req.get("event") or "")[:EVENT_MAX], "MAXXING_WEBHOOK_METHOD": str(req.get("method") or ""),
         "MAXXING_WEBHOOK_BODY": str(d / "body"), "MAXXING_WEBHOOK_PAYLOAD": str(d / "payload.json"),
         "MAXXING_WEBHOOK_HEADERS": str(d / "request.json"),
         "MAXXING_WEBHOOK_QUERY": json.dumps(req.get("query") or {}, ensure_ascii=False)[:8000],
