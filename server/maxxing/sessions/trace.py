@@ -184,6 +184,8 @@ def _lines(f, want: int | None, n: int = 0, pos: list | None = None):
     byte offsets, kept up to date (a binary file)."""
     for raw in f:
         if pos is not None:
+            if not raw.endswith(b"\n"):         # still being written: the next read starts at this line
+                return
             pos[1] = pos[0]
             pos[0] += len(raw)
             raw = raw.decode("utf-8", errors="replace")
