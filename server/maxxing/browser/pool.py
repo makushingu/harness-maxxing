@@ -1040,6 +1040,8 @@ class Pool:
         watcher, a turn's relay)."""
         assert b.watcher
         async with b.create_lock:
+            if key and (woken := b.tabs.items.get(key)) and woken.get("target"):
+                return woken["target"]                     # woken up meanwhile (a double click): never a 2nd page
             c = b.tabs.claim(by, nav, key)
             try:
                 tid = await b.watcher.open_tab(url or "about:blank", nav)

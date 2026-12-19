@@ -1920,6 +1920,43 @@ def test_new_tabs_are_made_one_at_a_time_in_their_navigator(mx):
     assert pool_mod.Turn("s9", "agent:projects/acme/topics/blog/agents/w").nav == "agent:projects/acme/topics/blog/agents/w"
 
 
+def test_a_tab_woken_up_twice_keeps_one_page(mx):
+    """A double click on a sleeping tab: the second wake reuses the page of the first (pool.create rechecks under its
+    lock), and a page claimed for a tab that already has one stays a tab of its own - closing the first page never
+    takes the tab of the second."""
+    from maxxing.browser.tabs import Tabs
+    by = {"kind": "you"}
+    sleeping = {"key": "k1", "url": "https://a.example/", "title": "", "by": by, "nav": "me", "at": 1.0, "used": 1.0}
+    t = Tabs("main")
+    t.put([dict(sleeping)])
+    for tid in ("T1", "T2"):                                  # what two pool.create(key=k1) in a row did
+        c = t.claim(by, "me", "k1")
+        t.resolve({"targetId": tid, "type": "page", "url": "https://a.example/"})
+        t.unclaim(c)
+        t.assign(tid, by, "me", "k1")
+    assert t.of_target("T1")["key"] == "k1" and t.of_target("T2")["key"] != "k1"
+    t.gone("T1")
+    assert t.of_target("T2") is not None
+
+    p, b = _browser()
+    b.tabs.put([dict(sleeping)])
+
+    class FakeWatcher:
+        n = 0
+
+        async def open_tab(self, url, nav):
+            FakeWatcher.n += 1
+            await asyncio.sleep(0.01)
+            return f"new{FakeWatcher.n}"
+    b.watcher = FakeWatcher()
+
+    async def run():
+        return await asyncio.gather(p.create(b, by, "https://a.example/", "me", key="k1"),
+                                    p.create(b, by, "https://a.example/", "me", key="k1"))
+    a, c = asyncio.run(run())
+    assert a == c == "new1" and FakeWatcher.n == 1 and b.tabs.items["k1"]["target"] == "new1"
+
+
 def test_a_navigator_id_names_an_agent_folder_or_nothing():
     from maxxing.browser import navs
     assert navs.valid("agent:projects/acme/topics/blog/agents/writer") and navs.valid("me") and not navs.valid("me-2")
