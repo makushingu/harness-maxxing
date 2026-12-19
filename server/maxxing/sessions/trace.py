@@ -20,7 +20,6 @@ again, and a log that only grew is read from the start of its last turn (the tur
 """
 from __future__ import annotations
 
-import copy
 import json
 import os
 import threading
@@ -184,6 +183,8 @@ def _lines(f, want: int | None, n: int = 0, pos: list | None = None):
     byte offsets, kept up to date (a binary file)."""
     for raw in f:
         if pos is not None:
+            if not raw.endswith(b"\n"):         # still being written: the next read starts at this line
+                return
             pos[1] = pos[0]
             pos[0] += len(raw)
             raw = raw.decode("utf-8", errors="replace")
@@ -271,7 +272,7 @@ def turns(sid: str) -> list[dict]:
             if c is not None:
                 _cache.move_to_end(sid)
         if c is not None and c["key"] == key and st.st_size == c["size"] and st.st_mtime_ns == c["mtime"]:
-            return copy.deepcopy(c["done"] + c["last"])
+            return [dict(t) for t in c["done"] + c["last"]]     # the callers only read: no deep copy
         if c is not None and c["key"] == key and st.st_size > c["size"]:
             done, start = c["done"], c["start"]        # only grew: from the start of its last turn
         else:
@@ -293,7 +294,7 @@ def turns(sid: str) -> list[dict]:
         _cache.move_to_end(sid)
         while len(_cache) > CACHE_KEEP:
             _cache.popitem(last=False)
-    return copy.deepcopy(done + last)
+    return [dict(t) for t in done + last]
 
 
 def turn(sid: str, n: int) -> dict | None:

@@ -638,7 +638,7 @@ class WeChatChannel(Channel):
             raise ChannelError(f"WeChat: HTTP {r.status_code}", f"http_{r.status_code}")
         try:
             data = r.json() if r.content.strip() else {}
-        except ValueError:
+        except (ValueError, RecursionError):              # a deeply nested body raises RecursionError
             raise ChannelError(f"WeChat: HTTP {r.status_code} (not JSON)", "bad_answer") from None
         return data if isinstance(data, dict) else {}
 
@@ -701,7 +701,8 @@ class WeChatChannel(Channel):
             hint = data.get("longpolling_timeout_ms")
             if isinstance(hint, int) and 1000 <= hint <= 120_000:
                 wait_ms = hint
-            for m in data.get("msgs") or []:
+            msgs = data.get("msgs")
+            for m in msgs if isinstance(msgs, list) else []:   # a damaged batch never stops the long poll
                 if not isinstance(m, dict):
                     continue
                 try:                                       # one malformed message never stops the long poll

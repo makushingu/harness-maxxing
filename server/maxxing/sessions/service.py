@@ -441,6 +441,8 @@ def _enqueue(sid: str, item: dict, *, reset_cron: bool = False) -> bool:
     """Append to the queue and start a runner if none is alive. Returns True when queued behind
     a running turn (or behind a hand-off summary that is coming)."""
     with store.edit(sid) as m:
+        # again under the lock: two messages sent at once both passed the caller's check on the same queue
+        _check_size(str(item.get("text") or ""), m)
         if not limitretry.cancel(m, item):    # the owner wrote before the usage limit reset: no automatic restart
             return True                       # (the retry itself, cancelled while it was being sent: not queued)
         m.setdefault("queue", []).append(item)

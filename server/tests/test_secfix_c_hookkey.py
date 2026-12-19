@@ -88,3 +88,17 @@ def test_signing_secrets_of_other_sources_stay_usable(client):
     # back to a signed source: the hash is no signing secret anyone knows, calls are refused until a new one is set
     assert client.patch(f"/api/webhooks/{g['id']}", json={"trigger": {"kind": "in", "source": "github"}}).status_code == 200
     assert client.post(f"/api/hooks/{_tok(g)}", content=b"{}").status_code == 401
+
+
+def test_wrong_phone_keys_and_signatures_are_rate_limited(client, monkeypatch):
+    """The rate limit was checked only after a good key or signature: wrong keys (a short phone key) could be tried
+    without any limit, every one answered 401."""
+    monkeypatch.setattr(webhooks, "RATE", 5)
+    h = client.post("/api/webhooks", json={**_shell("phone", source="phone"), "secret": KEY}).json()
+    codes = [client.get(f"/api/hooks/{_tok(h)}?key=guess{i}").status_code for i in range(8)]
+    assert codes[:5] == [401] * 5 and set(codes[5:]) == {429}
+    assert client.get(f"/api/hooks/{_tok(h)}?key=" + KEY).status_code == 429          # not even tried any more
+    g = client.post("/api/webhooks", json={**_shell("gh", source="github"), "secret": "s3cret"}).json()
+    codes = [client.post(f"/api/hooks/{_tok(g)}", content=b"{}", headers={"X-Hub-Signature-256": "sha256=00"}).status_code
+             for _ in range(8)]
+    assert 429 in codes and codes[0] == 401

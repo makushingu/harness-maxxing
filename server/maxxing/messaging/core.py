@@ -1001,8 +1001,8 @@ class Core:
                                   silent=not (asks or rule == "loud"))
             if sent and ch.caps.edit:
                 last = sent[-1]
-                await asyncio.to_thread(store.note_alert, ch.id, ev.get("id"),
-                                        {"chat": last.chat, "msg_id": last.msg_id, "thread": last.thread})
+                await _remember(store.note_alert, ch.id, ev.get("id"),       # a damaged app never stops the next
+                                {"chat": last.chat, "msg_id": last.msg_id, "thread": last.thread})
 
     async def alert_update(self, cid: str | None, ev: dict) -> None:
         """An event changed (answered here or anywhere): its messages are edited (apps that edit)."""
@@ -1017,7 +1017,7 @@ class Core:
             with contextlib.suppress(Exception):
                 await ch.edit(sent, md, self._alert_buttons(ev, ch))
             if ev.get("resolved"):
-                await asyncio.to_thread(store.note_alert, ch.id, ev.get("id"), None)
+                await _remember(store.note_alert, ch.id, ev.get("id"), None)
 
 
 _core: Core | None = None

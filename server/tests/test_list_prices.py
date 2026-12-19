@@ -180,3 +180,36 @@ def test_a_damaged_price_row_costs_nothing_for_the_engines_that_estimate_it(mx, 
         assert importlib.import_module(f"maxxing.engines.{eng}").Driver().estimate_cost("openrouter/x-ai/grok-4", USAGE) == 0.0
     monkeypatch.setitem(pricelist._mem, "models", {"x-ai/grok-4": {"prompt": 1, "completion": 2, "cache_read": 1}})
     assert pricelist.cost_of("openrouter/x-ai/grok-4", {"input": 1, "output": 1}) == 3.0
+
+
+@pytest.mark.parametrize("bad", ["NaN", "inf", "-inf", 1e400, -3, True])
+def test_a_price_that_is_not_a_finite_positive_number_costs_nothing(mx, monkeypatch, bad):
+    """A price row of NaN, inf or a negative price (catalogue, hand-edited prices.json) made a NaN or negative cost:
+    `cost >= budget` was then never true and the agent's budget no longer stopped the turn."""
+    import math
+    row = {"prompt": bad, "completion": 0, "cache_read": 0}
+    assert pricelist._prices(row) == {}
+    assert math.isfinite(pricelist._priced(row, USAGE)) and pricelist._priced(row, USAGE) == 0.0
+    monkeypatch.setattr(pricelist, "_mem", {"at": time.time(), "models": {"x/y": row}, "failed": 0.0})
+    assert pricelist.cost_of("openrouter/x/y", USAGE) == 0.0
+
+
+def test_a_catalogue_price_of_nan_or_inf_is_left_out(mx, monkeypatch):
+    f = mx["tmp"] / "catalogue-nan.json"
+    f.write_text('{"data": [{"id": "a/nan", "pricing": {"prompt": "NaN", "completion": "0"}},'
+                 ' {"id": "a/inf", "pricing": {"prompt": "0", "completion": "inf"}},'
+                 ' {"id": "a/ok", "pricing": {"prompt": "0.000004", "completion": "0.00002"}}]}')
+    monkeypatch.setattr(pricelist, "URL", f.as_uri())
+    monkeypatch.setattr(pricelist, "_mem", {"at": 0.0, "models": None, "failed": 0.0})
+    assert set(pricelist.table()) == {"a/ok"}
+
+
+def test_a_turn_whose_cost_is_not_a_number_stops_at_its_budget():
+    """A NaN cost (an inf price times 0 tokens) never reached `cost >= budget`: the turn ran without a ceiling."""
+    from maxxing.engines import helper
+    stops = []
+    turn = helper.Turn.__new__(helper.Turn)
+    turn.budget, turn.over_budget, turn.cost = 0.5, False, 0.0
+    turn.interrupt = lambda: stops.append(1)
+    turn.spend(float("inf") * 0)
+    assert turn.over_budget and stops == [1] and turn.cost == 0.0

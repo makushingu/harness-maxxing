@@ -221,6 +221,32 @@ def test_alert_goes_home_with_buttons_and_is_edited(env, monkeypatch):
     run(go())
 
 
+
+def test_alert_reaches_the_next_app_when_one_app_state_is_damaged(env, mx):
+    """discord.json unreadable: the alert still goes out on Slack (an approval request is never lost)."""
+    c, ch, _ = env
+
+    class Slack(Fake):
+        id = "slack"
+    sl = Slack(c)
+    c.channels["slack"] = sl
+    for cid in ("discord", "slack"):
+        store.update(cid, enabled=True, owners=["u1"], home="dm1")
+    p = mx["state"] / "messaging" / "discord.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("{not json")
+    ev = {"id": 7, "title": "Agent wants to run rm", "body": "rm -rf x", "level": "warning", "ref": "approval:r1",
+          "actions": [{"id": "allow", "label": "Allow"}]}
+
+    async def go():
+        c.loop = asyncio.get_running_loop()
+        await c.alert(ev)
+        assert ch.sent and sl.sent
+        await c.alert_update(None, {**ev, "resolved": True, "resolution": "Allowed"})
+        assert sl.edits
+    run(go())
+    assert p.read_text() == "{not json"
+
 def test_files_are_saved_in_the_topic(env, mx):
     c, ch, svc = env
     store.update("discord", enabled=True, owners=["u1"], home="dm1")

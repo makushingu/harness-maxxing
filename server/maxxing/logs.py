@@ -39,6 +39,9 @@ _PATTERNS = [
     (re.compile(_NB + r"(xai-)[A-Za-z0-9]{20,}"), r"\1<redacted>"),                   # xAI keys
     (re.compile(_NB + r"(AIza)[0-9A-Za-z_-]{35}"), r"\1<redacted>"),                  # Google API keys
     (re.compile(_NB + r"(xox[abposr]-)[A-Za-z0-9-]{10,}"), r"\1<redacted>"),          # Slack tokens
+    (re.compile(_NB + r"(xapp-)[A-Za-z0-9-]{10,}"), r"\1<redacted>"),                 # Slack app tokens
+    (re.compile(_NB + r"(glpat-)[A-Za-z0-9_-]{20,}"), r"\1<redacted>"),               # GitLab tokens
+    (re.compile(_NB + r"(npm_)[A-Za-z0-9]{30,}"), r"\1<redacted>"),                   # npm tokens
     (re.compile(_NB + r"((?:AKIA|ASIA)[0-9A-Z]{4})[0-9A-Z]{12}(?![0-9A-Z])"), r"\1<redacted>"),  # AWS access keys
     (re.compile(_NB + r"([sr]k_(?:live|test)_)[A-Za-z0-9]{16,}"), r"\1<redacted>"),    # Stripe keys
     (re.compile(_NB + r"(hf_)[A-Za-z0-9]{30,}"), r"\1<redacted>"),                     # Hugging Face tokens
@@ -48,16 +51,20 @@ _PATTERNS = [
     # user:pass@ (or :pass@, REDIS_URL) in a URL; the scheme is bounded: an unbounded one rescans the whole run from
     # every "a." or "a-" in it; the password runs to the last "@" before the path (p@ss@host)
     (re.compile(r"(?i)(\b[a-z][a-z0-9+.-]{0,63}://[^\s:/@'\"]*:)[^\s/'\"]+(@)"), r"\1<redacted>\2"),
-    # "password": "..." / password=... / DB_PASSWORD=... ; never "password: <word>" (prose: "password: reset link sent").
+    # "password": "..." / password=... / DB_PASSWORD=... / PGPASSWORD=... / MYSQL_PWD=... (not PWD=, the cwd); never "password: <word>" (prose: "password: reset link sent").
     # A quoted value runs to its closing quote ("a b", "ab\"cd"); \" is JSON escaped twice ({\"password\": \"x\"})
-    (re.compile(r"""(?i)(\\?["']?(?<![A-Za-z0-9])(?:password|passwd|client_secret)\\?["']?\s*(?:=\s*|:\s*(?=\\?["'])))"""
+    (re.compile(r"""(?i)(\\?["']?(?<![A-Za-z0-9])(?:(?:pg)?(?:password|passwd)|mysql_pwd|client_secret)\\?["']?\s*(?:=\s*|:\s*(?=\\?["'])))"""
                 r"""(?:(\\["'])[^"'\\\s]+|(["'])(?:\\.|(?!\3)[^\\\n])+|[^"'\s&,}]+)"""),
      lambda m: m.group(1) + (m.group(2) or m.group(3) or "") + "<redacted>"),
     # a token in a URL's query string (?access_token=, &api_key=) and the API key headers
-    (re.compile(r"(?i)([?&](?:access_token|refresh_token|id_token|token|api[_-]?key|key|secret|client_secret)=)"
+    (re.compile(r"(?i)([?&](?:access_token|refresh_token|id_token|token|api(?:[_-]|%5f)?key|key|secret|client_secret)=)"
                 r"(?!<redacted>|\[hidden\])[^&\s#\"']+"), r"\1<redacted>"),
     (re.compile(r"(?i)(\bauthorization[\"']?\s*[:=]\s*[\"']?token\s+)[A-Za-z0-9._~+/=-]{16,}"), r"\1<redacted>"),
     (re.compile(r"(?i)(\bx-api-key[\"']?\s*[:=]\s*[\"']?)[A-Za-z0-9._~+/=-]{16,}"), r"\1<redacted>"),
+    # a key without a known prefix after a generic name: {"api_key": "..."}, X-Goog-Api-Key: ..., OPENAI_API_KEY=...;
+    # the value needs 16+ characters ("the token expired", "api key: missing" stay)
+    (re.compile(r"""(?i)((?<![A-Za-z0-9])(?:api[_-]?key|access[_-]?token|token|secret[_-]?key|secret)\\?["']?\s*[:=]\s*"""
+                r"""\\?["']?)[A-Za-z0-9._~+/=-]{16,}"""), r"\1<redacted>"),
 ]
 
 

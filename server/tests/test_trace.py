@@ -165,3 +165,37 @@ def test_turns_are_cached_and_a_grown_log_is_read_from_its_last_turn(mx, monkeyp
     assert got == trace.turns(sid)
     assert [t["prompt"] for t in got[1:]] == ["again", "third", "fourth"]
     assert [t["n"] for t in got] == [1, 2, 3, 4] and got[2]["state"] == "done"
+
+
+def test_a_first_message_read_while_it_is_written_is_not_lost(mx):
+    """The log read while the first (long) message line is still half written: the next read starts at that line,
+    not in the middle of it."""
+    m = store.new_meta("", "S")
+    store.create(m)
+    line = (json.dumps({"type": "mx_user", "text": "p" * 20000, "at": 1.0}) + "\n").encode()
+    with open(store.log_path(m["id"]), "ab") as f:
+        f.write(line[:9000])
+    assert trace.turns(m["id"]) == []
+    with open(store.log_path(m["id"]), "ab") as f:
+        f.write(line[9000:])
+    got = trace.turns(m["id"])
+    assert len(got) == 1 and got[0]["n"] == 1
+    trace._cache.clear()
+    assert got == trace.turns(m["id"])
+
+
+def test_a_cached_turn_list_is_not_deep_copied(mx, monkeypatch):
+    """A long session's panel refreshes often: each answer is a flat copy of the cached list (a deep copy of 5000
+    turns cost more than the cached read itself), still safe to change for the caller."""
+    import copy
+    sid = _make()
+    first = trace.turns(sid)
+
+    def refused(*a, **k):
+        raise AssertionError("deep copy of the turn list")
+    monkeypatch.setattr(copy, "deepcopy", refused)
+    again = trace.turns(sid)
+    assert again == first
+    again[0]["prompt"] = "changed"
+    again.append({})
+    assert trace.turns(sid) == first
